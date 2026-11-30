@@ -29,7 +29,7 @@ import {
   successRate,
   upcomingDeadlines,
 } from "@/lib/tenderMetrics";
-import { DEADLINE_TONE_CLASS, DUE_TONE_CLASS, deadlineLabel, deadlineTone, dueHint, dueTone, tdate, tmoney } from "@/lib/tenderHelpers";
+import { DEADLINE_TONE_CLASS, SECURITY_DUE_TONE_CLASS, deadlineLabel, deadlineTone, dueHint, securityDueTone, tdate, tmoney } from "@/lib/tenderHelpers";
 import { inr, inrAxis } from "@/lib/format";
 import {
   AlertTriangle,
@@ -650,8 +650,8 @@ function Breakdown({
               {"due" in r && (
                 <div className="mt-1 text-[11px] text-gray-500">
                   {r.due ? (
-                    // Red under 5 days (or past), orange within 10 — same rule as the tender cards.
-                    <span className={DUE_TONE_CLASS[dueTone(r.due)]} title={dueHint(r.due)}>
+                    // 5 days or fewer (or past) red, 6–10 days orange, more than 10 days green.
+                    <span className={SECURITY_DUE_TONE_CLASS[securityDueTone(r.due)]} title={dueHint(r.due)}>
                       Due {tdate(r.due)}
                     </span>
                   ) : (
