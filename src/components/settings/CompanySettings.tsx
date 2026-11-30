@@ -6,7 +6,7 @@ import { Modal } from "@/components/Modal";
 import { apiRequest } from "@/lib/api";
 import { useAuthStore } from "@/lib/authStore";
 import { useCompanies, companyAccent, companyInitials, type Company } from "@/lib/companyScope";
-import { Check, ImageUp, Lock, Plus, Save, Search, Trash2, Users } from "lucide-react";
+import { Check, ImageUp, Lock, Plus, RotateCcw, Save, Search, Trash2, TriangleAlert, Users } from "lucide-react";
 
 /**
  * Settings ▸ Companies — the letterhead for each firm the group trades as.
@@ -24,6 +24,9 @@ export function CompanySettings() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const canEdit = (useAuthStore((s) => s.user?.permissions) ?? []).includes("SETTINGS:EDIT");
+  // Deleting and restoring a firm is Super Admin only — the server checks it too.
+  const isSuperAdmin = (useAuthStore((s) => s.user?.role.name) ?? "").toLowerCase() === "super admin";
+  const [deleting, setDeleting] = useState<Company | null>(null);
   // Derived rather than synced in an effect: the list arrives asynchronously, and falling back to
   // the first company keeps a valid selection without a render pass that shows nothing.
   const selected = companies.find((c) => c.id === selectedId) ?? companies[0] ?? null;
@@ -50,11 +53,21 @@ export function CompanySettings() {
         {companies.map((c) => {
           const accent = companyAccent(c);
           const isActive = c.id === selected?.id;
+          const showDelete = isSuperAdmin && canEdit;
+          // Same rules the server enforces: the main company and the last one left stay.
+          const blockedBy =
+            c.code === "HITECH"
+              ? `${c.name} is the main company and can't be deleted.`
+              : companies.length <= 1
+                ? "At least one company has to stay."
+                : null;
           return (
+            <div key={c.id} className="group relative">
             <button
-              key={c.id}
               onClick={() => setSelectedId(c.id)}
               className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-all duration-150 ${
+                showDelete ? "pr-11" : ""
+              } ${
                 isActive ? "border-brand-accent bg-cyan-50/50" : "border-gray-200 bg-white hover:bg-gray-50"
               }`}
             >
@@ -76,6 +89,19 @@ export function CompanySettings() {
               </span>
               {!c.enabled && <Lock size={13} className="shrink-0 text-gray-400" />}
             </button>
+            {showDelete && (
+              <button
+                type="button"
+                onClick={() => !blockedBy && setDeleting(c)}
+                disabled={!!blockedBy}
+                title={blockedBy ?? `Delete ${c.name}`}
+                aria-label={`Delete ${c.name}`}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md p-1.5 text-gray-400 transition-colors duration-150 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-gray-400"
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+            </div>
           );
         })}
 
@@ -87,11 +113,17 @@ export function CompanySettings() {
             <Plus size={15} /> New Company
           </button>
         )}
+
+        {isSuperAdmin && canEdit && <DeletedCompanies />}
       </div>
 
       <div className="min-w-0 flex-1">
         {selected ? (
-          <CompanyForm key={selected.id} company={selected} />
+          <CompanyForm
+            key={selected.id}
+            company={selected}
+            onDelete={isSuperAdmin && canEdit && selected.code !== "HITECH" && companies.length > 1 ? () => setDeleting(selected) : undefined}
+          />
         ) : (
           <div className="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">
             Add the first firm to start stamping its details on invoices.
@@ -100,6 +132,7 @@ export function CompanySettings() {
       </div>
 
       {adding && <NewCompanyModal onClose={() => setAdding(false)} />}
+      {deleting && <DeleteCompanyModal company={deleting} onClose={() => setDeleting(null)} />}
     </div>
   );
 }
@@ -206,7 +239,7 @@ function resizeLogo(file: File): Promise<string> {
   });
 }
 
-function CompanyForm({ company }: { company: Company }) {
+function CompanyForm({ company, onDelete }: { company: Company; onDelete?: () => void }) {
   const [draft, setDraft] = useState<Company>(company);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -256,13 +289,23 @@ function CompanyForm({ company }: { company: Company }) {
             Printed on every invoice, statement and export raised by this firm.
           </p>
         </div>
-        <button
-          onClick={save}
-          disabled={saving}
-          className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-4 py-2 text-sm font-medium text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-50"
-        >
-          {saving ? <Spinner size={14} /> : <Save size={14} />} {saving ? "Saving…" : "Save"}
-        </button>
+        <div className="flex items-center gap-2">
+          {onDelete && (
+            <button
+              onClick={onDelete}
+              className="flex items-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2 text-sm font-medium text-rose-600 transition-colors duration-150 hover:bg-rose-50"
+            >
+              <Trash2 size={14} /> Delete company
+            </button>
+          )}
+          <button
+            onClick={save}
+            disabled={saving}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-4 py-2 text-sm font-medium text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-50"
+          >
+            {saving ? <Spinner size={14} /> : <Save size={14} />} {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
       </div>
 
       {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</div>}
@@ -568,6 +611,209 @@ function CompanyStaff({ companyId, companyName }: { companyId: number; companyNa
             {saving ? <Spinner size={12} /> : <Save size={12} />} Save staff
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- deleting a company
+
+interface CompanySummary {
+  id: number;
+  name: string;
+  total: number;
+  counts: { table: string; label: string; count: number }[];
+}
+
+interface DeletedCompany {
+  id: number;
+  code: string;
+  name: string;
+  deletedAt: string | null;
+  deletedByName: string | null;
+  dataRows: number;
+}
+
+/**
+ * Delete a company — a soft delete. It leaves the switcher and nobody can work in it, but every
+ * record stays and Restore brings it back. Shows what the company holds and asks for its name typed
+ * out, because the button is one click from the Save that people press every week.
+ */
+function DeleteCompanyModal({ company, onClose }: { company: Company; onClose: () => void }) {
+  const [summary, setSummary] = useState<CompanySummary | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let off = false;
+    apiRequest<CompanySummary>(`/api/v1/companies/${company.id}/summary`)
+      .then((s) => !off && setSummary(s))
+      .catch((e) => !off && setError(e instanceof Error ? e.message : "Couldn't read what this company holds."));
+    return () => {
+      off = true;
+    };
+  }, [company.id]);
+
+  const matches = typed.trim().toLowerCase() === company.name.trim().toLowerCase();
+
+  async function confirm() {
+    if (!matches) return;
+    setBusy(true);
+    setError("");
+    try {
+      await apiRequest<void>(`/api/v1/companies/${company.id}/delete`, { method: "POST" });
+      // The switcher drops a company that's gone and lands on another one as the page loads.
+      window.location.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete this company.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <div className="p-6">
+        <h2 className="flex items-center gap-2 text-base font-semibold text-gray-800">
+          <TriangleAlert size={18} className="text-rose-500" /> Delete {company.name}?
+        </h2>
+        <p className="mt-1 text-sm text-gray-500">
+          It disappears from the company switcher and nobody can work in it. Its records are kept — you
+          can restore it any time from <span className="font-medium">Deleted companies</span> on this page.
+        </p>
+
+        {error && <div className="mt-4 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</div>}
+
+        <div className="mt-4 rounded-lg border border-gray-200">
+          <div className="border-b border-gray-100 px-3 py-2 text-[11px] font-medium tracking-wide text-gray-400 uppercase">
+            What this company holds
+          </div>
+          {!summary ? (
+            <div className="flex items-center gap-2 px-3 py-3 text-sm text-gray-400">
+              <Spinner size={14} /> Counting…
+            </div>
+          ) : summary.total === 0 ? (
+            <p className="px-3 py-3 text-sm text-gray-500">No records yet — it can also be removed permanently after deleting.</p>
+          ) : (
+            <ul className="max-h-48 divide-y divide-gray-50 overflow-y-auto text-sm">
+              {summary.counts.map((c) => (
+                <li key={c.table} className="flex justify-between px-3 py-1.5">
+                  <span className="text-gray-600">{c.label}</span>
+                  <span className="tabular-nums font-medium text-gray-800">{c.count.toLocaleString("en-IN")}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <label className="mt-4 block">
+          <span className="mb-1.5 block text-sm text-gray-600">
+            Type <span className="font-semibold text-gray-800">{company.name}</span> to confirm
+          </span>
+          <input
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void confirm(); }}
+            className="input"
+            autoFocus
+          />
+        </label>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors duration-150 hover:border-gray-400"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => void confirm()}
+            disabled={!matches || busy}
+            className="flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white transition-opacity duration-150 hover:bg-rose-700 disabled:opacity-40"
+          >
+            {busy ? <Spinner size={14} /> : <Trash2 size={14} />} {busy ? "Deleting…" : "Delete company"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Deleted companies: Restore brings one back whole; an empty one can also be removed for good. */
+function DeletedCompanies() {
+  const [rows, setRows] = useState<DeletedCompany[] | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let off = false;
+    apiRequest<DeletedCompany[]>("/api/v1/companies/deleted")
+      .then((r) => !off && setRows(r))
+      .catch(() => !off && setRows([]));
+    return () => {
+      off = true;
+    };
+  }, []);
+
+  if (!rows || rows.length === 0) return null;
+
+  async function restore(c: DeletedCompany) {
+    setBusyId(c.id);
+    setError("");
+    try {
+      await apiRequest(`/api/v1/companies/${c.id}/restore`, { method: "POST" });
+      window.location.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't restore this company.");
+      setBusyId(null);
+    }
+  }
+
+  async function purge(c: DeletedCompany) {
+    if (!window.confirm(`Remove ${c.name} permanently? This can't be undone.`)) return;
+    setBusyId(c.id);
+    setError("");
+    try {
+      await apiRequest<void>(`/api/v1/companies/${c.id}`, { method: "DELETE" });
+      setRows((list) => (list ?? []).filter((x) => x.id !== c.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't remove this company.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="pt-3">
+      <h4 className="mb-2 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">Deleted companies</h4>
+      {error && <div className="mb-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-600">{error}</div>}
+      <div className="space-y-2">
+        {rows.map((c) => (
+          <div key={c.id} className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-3">
+            <div className="truncate text-sm font-medium text-gray-500 line-through">{c.name}</div>
+            <div className="mt-0.5 text-[11px] text-gray-400">
+              {c.deletedAt ? `Deleted ${c.deletedAt.slice(0, 10)}` : "Deleted"}
+              {c.deletedByName ? ` by ${c.deletedByName}` : ""} · {c.dataRows.toLocaleString("en-IN")} records kept
+            </div>
+            <div className="mt-2 flex gap-2">
+              <button
+                onClick={() => void restore(c)}
+                disabled={busyId === c.id}
+                className="flex items-center gap-1 rounded-md border border-brand-accent px-2 py-1 text-xs font-medium text-brand-accent hover:bg-cyan-50 disabled:opacity-50"
+              >
+                <RotateCcw size={12} /> Restore
+              </button>
+              <button
+                onClick={() => void purge(c)}
+                disabled={busyId === c.id || c.dataRows > 0}
+                title={c.dataRows > 0 ? "It still holds records — only an empty company can be removed permanently." : undefined}
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Trash2 size={12} /> Delete permanently
+              </button>
+            </div>
+          </div>
+        ))}
       </div>
     </div>
   );
