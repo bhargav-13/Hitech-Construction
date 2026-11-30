@@ -1,6 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Modal } from "@/components/Modal";
+import { RowMenu, RowMenuItem } from "@/components/RowMenu";
+import { useAuthStore } from "@/lib/authStore";
+import { ApiError } from "@/lib/api";
+import { deleteAdjustment, updateAdjustment } from "@/lib/warehouseApi";
 import { WarehouseShell, WarehouseHeader, WarehouseEmpty } from "@/components/warehouse/WarehouseShell";
 import { MovementDialog } from "@/components/warehouse/MovementDialog";
 import { Select } from "@/components/Select";
@@ -16,7 +21,7 @@ import { exportRowsToCsv } from "@/lib/vyaparExport";
 import { inr, qty as fmtQty, bookDate } from "@/lib/format";
 import * as vyapar from "@/lib/vyaparApi";
 import type { Item, Party } from "@/lib/vyaparApi";
-import { ArrowLeftRight, Download, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeftRight, Download, Pencil, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 
 /**
  * The movement ledger — every receipt, issue, transfer, return and adjustment, in one list.
@@ -25,8 +30,9 @@ import { ArrowLeftRight, Download, Search, SlidersHorizontal } from "lucide-reac
  * reconciling a shortage does not think "was that an issue or a transfer" — they think "what
  * happened to the cement last week", and the answer has to be readable in one place, in order.
  *
- * Nothing here is editable. A movement that was wrong is corrected by posting another one, which is
- * how a ledger stays a ledger.
+ * Receipts, issues, transfers and returns are not editable: a wrong one is corrected by posting
+ * another, which is how a ledger stays a ledger. Adjustments are the exception (client ask) — they
+ * have no document behind them, so a supervisor of the store can edit or delete one.
  */
 export default function WarehouseMovementsPage() {
   const { warehouseId, warehouse } = useWarehouseScope();
@@ -48,6 +54,29 @@ export default function WarehouseMovementsPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [adjusting, setAdjusting] = useState(false);
+  const [editing, setEditing] = useState<(typeof movements)[number] | null>(null);
+  const [rowError, setRowError] = useState("");
+  const load = useWarehouseStore((s) => s.load);
+
+  // Same rule as the "Adjust stock" button, per row: a supervisor of that row's store.
+  const permissions = useAuthStore((s) => s.user?.permissions) ?? [];
+  const isSuperAdmin = (useAuthStore((s) => s.user?.role.name) ?? "").toLowerCase() === "super admin";
+  const access = useWarehouseStore((s) => s.access);
+  const canFixAdjustment = (m: (typeof movements)[number]) =>
+    m.kind === "ADJUSTMENT" &&
+    access[m.warehouseId] === "SUPERVISOR" &&
+    (isSuperAdmin || permissions.includes("WAREHOUSE_REQUESTS:APPROVE"));
+
+  async function removeAdjustment(m: (typeof movements)[number]) {
+    if (!window.confirm(`Delete adjustment ${m.number}? Stock goes back by ${fmtQty(m.quantity)}. It can be restored from the Recycle Bin.`)) return;
+    setRowError("");
+    try {
+      await deleteAdjustment(Number(m.id));
+      await load();
+    } catch (e) {
+      setRowError(e instanceof ApiError || e instanceof Error ? e.message : "Couldn't delete that adjustment.");
+    }
+  }
 
   const itemName = (id: number) => items.find((i) => i.id === id)?.name ?? `Item ${id}`;
   const storeCode = (id: string | null) => (id ? (warehouses.find((w) => w.id === id)?.code ?? "—") : "—");
@@ -113,7 +142,7 @@ export default function WarehouseMovementsPage() {
     <WarehouseShell>
       <WarehouseHeader
         title="Movements"
-        subtitle="Every change to stock, in order. Nothing here can be edited — a wrong entry is corrected by another."
+        subtitle="Every change to stock, in order. Only adjustments can be edited or deleted — any other wrong entry is corrected by another."
         right={
           <div className="flex items-center gap-2">
             <button
@@ -185,6 +214,8 @@ export default function WarehouseMovementsPage() {
         </span>
       </div>
 
+      {rowError && <div className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{rowError}</div>}
+
       {sorted.length === 0 ? (
         <WarehouseEmpty
           icon={ArrowLeftRight}
@@ -208,6 +239,7 @@ export default function WarehouseMovementsPage() {
                 <th className="px-3 py-2 font-medium">To / from</th>
                 <SortTh label="Qty" sortKey="qty" align="right" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                 <SortTh label="Value" sortKey="value" align="right" activeKey={sortKey} dir={sortDir} onSort={toggle} />
+                <th className="w-10 px-2 py-2" aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
@@ -243,6 +275,18 @@ export default function WarehouseMovementsPage() {
                     <td className="px-3 py-2.5 text-right text-gray-500 tabular-nums">
                       {m.rate ? inr(m.quantity * m.rate) : "—"}
                     </td>
+                    <td className="px-2 py-2.5 text-right">
+                      {canFixAdjustment(m) && (
+                        <RowMenu align="right" buttonLabel={`Actions for ${m.number}`}>
+                          {(close) => (
+                            <>
+                              <RowMenuItem icon={Pencil} label="Edit adjustment" onClick={() => { close(); setEditing(m); }} />
+                              <RowMenuItem icon={Trash2} label="Delete adjustment" tone="danger" onClick={() => { close(); void removeAdjustment(m); }} />
+                            </>
+                          )}
+                        </RowMenu>
+                      )}
+                    </td>
                   </tr>
                 );
               })}
@@ -254,6 +298,96 @@ export default function WarehouseMovementsPage() {
       {adjusting && warehouse && (
         <MovementDialog kind="ADJUSTMENT" warehouseId={warehouse.id} onClose={() => setAdjusting(false)} />
       )}
+      {editing && (
+        <EditAdjustmentDialog
+          movement={editing}
+          itemName={itemName(editing.itemId)}
+          onClose={() => setEditing(null)}
+          onSaved={async () => {
+            setEditing(null);
+            await load();
+          }}
+        />
+      )}
     </WarehouseShell>
+  );
+}
+
+/** Correct a stock adjustment: quantity, rate, date and the reason (which can't be left empty). */
+function EditAdjustmentDialog({
+  movement,
+  itemName,
+  onClose,
+  onSaved,
+}: {
+  movement: { id: string; number: string; quantity: number; rate: number; movedOn: string; note: string | null };
+  itemName: string;
+  onClose: () => void;
+  onSaved: () => Promise<void> | void;
+}) {
+  const [quantity, setQuantity] = useState(String(movement.quantity));
+  const [rate, setRate] = useState(String(movement.rate ?? 0));
+  const [movedOn, setMovedOn] = useState(movement.movedOn);
+  const [note, setNote] = useState(movement.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    const q = Number(quantity);
+    if (!(q > 0)) return setError("Quantity must be more than zero.");
+    if (!note.trim()) return setError("An adjustment needs a reason.");
+    setBusy(true);
+    setError("");
+    try {
+      await updateAdjustment(Number(movement.id), { quantity: q, rate: Number(rate) || 0, movedOn, note: note.trim() });
+      await onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save the adjustment.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <div className="border-b border-gray-100 px-5 py-4 pr-12">
+        <h3 className="text-base font-semibold text-gray-800">Edit adjustment {movement.number}</h3>
+        <p className="mt-0.5 text-xs text-gray-500">{itemName}</p>
+      </div>
+      <div className="space-y-3 px-5 py-4">
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-xs font-medium text-gray-500">
+            Quantity <span className="text-rose-500">*</span>
+            <input type="number" min={0} step="any" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="input mt-1 w-full font-normal" autoFocus />
+          </label>
+          <label className="block text-xs font-medium text-gray-500">
+            Rate (₹)
+            <input type="number" min={0} step="any" value={rate} onChange={(e) => setRate(e.target.value)} className="input mt-1 w-full font-normal" />
+          </label>
+        </div>
+        <div className="block text-xs font-medium text-gray-500">
+          Date
+          <div className="mt-1 font-normal">
+            <DatePicker value={movedOn} onChange={(v) => setMovedOn(v || movement.movedOn)} />
+          </div>
+        </div>
+        <label className="block text-xs font-medium text-gray-500">
+          Reason <span className="text-rose-500">*</span>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="input mt-1 w-full resize-none font-normal" />
+        </label>
+      </div>
+      <div className="space-y-2 border-t border-gray-100 px-5 py-3">
+        {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-gray-500 hover:text-gray-800">Cancel</button>
+          <button
+            onClick={() => void save()}
+            disabled={busy}
+            className="rounded-lg bg-brand-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
