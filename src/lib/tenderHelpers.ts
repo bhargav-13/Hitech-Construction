@@ -162,6 +162,26 @@ export const DUE_TONE_CLASS: Record<DueTone, string> = {
   none: "",
 };
 
+/**
+ * Security / additional-security release dates (client ask): 5 days or fewer left (or past) is red,
+ * 6–10 days is orange, more than 10 days is green. Every dated row gets a colour.
+ */
+export type SecurityDueTone = "red" | "orange" | "green" | "none";
+
+export function securityDueTone(value?: string | null): SecurityDueTone {
+  const n = tdays(value);
+  if (n == null) return "none";
+  if (n <= 5) return "red";
+  return n <= 10 ? "orange" : "green";
+}
+
+export const SECURITY_DUE_TONE_CLASS: Record<SecurityDueTone, string> = {
+  red: DUE_TONE_CLASS.red,
+  orange: DUE_TONE_CLASS.orange,
+  green: "rounded-full bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20",
+  none: "",
+};
+
 /** Tooltip for a deadline: "3 days left", "Due today", "Overdue by 2 days". */
 export function dueHint(value?: string | null): string | undefined {
   const n = tdays(value);

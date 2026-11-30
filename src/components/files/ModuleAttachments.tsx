@@ -244,7 +244,12 @@ export function usePendingAttachments(
 
   const add = useCallback((picked: FileList | File[] | null) => {
     if (!picked) return;
-    setFiles((list) => [...list, ...Array.from(picked)]);
+    // Copy now. A FileList is live: the picker clears its input right after this call (so the same
+    // file can be picked again), which empties the list — and React may run the updater later, so
+    // the second and later picks used to add nothing.
+    const chosen = Array.from(picked);
+    if (chosen.length === 0) return;
+    setFiles((list) => [...list, ...chosen]);
   }, []);
 
   const remove = useCallback((index: number) => {

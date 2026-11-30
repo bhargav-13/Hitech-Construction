@@ -106,7 +106,10 @@ export interface ApiTarget {
   name: string;
   unit: string;
   targetQty: number;
+  /** Clamped at targetQty — what earned value is computed from. */
   doneQty: number;
+  /** Every progress entry summed, not clamped: above targetQty when the site did more than the BOQ. */
+  reportedQty?: number;
   status: TargetStatus;
   startDate: string | null;
   dueDate: string | null;

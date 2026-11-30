@@ -365,7 +365,7 @@ function TargetsTable({
                     )}
                     {shows("progress") && (
                       <td className="px-3 py-2">
-                        <QtyPill done={t.doneQty} total={t.targetQty} unit={t.unit} size="row" />
+                        <QtyPill done={t.doneQty} reported={t.reportedQty} total={t.targetQty} unit={t.unit} size="row" />
                       </td>
                     )}
                     {shows("delay") && (

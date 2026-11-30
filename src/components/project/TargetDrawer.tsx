@@ -101,7 +101,7 @@ export function TargetDrawer({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <QtyPill done={target.doneQty} total={target.targetQty} unit={target.unit} />
+          <QtyPill done={target.doneQty} reported={target.reportedQty} total={target.targetQty} unit={target.unit} />
           <StatusPicker
             value={target.status}
             busy={busy}
@@ -412,7 +412,7 @@ function ProgressModal({
 
         {valid && n > remaining && (
           <p className="text-[11px] text-amber-700">
-            More than remains — it will be capped at {remaining.toLocaleString("en-IN")} {target.unit}.
+            More than the {remaining.toLocaleString("en-IN")} {target.unit} left — the extra shows as excess over the BOQ. Value earned stops at the BOQ quantity.
           </p>
         )}
 
@@ -795,46 +795,70 @@ function DelayTab({
  * thirty buttons. `size="drawer"` is the larger one for the single target being looked at.
  */
 export function QtyPill({
-  done,
+  done: clamped,
+  reported,
   total,
   unit,
   size = "drawer",
 }: {
   done: number;
+  /** The unclamped total reported, when the server sends it — shows work done past the BOQ. */
+  reported?: number;
   total: number;
   unit: string;
   size?: "row" | "drawer";
 }) {
+  const done = reported != null && reported > clamped ? reported : clamped;
   const pr = total > 0 ? Math.min(1, done / total) : 0;
   const n = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
   const row = size === "row";
+  // Done past the BOQ target (client ask): the bar turns amber and the extra is spelled out, so an
+  // over-run reads as one at a glance instead of hiding behind a full bar.
+  const excess = total > 0 && done > total ? done - total : 0;
+  const excessPct = excess > 0 ? (excess / total) * 100 : 0;
 
-  return (
+  const pill = (
     <span
-      className={`relative inline-flex items-center overflow-hidden rounded-md bg-gray-100 ${
+      className={`relative inline-flex items-center overflow-hidden rounded-md ${excess > 0 ? "bg-amber-50 ring-1 ring-inset ring-amber-300" : "bg-gray-100"} ${
         row ? "w-[150px] gap-0.5 px-2 py-0.5" : "gap-1 rounded-full px-3 py-1"
       }`}
-      title={`${n(done)} of ${n(total)} ${unit} · ${(pr * 100).toFixed(1)}%`}
+      title={
+        excess > 0
+          ? `${n(done)} done against a target of ${n(total)} ${unit} — ${n(excess)} ${unit} (${excessPct.toFixed(1)}%) over the BOQ`
+          : `${n(done)} of ${n(total)} ${unit} · ${(pr * 100).toFixed(1)}%`
+      }
     >
       <span
-        className="absolute inset-y-0 left-0 bg-cyan-200/70"
+        className={`absolute inset-y-0 left-0 ${excess > 0 ? "bg-amber-300/70" : "bg-cyan-200/70"}`}
         style={{ width: `${pr * 100}%` }}
         aria-hidden
       />
       <span
-        className={`relative font-semibold tabular-nums text-gray-800 ${row ? "text-xs" : "text-[13px]"}`}
+        className={`relative font-semibold tabular-nums ${excess > 0 ? "text-amber-900" : "text-gray-800"} ${row ? "text-xs" : "text-[13px]"}`}
       >
         {n(done)}
       </span>
-      <span className={`relative tabular-nums text-gray-400 ${row ? "text-xs" : "text-[13px]"}`}>
+      <span className={`relative tabular-nums ${excess > 0 ? "text-amber-700" : "text-gray-400"} ${row ? "text-xs" : "text-[13px]"}`}>
         / {n(total)}
       </span>
       <span
-        className={`relative ml-auto shrink-0 tracking-wide text-gray-400 uppercase ${
+        className={`relative ml-auto shrink-0 tracking-wide uppercase ${excess > 0 ? "text-amber-700" : "text-gray-400"} ${
           row ? "text-[9px]" : "text-[10px]"
         }`}
       >
         {unit}
+      </span>
+    </span>
+  );
+
+  if (excess <= 0) return pill;
+  return (
+    <span className={`inline-flex ${row ? "flex-col items-start gap-0.5" : "items-center gap-2"}`}>
+      {pill}
+      <span
+        className={`rounded px-1.5 font-semibold tabular-nums text-amber-800 ${row ? "text-[10px]" : "bg-amber-100 py-0.5 text-xs"}`}
+      >
+        +{n(excess)} {unit.toUpperCase()} excess ({excessPct.toFixed(1)}%)
       </span>
     </span>
   );

@@ -208,6 +208,15 @@ export const getMovements = (warehouseId?: number) =>
 export const recordMovement = (body: ApiMovementInput) =>
   apiRequest<ApiMovement>(`${BASE}/movements`, { method: "POST", body });
 
+/** Correct a stock adjustment (adjustments only — the server refuses any other kind). */
+export const updateAdjustment = (
+  id: number,
+  body: { quantity?: number; rate?: number; movedOn?: string; note?: string },
+) => apiRequest<ApiMovement>(`${BASE}/movements/${id}`, { method: "PUT", body });
+
+/** Remove a stock adjustment posted by mistake. It goes to the Recycle Bin. */
+export const deleteAdjustment = (id: number) => apiRequest<void>(`${BASE}/movements/${id}`, { method: "DELETE" });
+
 /** Two rows, one number, one transaction — the two stores can never disagree about what moved. */
 export const transferStock = (body: {
   fromWarehouseId: number;

@@ -11,12 +11,12 @@ import {
 } from "@/components/asset/AssetDialogs";
 import { ApiError } from "@/lib/api";
 import {
-  assignAsset, deleteAsset, deleteAssignment, editAssignment, getAsset, listAssetTypes, returnAsset, transferAsset,
+  ASSET_CONDITIONS, assignAsset, deleteAsset, deleteAssignment, editAssignment, getAsset, listAssetTypes, returnAsset, transferAsset,
 } from "@/lib/assetApi";
 import type { AssetAssignment, AssetDetail, AssetEvent, AssetType } from "@/lib/assetApi";
 import { useProjects } from "@/lib/useProjects";
 import { useCan } from "@/lib/permissions";
-import { formatDateTimeIST } from "@/lib/datetime";
+import { formatDateIST, formatDateTimeIST, todayIST } from "@/lib/datetime";
 import { inr } from "@/lib/format";
 import {
   ArrowLeft, ArrowLeftRight, Boxes, CornerDownLeft, Pencil, Trash2, TriangleAlert, UserCheck, Wrench,
@@ -135,6 +135,11 @@ export default function AssetDetailPage() {
             <p className="text-xs text-gray-500">
               <span className="font-mono">{asset.code}</span> · {inr(asset.unitRate)} each · Total {asset.totalQty}
               {asset.typeName && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">{asset.typeName}</span>}
+              {asset.initialCondition && (
+                <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600">
+                  Came in {ASSET_CONDITIONS.find((c) => c.value === asset.initialCondition)?.label.toLowerCase()}
+                </span>
+              )}
             </p>
             {asset.description && <p className="mt-1 text-xs text-gray-500">{asset.description}</p>}
           </div>
@@ -196,9 +201,19 @@ export default function AssetDetailPage() {
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
                     <button onClick={() => setOpenRow(expanded ? null : r.id)} className="text-left">
                       <span className="font-medium text-gray-800">{r.holderName}</span>
-                      <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">{r.holderKind === "USER" ? "Staff" : "Party"}</span>
+                      <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">{r.holderKind === "USER" ? "Staff" : r.holderKind === "PARTY" ? "Party" : "Location"}</span>
                     </button>
-                    <span className="text-xs text-gray-500">{r.projectId ? projectName.get(r.projectId) ?? `Project #${r.projectId}` : "No project"}</span>
+                    {r.holderKind !== "LOCATION" && (
+                      <span className="text-xs text-gray-500">{r.projectId ? projectName.get(r.projectId) ?? `Project #${r.projectId}` : "No project"}</span>
+                    )}
+                    {r.returnDueDate && (
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[11px] ${r.returnDueDate < todayIST() ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-700"}`}
+                        title="Return due date"
+                      >
+                        {r.returnDueDate < todayIST() ? "Overdue · " : "Due "}{formatDateIST(r.returnDueDate)}
+                      </span>
+                    )}
                     <span className="ml-auto rounded-lg border border-gray-200 px-2 py-0.5 text-xs text-gray-700">Holds {r.qty}</span>
                     {canMove && (
                       <>
