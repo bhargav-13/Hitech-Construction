@@ -5,7 +5,15 @@ import { apiRequest } from "./api";
 
 const BASE = "/api/v1/assets";
 
-export type HolderKind = "USER" | "PARTY";
+/** A staff member, a Vyapar party, or a place (a project site / the office) with nobody in particular. */
+export type HolderKind = "USER" | "PARTY" | "LOCATION";
+export type AssetCondition = "NEW" | "GOOD" | "FAIR" | "NEEDS_REPAIR";
+export const ASSET_CONDITIONS: { value: AssetCondition; label: string }[] = [
+  { value: "NEW", label: "New" },
+  { value: "GOOD", label: "Good" },
+  { value: "FAIR", label: "Fair" },
+  { value: "NEEDS_REPAIR", label: "Needs repair" },
+];
 export type AssetEventKind =
   | "ASSIGNED"
   | "RETURNED"
@@ -39,6 +47,7 @@ export interface Asset {
   description: string | null;
   active: boolean;
   holderCount: number;
+  initialCondition: AssetCondition | null;
 }
 
 export interface AssetAssignment {
@@ -52,6 +61,8 @@ export interface AssetAssignment {
   qty: number;
   assignedAt: string;
   open: boolean;
+  /** "2026-12-31", or null when ongoing. */
+  returnDueDate: string | null;
 }
 
 export interface AssetEvent {
@@ -92,14 +103,17 @@ export interface AssetBody {
   totalQty?: number;
   description?: string | null;
   active?: boolean;
+  initialCondition?: AssetCondition | null;
 }
 
-/** Who is taking it, and where. A staff member (USER) or a Vyapar party (PARTY). */
+/** Who is taking it, and where. A staff member (USER), a Vyapar party (PARTY) or a place (LOCATION). */
 export interface HolderBody {
   projectId: number | null;
   holderKind: HolderKind;
   holderUserId?: number | null;
   holderPartyId?: number | null;
+  /** "2026-12-31"; blank / null = ongoing, no return date. */
+  returnDueDate?: string | null;
 }
 
 export const listAssetTypes = () => apiRequest<AssetType[]>(`${BASE}/types`);

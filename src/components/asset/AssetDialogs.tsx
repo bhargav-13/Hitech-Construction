@@ -12,9 +12,9 @@ import { getParties } from "@/lib/vyaparApi";
 import type { Party } from "@/lib/vyaparApi";
 import { todayIST } from "@/lib/datetime";
 import {
-  createAsset, createAssetType, deleteAssetType, renameAssetType, updateAsset, updateAssetStock,
+  ASSET_CONDITIONS, assignAsset, createAsset, createAssetType, deleteAssetType, renameAssetType, updateAsset, updateAssetStock,
 } from "@/lib/assetApi";
-import type { Asset, AssetAssignment, AssetType, HolderBody, HolderKind } from "@/lib/assetApi";
+import type { Asset, AssetAssignment, AssetCondition, AssetType, HolderBody, HolderKind } from "@/lib/assetApi";
 import { Pencil, Trash2, X } from "lucide-react";
 
 /** Shared Asset dialogs — the register form, Assign / Transfer, Return, Update Stock and Types. */
@@ -104,6 +104,13 @@ export function AssetFormDialog({ existing, types, onClose, onSaved }: {
   const [rate, setRate] = useState(existing ? String(existing.unitRate ?? 0) : "");
   const [total, setTotal] = useState(existing ? String(existing.totalQty) : "1");
   const [description, setDescription] = useState(existing?.description ?? "");
+  const [condition, setCondition] = useState<AssetCondition | "">(existing?.initialCondition ?? "");
+  // Where it goes on day one. Only on a new asset — after that, Assign / Transfer / Return own it.
+  const [status, setStatus] = useState<"STOCK" | "PERSON" | "LOCATION">("STOCK");
+  const person = useHolderPicker({ kinds: ["USER", "PARTY"] });
+  const { projects } = useProjects();
+  const [locationId, setLocationId] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -111,7 +118,17 @@ export function AssetFormDialog({ existing, types, onClose, onSaved }: {
     if (!name.trim()) { setError("Enter the asset name."); return; }
     const qty = Number(total);
     if (!Number.isInteger(qty) || qty < 0) { setError("Total count must be a whole number."); return; }
+    // Assigning on create hands out every unit — there is nothing else in stock yet.
+    let holder: HolderBody | null = null;
+    if (!existing && status !== "STOCK") {
+      if (qty < 1) { setError("Total count must be at least 1 to assign it."); return; }
+      const h: HolderBody | string =
+        status === "PERSON" ? person.body() : { projectId: locationId ? Number(locationId) : null, holderKind: "LOCATION" };
+      if (typeof h === "string") { setError(h); return; }
+      holder = { ...h, returnDueDate: dueDate || null };
+    }
     setBusy(true); setError("");
+    let saved: Asset;
     try {
       const body = {
         codePrefix: prefix.trim() || "AS",
@@ -121,14 +138,28 @@ export function AssetFormDialog({ existing, types, onClose, onSaved }: {
         unitRate: Number(rate) || 0,
         totalQty: qty,
         description: description.trim() || null,
+        initialCondition: condition || null,
       };
-      const saved = existing ? await updateAsset(existing.id, body) : await createAsset(body);
-      onSaved(saved);
-      onClose();
+      saved = existing ? await updateAsset(existing.id, body) : await createAsset(body);
     } catch (err) {
       setError(errText(err, "Unable to save the asset."));
       setBusy(false);
+      return;
     }
+    if (holder) {
+      try {
+        const detail = await assignAsset(saved.id, { ...holder, qty });
+        saved = detail.asset;
+      } catch (err) {
+        // The asset exists now; only the hand-out failed. Keep it, and say so — Assign can redo it.
+        onSaved(saved);
+        setError(`${saved.code} was saved, but assigning it failed: ${errText(err, "unknown error")}. Use Assign on the asset to retry.`);
+        setBusy(false);
+        return;
+      }
+    }
+    onSaved(saved);
+    onClose();
   }
 
   return (
@@ -148,9 +179,59 @@ export function AssetFormDialog({ existing, types, onClose, onSaved }: {
           <Field label="Unit rate (₹)"><input type="number" min={0} value={rate} onChange={(e) => setRate(e.target.value)} placeholder="0" className="input w-full" /></Field>
           <Field label="Total count"><input type="number" min={0} value={total} onChange={(e) => setTotal(e.target.value)} className="input w-full" /></Field>
         </div>
-        <Field label="Asset type">
-          <Select value={typeId} onChange={setTypeId} placeholder="Select type" options={[{ value: "", label: "No type" }, ...types.map((t) => ({ value: String(t.id), label: t.name }))]} />
-        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Asset type">
+            <Select value={typeId} onChange={setTypeId} placeholder="Select type" options={[{ value: "", label: "No type" }, ...types.map((t) => ({ value: String(t.id), label: t.name }))]} />
+          </Field>
+          <Field label="Initial condition">
+            <Select
+              value={condition}
+              onChange={(v) => setCondition(v as AssetCondition | "")}
+              placeholder="Select condition"
+              options={[{ value: "", label: "Not recorded" }, ...ASSET_CONDITIONS]}
+            />
+          </Field>
+        </div>
+        {!existing && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Assigned to / Status">
+                <Select
+                  value={status}
+                  onChange={(v) => setStatus(v as typeof status)}
+                  options={[
+                    { value: "STOCK", label: "Unassigned / In Stock" },
+                    { value: "PERSON", label: "Assigned to Person" },
+                    { value: "LOCATION", label: "Assigned to Location / Unit" },
+                  ]}
+                />
+              </Field>
+              <Field label="Return due date" hint="Blank = ongoing / no return date">
+                {status === "STOCK" ? (
+                  <input disabled placeholder="Only when assigned" className="input w-full cursor-not-allowed bg-gray-50" />
+                ) : (
+                  <DatePicker value={dueDate} onChange={setDueDate} min={todayIST()} placeholder="No return date" />
+                )}
+              </Field>
+            </div>
+            {status === "PERSON" && person.fields}
+            {status === "LOCATION" && (
+              <Field label="Location / Unit" required>
+                <Select
+                  value={locationId}
+                  onChange={setLocationId}
+                  placeholder="Select site"
+                  options={[{ value: "", label: "Office" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+                />
+              </Field>
+            )}
+            {status !== "STOCK" && (
+              <p className="text-[11px] text-gray-400">
+                All {Number(total) || 0} unit{Number(total) === 1 ? "" : "s"} will be assigned. To hand out only some, save it in stock and use Assign.
+              </p>
+            )}
+          </>
+        )}
         <Field label="Description"><textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} className="input w-full" placeholder="Make, model, serial no., condition…" /></Field>
       </Shell>
     </Modal>
@@ -160,7 +241,8 @@ export function AssetFormDialog({ existing, types, onClose, onSaved }: {
 // ---------------------------------------------------------------- holder picker
 
 /** Project + a staff member or a Vyapar party. Shared by Assign and Transfer. */
-function useHolderPicker(initial?: { projectId: number | null }) {
+function useHolderPicker(initial?: { projectId?: number | null; kinds?: HolderKind[] }) {
+  const kinds = initial?.kinds ?? (["USER", "PARTY", "LOCATION"] as HolderKind[]);
   const { users } = useUsers();
   const { projects } = useProjects();
   const [parties, setParties] = useState<Party[]>([]);
@@ -177,6 +259,7 @@ function useHolderPicker(initial?: { projectId: number | null }) {
   );
 
   const body = (): HolderBody | string => {
+    if (kind === "LOCATION") return { projectId: projectId ? Number(projectId) : null, holderKind: "LOCATION" };
     if (!who) return kind === "USER" ? "Pick the staff member taking it." : "Pick the party taking it.";
     return {
       projectId: projectId ? Number(projectId) : null,
@@ -188,23 +271,27 @@ function useHolderPicker(initial?: { projectId: number | null }) {
 
   const fields = (
     <>
-      <Field label="Project">
-        <Select value={projectId} onChange={setProjectId} placeholder="Select project" options={[{ value: "", label: "No project (office)" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
+      <Field label={kind === "LOCATION" ? "Location / Unit" : "Project"}>
+        <Select value={projectId} onChange={setProjectId} placeholder="Select project" options={[{ value: "", label: kind === "LOCATION" ? "Office" : "No project (office)" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]} />
       </Field>
       <Field label="Assign to" required>
         <div className="mb-2 inline-flex rounded-lg border border-gray-200 p-0.5">
-          {(["USER", "PARTY"] as const).map((k) => (
+          {kinds.map((k) => (
             <button
               key={k}
               type="button"
               onClick={() => { setKind(k); setWho(""); }}
               className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${kind === k ? "bg-brand-accent text-white" : "text-gray-600 hover:bg-gray-50"}`}
             >
-              {k === "USER" ? "Staff member" : "Party"}
+              {k === "USER" ? "Staff member" : k === "PARTY" ? "Party" : "Location"}
             </button>
           ))}
         </div>
-        <Select value={who} onChange={setWho} placeholder={kind === "USER" ? "Select staff member" : "Select party"} options={whoOptions} />
+        {kind === "LOCATION" ? (
+          <p className="text-[11px] font-normal text-gray-400">Kept at the site picked above (or the office) — nobody in particular holds it.</p>
+        ) : (
+          <Select value={who} onChange={setWho} placeholder={kind === "USER" ? "Select staff member" : "Select party"} options={whoOptions} />
+        )}
       </Field>
     </>
   );
@@ -226,6 +313,7 @@ export function AssignDialog({ asset, from, onClose, onDone, run }: {
   const max = from ? from.qty : asset.availableQty;
   const [qty, setQty] = useState(String(Math.min(1, max) || 1));
   const [note, setNote] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -237,7 +325,7 @@ export function AssignDialog({ asset, from, onClose, onDone, run }: {
     if (typeof holder === "string") { setError(holder); return; }
     setBusy(true); setError("");
     try {
-      await run({ ...holder, qty: n, at: when.at, note: note.trim() || undefined });
+      await run({ ...holder, qty: n, at: when.at, note: note.trim() || undefined, returnDueDate: dueDate || null });
       onDone();
       onClose();
     } catch (err) {
@@ -257,6 +345,9 @@ export function AssignDialog({ asset, from, onClose, onDone, run }: {
         {picker.fields}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Quantity" required><input type="number" min={1} max={max} value={qty} onChange={(e) => setQty(e.target.value)} className="input w-full" /></Field>
+          <Field label="Return due date" hint="Blank = ongoing / no return date">
+            <DatePicker value={dueDate} onChange={setDueDate} min={todayIST()} placeholder="No return date" />
+          </Field>
         </div>
         {when.field}
         <Field label="Note"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Condition, purpose…" className="input w-full" /></Field>
