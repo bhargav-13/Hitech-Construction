@@ -55,7 +55,7 @@ import {
 import { useProjects } from "@/lib/useProjects";
 import * as vyapar from "@/lib/vyaparApi";
 import { STATES_OF_SUPPLY, TERMS_TITLES, termsFormatsOf } from "@/lib/vyaparApi";
-import type { DocType, Invoice, Item, Party } from "@/lib/vyaparApi";
+import type { DocType, FirmProfile, Invoice, Item, Party } from "@/lib/vyaparApi";
 import {
   ChevronDown,
   Download,
@@ -290,11 +290,19 @@ export function InvoiceBuilder({
   // A purchase order charges no tax, so it has no place of supply to state; what it does need is
   // the two addresses — bill here, deliver there. The client asked for exactly that swap.
   const isPurchaseOrder = docType === "PURCHASE_ORDER";
-  const showStateOfSupply = !isPurchaseOrder;
+  // Purchase bills and debit notes carry Bill To / Ship To instead of a "State of supply" picker
+  // (client ask): the tax is not chosen by hand, it follows the two GST numbers — the supplier's
+  // and the one we were billed on. Same state → CGST + SGST, different states → IGST.
+  const isTaxedPurchase = docType === "PURCHASE" || docType === "PURCHASE_RETURN";
   // Sales carry Bill To / Ship To as well (client ask, Vyapar-25): the buyer is billed at its
-  // office while the goods go to a site. State of supply stays on sales — they're taxed.
+  // office while the goods go to a site.
   const isSaleSide = docType === "SALE" || docType === "ESTIMATE" || docType === "PROFORMA" || docType === "SALE_ORDER" || docType === "DELIVERY_CHALLAN";
-  const showBillShip = isPurchaseOrder || isSaleSide;
+  // Every taxed document — sale side and purchase side — takes its CGST/SGST vs IGST from the GST
+  // numbers rather than a hand-picked "State of supply" (client ask). On a sale: the customer's
+  // GSTIN (Bill To, else the party's) against ours. On a purchase: the supplier's against Bill To.
+  const gstDriven = !isPurchaseOrder;
+  const showStateOfSupply = false;
+  const showBillShip = true;
   // Vyapar-23: the client doesn't put terms on purchase-side documents — they're the supplier's
   // paper. Notes stay. A purchase order is the exception (KAN-91 / KAN-95): it is *our* paper to the
   // supplier, so it carries Terms & Conditions in place of Notes, and they print on the PDF.
@@ -380,11 +388,13 @@ export function InvoiceBuilder({
    * we didn't, so a Gujarat firm billing Madhya Pradesh printed CGST/SGST on an inter-state bill.
    */
   const [ownState, setOwnState] = useState<string | null>(null);
+  const [firm, setFirm] = useState<FirmProfile | null>(null);
   useEffect(() => {
     let off = false;
     getCachedFirmProfile()
       .then((f) => {
         if (off) return;
+        setFirm(f);
         // Profiles store the state however it was typed ("GUJARAT"); prefer the GSTIN's own code.
         const raw = stateOfGstin(f?.gstin) || f?.state || null;
         setOwnState(raw ? (STATES_OF_SUPPLY.find((x) => x.toLowerCase() === raw.trim().toLowerCase()) ?? raw.trim()) : null);
@@ -395,7 +405,6 @@ export function InvoiceBuilder({
     };
   }, []);
   const sameState = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  const interState = !!ownState && !!stateOfSupply && !sameState(stateOfSupply, ownState);
 
   /** GST@x ↔ IGST@x for the given supply; NONE / EXEMPTED are left alone. */
   function codeForSupply(code: string, inter: boolean): string {
@@ -404,13 +413,6 @@ export function InvoiceBuilder({
     return code;
   }
 
-  /** Change the place of supply and re-key every line's tax to match it. */
-  function changeSupplyState(next: string) {
-    setStateOfSupply(next);
-    if (!ownState || !next) return;
-    const inter = !sameState(next, ownState);
-    setLines((prev) => prev.map((l) => ({ ...l, taxCode: codeForSupply(l.taxCode, inter) })));
-  }
   /**
    * Bill To / Ship To — shown on a purchase order, where they are two different places: the bill
    * comes to the office, the material goes to a site. Every other document type has one party and
@@ -426,6 +428,55 @@ export function InvoiceBuilder({
     shipSameAsBill: false,
   });
   const [addrOpen, setAddrOpen] = useState(false);
+  /** Set once the Bill To / Ship To dialog is saved — from then on the user's own entry stands. */
+  const [addrEdited, setAddrEdited] = useState(false);
+  // A purchase bill is addressed to us, so a new one starts with Bill To = the firm profile.
+  const billShip: BillShip =
+    isTaxedPurchase && !existing && !addrEdited && firm && !addr.billToName.trim() && !addr.billToGstin.trim()
+      ? { ...addr, billToName: firm.businessName ?? "", billToAddress: firm.address ?? "", billToGstin: firm.gstin ?? "" }
+      : addr;
+
+  /**
+   * Whose registration the tax is measured against. On a sale it's the firm's own state. On a
+   * purchase it's the GSTIN the supplier billed — the Bill To — falling back to the firm's own.
+   */
+  const homeStateFor = (billToGstin: string) =>
+    isTaxedPurchase ? stateOfGstin(validGstin(billToGstin)) || ownState : ownState;
+  const homeState = homeStateFor(billShip.billToGstin);
+  const interState = !!homeState && !!stateOfSupply && !sameState(stateOfSupply, homeState);
+
+  /** Switch every line between GST@x and IGST@x for this supply. Waits until both states are known. */
+  function rekeyLines(supply: string, home: string | null) {
+    if (!supply || !home) return;
+    const inter = !sameState(supply, home);
+    setLines((prev) => prev.map((l) => ({ ...l, taxCode: codeForSupply(l.taxCode, inter) })));
+  }
+
+  /** Change the place of supply (on a purchase: the supplier's state) and re-key the lines' tax. */
+  function changeSupplyState(next: string) {
+    setStateOfSupply(next);
+    rekeyLines(next, homeState);
+  }
+
+  /** Saving Bill To can move the bill across a state border — the Bill To GSTIN decides. */
+  function saveBillShip(next: BillShip) {
+    setAddr(next);
+    setAddrEdited(true);
+    if (isTaxedPurchase) rekeyLines(stateOfSupply, homeStateFor(next.billToGstin));
+    else if (gstDriven) {
+      // On a sale the Bill To is the customer: its GSTIN is the place of supply; without one, the
+      // picked party's own GSTIN / state stands.
+      const billed = stateOfGstin(validGstin(next.billToGstin));
+      const p = parties.find((x) => String(x.id) === partyId);
+      changeSupplyState(billed ?? (p ? partySupplyState(p) : stateOfSupply));
+    }
+  }
+
+  /** A party's state for tax: its GSTIN's state code first, the state typed on it as the fallback. */
+  function partySupplyState(p: Party): string {
+    const savedState = p.state && STATES_OF_SUPPLY.includes(p.state) ? p.state : null;
+    return stateOfGstin(validGstin(p.gstin)) ?? savedState ?? "";
+  }
   const initialTermsTitle = isPurchaseOrder ? "Terms and Conditions" : isPurchase ? "Purchase Bill" : "Sale Invoice";
   // KAN-118: a new document starts with its title's predefined terms (Settings → Transaction).
   const [terms, setTerms] = useState(
@@ -675,13 +726,15 @@ export function InvoiceBuilder({
       }
     }
     const supply = matchOption(STATES_OF_SUPPLY, bill.placeOfSupply) ?? partyState;
-    if (showStateOfSupply && supply && !stateOfSupply && !match?.state) {
+    if (gstDriven && supply && !stateOfSupply && !match?.state && !match?.gstin) {
       setStateOfSupply(supply);
-      filled.push("state of supply");
+      if (showStateOfSupply) filled.push("state of supply");
     }
 
     // A supplier in another state bills IGST; the same slab within the state is CGST + SGST.
-    const inter = !!supply && !!ownState ? !sameState(supply, ownState) : (bill.igst ?? 0) > 0;
+    // On a purchase "our" state is the Bill To GSTIN's, not necessarily the firm profile's.
+    const home = isTaxedPurchase ? homeState : ownState;
+    const inter = !!supply && !!home ? !sameState(supply, home) : (bill.igst ?? 0) > 0;
     const unitFor = (u: string | null) => {
       if (!u) return null;
       const n = squash(u);
@@ -947,7 +1000,7 @@ export function InvoiceBuilder({
    * party — editable, and only saved if the dialog is saved.
    */
   function billShipWithParty(): BillShip {
-    if (!isSaleSide || addr.billToName.trim() || !partyId) return addr;
+    if (isTaxedPurchase || isPurchaseOrder || addr.billToName.trim() || !partyId) return billShip;
     const p = parties.find((x) => String(x.id) === partyId);
     if (!p) return addr;
     return { ...addr, billToName: p.name, billToAddress: p.billingAddress ?? "", billToGstin: p.gstin ?? "" };
@@ -958,9 +1011,11 @@ export function InvoiceBuilder({
     setPartyId(String(p.id));
     setPartyText(p.name);
     setPhone(p.phone ?? "");
-    // A party saved with only a GSTIN still carries its state in the first two digits.
-    const st = p.state && STATES_OF_SUPPLY.includes(p.state) ? p.state : stateOfGstin(p.gstin);
-    if (st) changeSupplyState(st);
+    if (!gstDriven) return;
+    // Taxed by the party's GST number; its typed state is only the fallback. A party with neither
+    // leaves the tax as entered on the lines. On a sale, a Bill To GSTIN the user typed wins.
+    const billed = isSaleSide || docType === "SALE_RETURN" ? stateOfGstin(validGstin(addr.billToGstin)) : null;
+    changeSupplyState(billed ?? partySupplyState(p));
   }
 
   /** KAN-105: the item categories set up under Items, offered on each PO line. */
@@ -1050,13 +1105,14 @@ export function InvoiceBuilder({
         // rather than the firm's entire purchase ledger. Editing later never clears it.
         sourceModule: prefill ? "PROCUREMENT" : undefined,
         sourceRef: prefill?.rfqNo ?? undefined,
-        stateOfSupply: showStateOfSupply ? stateOfSupply || null : null,
-        billToName: showBillShip ? addr.billToName.trim() || null : null,
-        billToAddress: showBillShip ? addr.billToAddress.trim() || null : null,
-        billToGstin: showBillShip ? addr.billToGstin.trim() || null : null,
-        shipToName: showBillShip ? addr.shipToName.trim() || null : null,
-        shipToAddress: showBillShip ? addr.shipToAddress.trim() || null : null,
-        shipToGstin: showBillShip ? addr.shipToGstin.trim() || null : null,
+        // On a purchase this is the supplier's state, taken from its GSTIN — kept for the GST reports.
+        stateOfSupply: gstDriven ? stateOfSupply || null : null,
+        billToName: showBillShip ? billShip.billToName.trim() || null : null,
+        billToAddress: showBillShip ? billShip.billToAddress.trim() || null : null,
+        billToGstin: showBillShip ? billShip.billToGstin.trim() || null : null,
+        shipToName: showBillShip ? billShip.shipToName.trim() || null : null,
+        shipToAddress: showBillShip ? billShip.shipToAddress.trim() || null : null,
+        shipToGstin: showBillShip ? billShip.shipToGstin.trim() || null : null,
         terms: showTerms ? terms || null : existing?.terms ?? null,
         notes: notes || null,
         description: description.trim() || null,
@@ -1578,32 +1634,53 @@ export function InvoiceBuilder({
                 />
               </Field>
             )}
-            {/* Vyapar-12: on a sale the shipping address is opt-in — a link until it's wanted. */}
-            {showBillShip && isSaleSide && !addr.billToName && !addr.shipToName && (
-              <button
-                type="button"
-                onClick={() => setAddrOpen(true)}
-                className="flex items-center gap-1 text-sm font-medium text-brand-accent transition-opacity duration-150 hover:opacity-80"
-              >
-                <Plus size={13} /> Add shipping address
-              </button>
-            )}
-            {showBillShip && (!isSaleSide || addr.billToName || addr.shipToName) && (
-              <Field label="Bill To / Ship To">
-                <button
-                  type="button"
-                  onClick={() => setAddrOpen(true)}
-                  className="flex w-full items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-left text-sm transition-colors duration-150 hover:border-brand-accent"
-                >
-                  <span className="min-w-0 truncate text-gray-700">
-                    {addr.shipToName || addr.billToName || <span className="text-gray-400">Not set</span>}
-                  </span>
-                  <span className="shrink-0 text-xs font-medium text-brand-accent">
-                    {addr.billToName || addr.shipToName ? "View / edit" : "+ Add"}
-                  </span>
-                </button>
-              </Field>
-            )}
+            {showBillShip && (() => {
+              const shown = billShipWithParty();
+              return (
+                <Field label="Bill To / Ship To">
+                  <button
+                    type="button"
+                    onClick={() => setAddrOpen(true)}
+                    className="flex w-full items-center justify-between rounded-lg border border-gray-200 px-3 py-2 text-left text-sm transition-colors duration-150 hover:border-brand-accent"
+                  >
+                    <span className="min-w-0 truncate text-gray-700">
+                      {shown.billToName || shown.shipToName ? (
+                        <>
+                          {shown.billToName || "—"}
+                          {shown.shipToName && shown.shipToName !== shown.billToName && (
+                            <span className="text-gray-400"> → {shown.shipToName}</span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-gray-400">Not set</span>
+                      )}
+                    </span>
+                    <span className="shrink-0 text-xs font-medium text-brand-accent">
+                      {shown.billToName || shown.shipToName ? "View / edit" : "+ Add"}
+                    </span>
+                  </button>
+                  {gstDriven && (
+                    <p className="mt-1 text-xs text-gray-500">
+                      {isTaxedPurchase
+                        ? !stateOfSupply
+                          ? "Add the supplier's GSTIN to set CGST/SGST or IGST automatically."
+                          : !homeState
+                            ? "Add the Bill To GSTIN to set CGST/SGST or IGST automatically."
+                            : interState
+                              ? `IGST — supplier in ${stateOfSupply}, billed to ${homeState}.`
+                              : `CGST + SGST — supplier and Bill To both in ${homeState}.`
+                        : !stateOfSupply
+                          ? "Add the customer's GSTIN (Bill To) to set CGST/SGST or IGST automatically."
+                          : !homeState
+                            ? "Add your company GSTIN in Settings → Company to set CGST/SGST or IGST automatically."
+                            : interState
+                              ? `IGST — customer in ${stateOfSupply}, we are in ${homeState}.`
+                              : `CGST + SGST — customer and us both in ${homeState}.`}
+                    </p>
+                  )}
+                </Field>
+              );
+            })()}
           </div>
         </div>
 
@@ -2195,7 +2272,7 @@ export function InvoiceBuilder({
           projectId={selectedProjectId}
           onClose={() => setAddrOpen(false)}
           onSave={(next) => {
-            setAddr(next);
+            saveBillShip(next);
             setAddrOpen(false);
           }}
         />
