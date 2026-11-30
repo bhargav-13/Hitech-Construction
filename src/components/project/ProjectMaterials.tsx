@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ClipboardList, Download, Minus, PackageOpen, PackageSearch, Plus, Search, Truck } from "lucide-react";
+import { ChevronDown, ClipboardList, Download, Minus, PackageOpen, PackageSearch, Plus, Search } from "lucide-react";
 import { Spinner } from "@/components/Spinner";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
@@ -10,7 +10,6 @@ import { ItemDialog } from "@/components/vyapar/ItemDialog";
 import { MaterialEntryDrawer, ENTRY_TITLES, type MaterialEntryKind } from "@/components/material/MaterialEntryDrawer";
 import { PendingReceiveDrawer, countPendingToReceive } from "@/components/material/PendingReceiveDrawer";
 import { MaterialItemDrawer } from "@/components/material/MaterialItemDrawer";
-import { UnbilledMaterialDrawer, countUnbilled } from "@/components/material/UnbilledMaterialDrawer";
 import { BadgeButton, MaterialRequestsDrawer, bucketOf } from "@/components/procurement/PoTrackingPanels";
 import { useCan } from "@/lib/permissions";
 import { useProjects } from "@/lib/useProjects";
@@ -90,11 +89,11 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [entry, setEntry] = useState<{ kind: MaterialEntryKind; itemId?: number } | null>(null);
-  const [panel, setPanel] = useState<"pending" | "requests" | "unbilled" | null>(null);
+  const [panel, setPanel] = useState<"pending" | "requests" | null>(null);
   /** The material whose ledger is open (Onsite: click a material row). */
   const [openItemId, setOpenItemId] = useState<number | null>(null);
   const [newItem, setNewItem] = useState(false);
-  const [badges, setBadges] = useState({ pending: 0, requests: 0, unbilled: 0 });
+  const [badges, setBadges] = useState({ pending: 0, requests: 0 });
 
   const load = useCallback(async () => {
     setError("");
@@ -113,13 +112,12 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
       setLoading(false);
     }
     // The badges are a courtesy — a failure there must not blank the page.
-    const [pending, reqs, unbilled] = await Promise.all([
+    const [pending, reqs] = await Promise.all([
       countPendingToReceive(projectId).catch(() => 0),
       wh.getProjectRequests(projectId).catch(() => []),
-      countUnbilled(projectId).catch(() => 0),
     ]);
     const open = reqs.reduce((n, r) => n + r.lines.filter((l) => ["PENDING", "APPROVED"].includes(bucketOf(r, l))).length, 0);
-    setBadges({ pending, requests: open, unbilled });
+    setBadges({ pending, requests: open });
   }, [projectId]);
 
   useEffect(() => {
@@ -270,7 +268,6 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
         )}
         <BadgeButton icon={<PackageOpen size={15} />} label="Pending to receive" count={badges.pending} onClick={() => setPanel("pending")} />
         <BadgeButton icon={<ClipboardList size={15} />} label="Requests" count={badges.requests} onClick={() => setPanel("requests")} />
-        <BadgeButton icon={<Truck size={15} />} label="Unbilled" count={badges.unbilled} onClick={() => setPanel("unbilled")} />
         {createMenu.some((c) => c.show) && (
           <RowMenu
             align="right"
@@ -524,15 +521,6 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
             />
           );
         })()}
-      {panel === "unbilled" && (
-        <UnbilledMaterialDrawer
-          projectId={projectId}
-          onClose={() => {
-            setPanel(null);
-            void load();
-          }}
-        />
-      )}
       {panel === "pending" && (
         <PendingReceiveDrawer
           projectId={projectId}
