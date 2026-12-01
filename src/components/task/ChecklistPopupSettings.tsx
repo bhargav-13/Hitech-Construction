@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellRing, Lock, X } from "lucide-react";
+import { BellRing, X } from "lucide-react";
 import { DatePicker } from "@/components/DatePicker";
 import { Select } from "@/components/Select";
 import { formatDateTimeIST } from "@/lib/datetime";
@@ -15,14 +15,14 @@ export const EMPTY_POPUP: PopupSettingsDto = {
   time: "10:00",
   date: null,
   weekday: 1,
-  lock: true,
+  lock: false,
   userIds: [],
 };
 
 /**
  * KAN-124: Super Admin schedules a routine to pop up on people's screens — once, daily or weekly at
- * a set time — and can lock it so it can't be closed until it is done. Every showing and completion
- * is logged; the history is listed underneath.
+ * a set time — as a reminder. Mark done closes it; it never locks the screen and never ticks the
+ * checklist (client, 2026-11-19). Every showing and Mark done is logged; the history is underneath.
  */
 export function ChecklistPopupSettings({
   value,
@@ -130,23 +130,9 @@ export function ChecklistPopupSettings({
             </div>
           </div>
 
-          <label className="flex cursor-pointer items-start gap-2 text-sm text-gray-700">
-            <input
-              type="checkbox"
-              checked={value.lock}
-              onChange={(e) => set({ lock: e.target.checked })}
-              className="mt-0.5 h-4 w-4 accent-violet-600"
-            />
-            <span>
-              <span className="flex items-center gap-1 font-medium">
-                <Lock size={13} /> Can&apos;t be closed until done
-              </span>
-              <span className="block text-xs text-gray-500">The pop-up stays on screen until they mark it done.</span>
-            </span>
-          </label>
           <p className="text-[11px] text-gray-500">
             It appears at the set time (India time). Anyone offline then sees it as soon as they next open the app.
-            Marking it done also ticks the routine on the board.
+            It is a reminder only: Mark done closes it and logs the time — the checklist is still ticked by hand.
           </p>
         </>
       )}

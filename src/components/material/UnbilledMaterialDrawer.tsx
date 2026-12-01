@@ -7,7 +7,8 @@ import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
 import { getVendors } from "@/lib/purchaseApi";
 import { vyaparUnit, type PoDraft } from "@/lib/poHandoff";
 import { todayIST } from "@/lib/datetime";
-import { getItems, type Item, type Party } from "@/lib/vyaparApi";
+import { gstCodeForPercent } from "@/lib/gstRates";
+import { getItems, getParties, type Item, type Party } from "@/lib/vyaparApi";
 import { Select } from "@/components/Select";
 import * as wh from "@/lib/warehouseApi";
 import type { ApiUnbilledReceipt } from "@/lib/warehouseApi";
@@ -101,7 +102,15 @@ export function UnbilledMaterialDrawer({
     setOpening(true);
     setError("");
     try {
-      const [parties, items] = await Promise.all([getVendors(), getItems()]);
+      const [vendors, items] = await Promise.all([getVendors(), getItems()]);
+      // A delivery can come from a party saved as a Customer (imports often type everyone so); the
+      // supplier list leaves it out, and the bill then can't read its GSTIN for GST vs IGST (KAN-156).
+      let parties = vendors;
+      if (!vendors.some((p) => p.id === chosen[0].partyId)) {
+        const all = await getParties().catch(() => [] as Party[]);
+        const own = all.find((p) => p.id === chosen[0].partyId);
+        if (own) parties = [...vendors, own];
+      }
       const byId = new Map(items.map((i) => [i.id, i]));
       const numbers = [...new Set(chosen.map((r) => r.number))];
       const pos = [...new Set(chosen.map((r) => r.poNo).filter(Boolean))] as string[];
@@ -126,7 +135,8 @@ export function UnbilledMaterialDrawer({
             unit: vyaparUnit(item?.unit ?? r.unit),
             quantity: r.quantity,
             rate: r.rate || item?.purchasePrice || 0,
-            taxCode: tax ? `GST@${tax}` : "NONE",
+            // GST@18% — the picker's own code; a bare "GST@18" matched nothing and the bill lost its tax.
+            taxCode: gstCodeForPercent(tax),
           };
         }),
       };

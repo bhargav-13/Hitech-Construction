@@ -11,6 +11,7 @@ import { PartyDrawer } from "@/components/library/PartyDrawer";
 import { StarRating } from "@/components/library/StarRating";
 import { projectAvatarColor } from "@/lib/projectHelpers";
 import { useLibraryParties } from "@/lib/useLibraryParties";
+import { useVyaparProjectId } from "@/lib/projectScope";
 import { usePartyRatings } from "@/lib/usePartyRatings";
 import {
   PARTY_TYPES,
@@ -28,7 +29,9 @@ import type { RoleResponse } from "@/lib/api";
  * so there's no third copy to keep in sync. Editing writes back to whichever system owns the row.
  */
 export function PartyLibrary() {
-  const { parties, loading, error, refresh } = useLibraryParties();
+  // KAN-166: the header project picker narrows the list to that project's parties.
+  const projectId = useVyaparProjectId();
+  const { parties, loading, error, refresh } = useLibraryParties(projectId);
   const { ratingOf, setRating } = usePartyRatings();
   const [roles, setRoles] = useState<RoleResponse[]>([]);
   const [search, setSearch] = useState("");

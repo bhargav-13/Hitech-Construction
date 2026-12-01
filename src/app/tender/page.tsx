@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Bar,
@@ -45,6 +45,19 @@ import {
   Users,
 } from "lucide-react";
 import { FitText } from "@/components/FitText";
+import {
+  TenderDrillDrawer,
+  bgChargeRows,
+  bucketTenderRows,
+  emdBlockedRows,
+  emdRequiredRows,
+  feeRows,
+  moneyBlockedRows,
+  securityRows,
+  type Drill,
+} from "@/components/tender/TenderDrillDrawer";
+import { bucketOf } from "@/lib/tenderMetrics";
+import { tmonthKey } from "@/lib/tenderHelpers";
 
 /** Which pipeline screen each reporting bucket drills into. */
 const BUCKET_ROUTE: Record<TenderBucket, string> = {
@@ -94,6 +107,11 @@ export default function TenderDashboard() {
 
   const overdue = upcoming.filter((u) => u.days < 0).length;
 
+  /** KAN-165: every figure opens the tenders behind it. */
+  const [drill, setDrill] = useState<Drill | null>(null);
+  const show = (d: Drill) => setDrill(d);
+  const decided = (ts: Tender[]) => ts.filter((t) => !["SHORTLISTED", "UNDER_RESEARCH"].includes(bucketOf(t)));
+
   return (
     <TenderShell>
       <div className="space-y-5">
@@ -112,14 +130,22 @@ export default function TenderDashboard() {
             hint={`${rate.won} won ÷ ${rate.contested} contested`}
             accent="green"
             icon={Percent}
+            onClick={() => show({ title: "Won tenders", subtitle: "The tenders behind the success rate.", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}
           />
-          <StatCard label="Contract value won" value={inr(rows.find((r) => r.bucket === "WON")?.contract ?? 0)} accent="cyan" icon={Trophy} />
+          <StatCard
+            label="Contract value won"
+            value={inr(rows.find((r) => r.bucket === "WON")?.contract ?? 0)}
+            accent="cyan"
+            icon={Trophy}
+            onClick={() => show({ title: "Contract value won", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}
+          />
           <StatCard
             label="Money blocked"
             value={inr(money.totalBlocked)}
             hint={`${inr(money.emdBlocked)} EMD + ${inr(money.securityBlocked)} security`}
             accent="amber"
             icon={Landmark}
+            onClick={() => show({ title: "Money blocked", subtitle: "EMD paid and not released, plus security still held, by tender and project.", rows: moneyBlockedRows(tenders), amountLabel: "Blocked" })}
           />
           <StatCard
             label="Due in 14 days"
@@ -127,6 +153,12 @@ export default function TenderDashboard() {
             hint={overdue ? `${overdue} already overdue` : "Nothing overdue"}
             accent={overdue ? "rose" : "gray"}
             icon={CalendarClock}
+            onClick={() =>
+              show({
+                title: "Due in the next 14 days",
+                rows: upcoming.map((u) => ({ tender: u.tender, note: `${DEADLINE_KIND_LABEL[u.kind]} · ${tdate(u.date)}` })),
+              })
+            }
           />
         </div>
 
@@ -142,6 +174,7 @@ export default function TenderDashboard() {
               formula={`${rate.won} won ÷ ${rate.contested} contested`}
               note="The workbook's figure. Completed jobs are counted separately; cancelled and retendered tenders are excluded from the denominator."
               tone="emerald"
+              onClick={() => show({ title: "Awarded", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}
             />
             <RateBlock
               label="Completed"
@@ -149,13 +182,16 @@ export default function TenderDashboard() {
               formula={`${rate.completed} completed ÷ ${rate.contested} contested`}
               note="Jobs that have been finished, out of the same contested tenders."
               tone="cyan"
+              onClick={() => show({ title: "Completed", rows: bucketTenderRows(tenders, ["COMPLETED"], "contract"), amountLabel: "Contract" })}
             />
           </div>
           <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-gray-500">
-            <Tag>{rate.won} awarded</Tag>
-            <Tag>{rate.completed} completed</Tag>
-            <Tag>{rate.lost} lost</Tag>
-            <Tag>{rate.cancelled} cancelled / retendered (excluded)</Tag>
+            <Tag onClick={() => show({ title: "Awarded", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}>{rate.won} awarded</Tag>
+            <Tag onClick={() => show({ title: "Completed", rows: bucketTenderRows(tenders, ["COMPLETED"], "contract"), amountLabel: "Contract" })}>{rate.completed} completed</Tag>
+            <Tag onClick={() => show({ title: "Lost", rows: bucketTenderRows(tenders, ["LOST"]), amountLabel: "Estimated" })}>{rate.lost} lost</Tag>
+            <Tag onClick={() => show({ title: "Cancelled / retendered", rows: bucketTenderRows(tenders, ["CANCELLED_RETENDERED"]), amountLabel: "Estimated" })}>
+              {rate.cancelled} cancelled / retendered (excluded)
+            </Tag>
           </div>
         </Panel>
 
@@ -181,9 +217,27 @@ export default function TenderDashboard() {
                           {BUCKET_META[r.bucket].label}
                         </Link>
                       </td>
-                      <td className="py-2 px-2 text-right tabular-nums text-gray-700">{r.count}</td>
-                      <td className="py-2 px-2 text-right tabular-nums text-gray-600">{r.estimated ? inr(r.estimated) : "—"}</td>
-                      <td className="py-2 pl-2 text-right tabular-nums text-gray-600">{r.contract ? inr(r.contract) : "—"}</td>
+                      <td className="py-2 px-2 text-right tabular-nums text-gray-700">
+                        <NumButton onClick={() => show({ title: BUCKET_META[r.bucket].label, rows: bucketTenderRows(tenders, [r.bucket]), amountLabel: "Estimated" })}>{r.count}</NumButton>
+                      </td>
+                      <td className="py-2 px-2 text-right tabular-nums text-gray-600">
+                        {r.estimated ? (
+                          <NumButton onClick={() => show({ title: `${BUCKET_META[r.bucket].label} — estimated`, rows: bucketTenderRows(tenders, [r.bucket]), amountLabel: "Estimated" })}>
+                            {inr(r.estimated)}
+                          </NumButton>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="py-2 pl-2 text-right tabular-nums text-gray-600">
+                        {r.contract ? (
+                          <NumButton onClick={() => show({ title: `${BUCKET_META[r.bucket].label} — contract`, rows: bucketTenderRows(tenders, [r.bucket], "contract"), amountLabel: "Contract" })}>
+                            {inr(r.contract)}
+                          </NumButton>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                     </tr>
                   ))}
                   <tr className="border-t border-gray-200 font-semibold text-gray-800">
@@ -230,17 +284,49 @@ export default function TenderDashboard() {
           subtitle="Working capital tied up in EMDs and security deposits — the reason this desk exists."
         >
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <MoneyCard label="EMD blocked" value={money.emdBlocked} icon={Landmark} tone="amber" hint="Paid, not yet released, on live or won bids." />
-            <MoneyCard label="Security deposits" value={money.securityBlocked} icon={ShieldCheck} tone="violet" hint="Security + additional security still held." />
-            <MoneyCard label="EMD required" value={money.emdRequired} icon={IndianRupee} tone="gray" hint="Will have to be furnished on pipeline tenders." />
-            <MoneyCard label="BG charges" value={money.bgCharges} icon={Percent} tone="gray" hint="Cost of carrying bank guarantees — an expense, not blocked capital." />
+            <MoneyCard
+              label="EMD blocked"
+              value={money.emdBlocked}
+              icon={Landmark}
+              tone="amber"
+              hint="Paid, not yet released, on live or won bids."
+              onClick={() => show({ title: "EMD blocked", subtitle: "Paid and not yet released, by tender and project.", rows: emdBlockedRows(tenders), amountLabel: "EMD" })}
+            />
+            <MoneyCard
+              label="Security deposits"
+              value={money.securityBlocked}
+              icon={ShieldCheck}
+              tone="violet"
+              hint="Security + additional security still held."
+              onClick={() => show({ title: "Security deposits held", subtitle: "Which project each security deposit is blocked in.", rows: securityRows(tenders), amountLabel: "Held" })}
+            />
+            <MoneyCard
+              label="EMD required"
+              value={money.emdRequired}
+              icon={IndianRupee}
+              tone="gray"
+              hint="Will have to be furnished on pipeline tenders."
+              onClick={() => show({ title: "EMD required", subtitle: "To be furnished on tenders still in the pipeline.", rows: emdRequiredRows(tenders), amountLabel: "EMD" })}
+            />
+            <MoneyCard
+              label="BG charges"
+              value={money.bgCharges}
+              icon={Percent}
+              tone="gray"
+              hint="Cost of carrying bank guarantees — an expense, not blocked capital."
+              onClick={() => show({ title: "BG charges", rows: bgChargeRows(tenders), amountLabel: "Charges" })}
+            />
           </div>
 
           <div className="mt-4 grid gap-4 lg:grid-cols-3">
             <Breakdown
               title="EMD by instrument"
               rows={(Object.keys(EMD_MODE_META) as EmdMode[])
-                .map((m) => ({ label: EMD_MODE_META[m].label, value: money.emdByMode[m] }))
+                .map((m) => ({
+                  label: EMD_MODE_META[m].label,
+                  value: money.emdByMode[m],
+                  onClick: () => show({ title: `EMD — ${EMD_MODE_META[m].label}`, rows: emdBlockedRows(tenders, m), amountLabel: "EMD" }),
+                }))
                 .filter((r) => r.value > 0)}
               total={money.emdBlocked}
             />
@@ -248,8 +334,20 @@ export default function TenderDashboard() {
               title="Security by instrument"
               rows={(Object.keys(SECURITY_TYPE_META) as SecurityType[])
                 .flatMap((t) => [
-                  { label: `${SECURITY_TYPE_META[t].label} — security`, value: money.securityByType[t], due: money.securityDueByType[t] },
-                  { label: `${SECURITY_TYPE_META[t].label} — additional`, value: money.additionalByType[t], due: money.additionalDueByType[t] },
+                  {
+                    label: `${SECURITY_TYPE_META[t].label} — security`,
+                    value: money.securityByType[t],
+                    due: money.securityDueByType[t],
+                    onClick: () =>
+                      show({ title: `${SECURITY_TYPE_META[t].label} — security`, subtitle: "Which project each deposit is blocked in.", rows: securityRows(tenders, t, "security"), amountLabel: "Held" }),
+                  },
+                  {
+                    label: `${SECURITY_TYPE_META[t].label} — additional`,
+                    value: money.additionalByType[t],
+                    due: money.additionalDueByType[t],
+                    onClick: () =>
+                      show({ title: `${SECURITY_TYPE_META[t].label} — additional security`, subtitle: "Which project each deposit is blocked in.", rows: securityRows(tenders, t, "additional"), amountLabel: "Held" }),
+                  },
                 ])
                 .filter((r) => r.value > 0)}
               total={money.securityBlocked}
@@ -257,7 +355,11 @@ export default function TenderDashboard() {
             <Breakdown
               title="Tender fee"
               rows={Object.entries(money.feeByBucket)
-                .map(([bucket, value]) => ({ label: BUCKET_META[bucket as TenderBucket].label, value }))
+                .map(([bucket, value]) => ({
+                  label: BUCKET_META[bucket as TenderBucket].label,
+                  value,
+                  onClick: () => show({ title: `Tender fee — ${BUCKET_META[bucket as TenderBucket].label}`, rows: feeRows(tenders, bucket as TenderBucket), amountLabel: "Fee" }),
+                }))
                 .filter((r) => r.value > 0)}
               total={money.feeSpent + money.feePipeline}
             />
@@ -373,7 +475,23 @@ export default function TenderDashboard() {
             ) : (
               <div className="h-[280px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={months} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <ComposedChart
+                    data={months}
+                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                    style={{ cursor: "pointer" }}
+                    onClick={(state) => {
+                      const i = Number(state?.activeTooltipIndex);
+                      const m = Number.isFinite(i) ? months[i] : undefined;
+                      if (!m) return;
+                      show({
+                        title: `Submitted in ${m.label}`,
+                        rows: tenders
+                          .filter((t) => tmonthKey(t.submissionDate) === m.key)
+                          .map((t) => ({ tender: t, amount: t.contractValue ?? t.estimatedCost ?? 0 })),
+                        amountLabel: "Value",
+                      });
+                    }}
+                  >
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
                     <YAxis yAxisId="count" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} />
@@ -414,7 +532,19 @@ export default function TenderDashboard() {
                   const label =
                     row.reason === "UNSPECIFIED" ? "Not recorded" : (LOSS_REASON_META[row.reason]?.label ?? String(row.reason));
                   return (
-                    <li key={row.reason}>
+                    <li
+                      key={row.reason}
+                      className="cursor-pointer rounded-md hover:bg-gray-50"
+                      onClick={() =>
+                        show({
+                          title: `Lost — ${label}`,
+                          rows: tenders
+                            .filter((t) => t.stage === "LOST" && (t.lossReason ?? "UNSPECIFIED") === row.reason)
+                            .map((t) => ({ tender: t, amount: t.estimatedCost ?? 0, note: t.l1Bidder ? `L1 ${t.l1Bidder}` : null })),
+                          amountLabel: "Estimated",
+                        })
+                      }
+                    >
                       <div className="flex items-baseline justify-between gap-2 text-[13px]">
                         <span className={row.reason === "UNSPECIFIED" ? "text-gray-400 italic" : "text-gray-700"}>{label}</span>
                         <span className="tabular-nums text-gray-500">{row.count}</span>
@@ -440,7 +570,17 @@ export default function TenderDashboard() {
             ) : (
               <ul className="divide-y divide-gray-50">
                 {competitors.slice(0, 6).map((c) => (
-                  <li key={c.bidder} className="flex items-center justify-between gap-2 py-2">
+                  <li
+                    key={c.bidder}
+                    className="flex cursor-pointer items-center justify-between gap-2 py-2 hover:bg-gray-50"
+                    onClick={() =>
+                      show({
+                        title: `Lost to ${c.bidder}`,
+                        rows: tenders.filter((t) => t.l1Bidder === c.bidder).map((t) => ({ tender: t, amount: t.l1Value ?? 0, note: "their L1 price" })),
+                        amountLabel: "L1 value",
+                      })
+                    }
+                  >
                     <span className="min-w-0 truncate text-sm text-gray-700">{c.bidder}</span>
                     <span className="shrink-0 text-xs text-gray-500">
                       {c.wins}× {c.avgMarginPct != null && `· ${c.avgMarginPct.toFixed(1)}% under`}
@@ -457,7 +597,20 @@ export default function TenderDashboard() {
             ) : (
               <ul className="divide-y divide-gray-50">
                 {departments.map((d) => (
-                  <li key={d.department} className="py-2">
+                  <li
+                    key={d.department}
+                    className="cursor-pointer py-2 hover:bg-gray-50"
+                    onClick={() =>
+                      show({
+                        title: d.department,
+                        subtitle: "Decided tenders from this department.",
+                        rows: decided(tenders)
+                          .filter((t) => (t.department ?? "Unknown") === d.department)
+                          .map((t) => ({ tender: t, amount: t.contractValue ?? t.estimatedCost ?? 0 })),
+                        amountLabel: "Value",
+                      })
+                    }
+                  >
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="min-w-0 truncate text-[13px] text-gray-700" title={d.department}>
                         {d.department}
@@ -474,6 +627,8 @@ export default function TenderDashboard() {
           </Panel>
         </div>
       </div>
+
+      {drill && <TenderDrillDrawer drill={drill} onClose={() => setDrill(null)} />}
     </TenderShell>
   );
 }
@@ -520,12 +675,14 @@ function StatCard({
   accent,
   hint,
   icon: Icon,
+  onClick,
 }: {
   label: string;
   value: string | number;
   accent: "gray" | "green" | "amber" | "cyan" | "rose";
   hint?: string;
   icon: React.ComponentType<{ size?: number }>;
+  onClick?: () => void;
 }) {
   const tone: Record<string, string> = {
     gray: "text-gray-800",
@@ -542,7 +699,11 @@ function StatCard({
     rose: "bg-rose-50 text-rose-600",
   };
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full rounded-xl border border-gray-200 bg-white p-4 text-left transition-colors duration-150 hover:border-brand-accent/50 hover:bg-cyan-50/30"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="text-xs text-gray-500">{label}</div>
@@ -553,7 +714,7 @@ function StatCard({
           <Icon size={17} />
         </div>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -563,17 +724,23 @@ function RateBlock({
   formula,
   note,
   tone,
+  onClick,
 }: {
   label: string;
   pct: number;
   formula: string;
   note: string;
   tone: "emerald" | "cyan";
+  onClick?: () => void;
 }) {
   const bar = tone === "emerald" ? "bg-emerald-500" : "bg-brand-accent";
   const text = tone === "emerald" ? "text-emerald-600" : "text-brand-accent";
   return (
-    <div className="rounded-lg border border-gray-100 bg-gray-50/60 p-3">
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full rounded-lg border border-gray-100 bg-gray-50/60 p-3 text-left transition-colors duration-150 hover:border-brand-accent/40"
+    >
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[13px] font-medium text-gray-700">{label}</span>
         <span className={`text-xl font-semibold ${text}`}>{(pct * 100).toFixed(1)}%</span>
@@ -583,7 +750,7 @@ function RateBlock({
       </div>
       <div className="mt-1.5 text-[11px] font-medium text-gray-500">{formula}</div>
       <p className="mt-1 text-[11px] leading-relaxed text-gray-400">{note}</p>
-    </div>
+    </button>
   );
 }
 
@@ -593,12 +760,14 @@ function MoneyCard({
   hint,
   tone,
   icon: Icon,
+  onClick,
 }: {
   label: string;
   value: number;
   hint: string;
   tone: "amber" | "violet" | "gray";
   icon: React.ComponentType<{ size?: number }>;
+  onClick?: () => void;
 }) {
   const bg: Record<string, string> = {
     amber: "bg-amber-50 text-amber-600",
@@ -606,7 +775,11 @@ function MoneyCard({
     gray: "bg-gray-100 text-gray-500",
   };
   return (
-    <div className="rounded-lg border border-gray-100 bg-gray-50/60 p-3">
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full rounded-lg border border-gray-100 bg-gray-50/60 p-3 text-left transition-colors duration-150 hover:border-brand-accent/40 hover:bg-cyan-50/40"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="text-[11px] text-gray-500">{label}</div>
@@ -617,7 +790,7 @@ function MoneyCard({
         </div>
       </div>
       <p className="mt-1 text-[11px] leading-relaxed text-gray-400">{hint}</p>
-    </div>
+    </button>
   );
 }
 
@@ -628,7 +801,7 @@ function Breakdown({
 }: {
   title: string;
   /** `due`: the earliest due date behind the row (security), shown under it and coloured by urgency. */
-  rows: { label: string; value: number; due?: string | null }[];
+  rows: { label: string; value: number; due?: string | null; onClick?: () => void }[];
   total: number;
 }) {
   return (
@@ -639,7 +812,7 @@ function Breakdown({
       ) : (
         <ul className="space-y-1.5">
           {rows.map((r) => (
-            <li key={r.label}>
+            <li key={r.label} onClick={r.onClick} className={r.onClick ? "-mx-1 cursor-pointer rounded-md px-1 py-0.5 hover:bg-gray-50" : undefined}>
               <div className="flex items-baseline justify-between gap-2 text-[12px]">
                 <span className="min-w-0 truncate text-gray-600">{r.label}</span>
                 <span className="shrink-0 tabular-nums text-gray-700">{inr(r.value)}</span>
@@ -667,6 +840,19 @@ function Breakdown({
   );
 }
 
-function Tag({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">{children}</span>;
+function Tag({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600 transition-colors hover:bg-cyan-50 hover:text-brand-accent">
+      {children}
+    </button>
+  );
+}
+
+/** A figure in a table cell that opens the tenders behind it. */
+function NumButton({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="tabular-nums hover:text-brand-accent hover:underline">
+      {children}
+    </button>
+  );
 }

@@ -1,0 +1,115 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Drawer } from "@/components/Drawer";
+import { Spinner } from "@/components/Spinner";
+import { EditCashBankEntryDialog } from "@/components/vyapar/CashBankDialogs";
+import { PaymentForm } from "@/components/vyapar/PaymentWorkspace";
+import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
+import { DOC_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
+import { txnHref } from "@/lib/vyaparLinks";
+import * as vyapar from "@/lib/vyaparApi";
+import type { CashBankTxn, Invoice, Item, Party, Payment } from "@/lib/vyaparApi";
+
+/** A transfer or adjustment made on Cash & Bank, rather than a payment or document. */
+export function isCashBankEntry(t: CashBankTxn) {
+  return t.source ? t.source === "ENTRY" : !txnHref(t.type, t.id);
+}
+
+/**
+ * KAN-145: the pencil on a bank or cash statement row edits that row right here, in a drawer, the
+ * way Payment-In / Payment-Out edit — instead of leaving for another screen (payments, bills) or
+ * turning the row into inline fields (transfers, adjustments). Same in every company: what decides
+ * the form is the kind of row, not which records a company happens to have.
+ *
+ * - a transfer or adjustment → the Cash & Bank entry form
+ * - a Payment-In / Out → the payment form, as on its own screen
+ * - a bill or invoice settled through the account → the full document form
+ */
+export function TxnEditDrawer({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () => void; onSaved: () => void }) {
+  if (isCashBankEntry(txn)) return <EditCashBankEntryDialog txn={txn} onClose={onClose} onDone={onSaved} />;
+  if (txn.source === "PAYMENT" || /^payment/i.test(txn.type)) return <PaymentEdit txn={txn} onClose={onClose} onSaved={onSaved} />;
+  return <DocumentEdit txn={txn} onClose={onClose} onSaved={onSaved} />;
+}
+
+function Loading({ title, error, onClose }: { title: string; error: string; onClose: () => void }) {
+  return (
+    <Drawer title={title} onClose={onClose} width="max-w-lg" guardOnClose={false}>
+      {error ? (
+        <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</p>
+      ) : (
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-gray-400">
+          <Spinner size={14} className="text-brand-accent" /> Loading…
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
+function PaymentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () => void; onSaved: () => void }) {
+  const direction: "IN" | "OUT" = txn.direction === "in" ? "IN" : "OUT";
+  const [data, setData] = useState<{ payment: Payment; parties: Party[] } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let off = false;
+    // There is no single-payment read; the direction's list is what the Payment screen loads too.
+    Promise.all([vyapar.getPayments(direction), vyapar.getParties()])
+      .then(([payments, parties]) => {
+        if (off) return;
+        const payment = payments.find((p) => p.id === txn.id);
+        if (!payment) setError("This payment couldn't be found — it may have been deleted.");
+        else setData({ payment, parties });
+      })
+      .catch((e: unknown) => !off && setError(e instanceof Error ? e.message : "Couldn't open this payment."));
+    return () => {
+      off = true;
+    };
+  }, [direction, txn.id]);
+
+  const title = direction === "IN" ? "Payment-In" : "Payment-Out";
+  if (!data) return <Loading title={`Edit ${title}`} error={error} onClose={onClose} />;
+  return (
+    <PaymentForm
+      direction={direction}
+      title={`Edit ${title}`}
+      parties={data.parties}
+      existing={data.payment}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function DocumentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () => void; onSaved: () => void }) {
+  const [data, setData] = useState<{ doc: Invoice; parties: Party[]; items: Item[] } | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let off = false;
+    Promise.all([vyapar.getInvoice(txn.id), vyapar.getParties(), vyapar.getItems()])
+      .then(([doc, parties, items]) => !off && setData({ doc, parties, items }))
+      .catch((e: unknown) => !off && setError(e instanceof Error ? e.message : `Couldn't open this ${txn.type}.`));
+    return () => {
+      off = true;
+    };
+  }, [txn.id, txn.type]);
+
+  const approvalType = data ? (DOC_APPROVAL_TYPE[data.doc.docType] ?? null) : null;
+  const { states: approvals } = useApprovalStates(approvalType, data ? [data.doc.id] : []);
+
+  if (!data) return <Loading title={`Edit ${txn.type}`} error={error} onClose={onClose} />;
+  return (
+    <InvoiceBuilder
+      docType={data.doc.docType}
+      existing={data.doc}
+      parties={data.parties}
+      items={data.items}
+      approvalType={approvalType}
+      approval={approvals[data.doc.id]}
+      hideSaveAndNew
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}

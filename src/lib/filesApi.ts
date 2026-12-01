@@ -35,7 +35,9 @@ export type SourceModule =
   | "PARTY"
   /** Payment-In / Payment-Out receipts — own module, their ids overlap bill ids. */
   | "VYAPAR_PAYMENT"
-  | "VYAPAR_PAYMENT_REQUEST";
+  | "VYAPAR_PAYMENT_REQUEST"
+  /** Bills attached to a reimbursement claim (KAN-164) — the claimant and the reimbursements team see them. */
+  | "PAYROLL_CLAIM";
 
 export interface FileNode {
   /** Null for a module's file, which lives in the registry but not in anyone's folder tree. */

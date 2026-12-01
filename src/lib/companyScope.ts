@@ -84,6 +84,14 @@ export const useCompanyScope = create<CompanyScopeState>((set) => ({
 export function switchCompany(id: number) {
   if (id === getActiveCompanyId()) return;
   setActiveCompanyId(id);
+  // KAN-142: the tender board's browser copy is the old company's rows until the server answers —
+  // drop it so the new company never shows them, even for a moment or when a tracker call fails.
+  // (Unsynced work lives elsewhere: tender analyses keep their own store, which the server refills.)
+  try {
+    localStorage.removeItem("hitech.tender.v6");
+  } catch {
+    /* storage blocked — the server reply still replaces it */
+  }
   // The reload also resets the global project scope, which lives in an unpersisted store and so
   // comes back as "All Projects" — the right answer, since a project id belongs to the company
   // being left behind. If that store ever gains `persist`, clear its key here too.

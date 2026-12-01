@@ -479,6 +479,29 @@ export function InvoiceBuilder({
     }
   }
 
+  /**
+   * KAN-156: a form opened with its party already chosen (Unbilled material → Purchase, an RFQ
+   * award, PO → bill) never runs pickParty, so the supplier's GSTIN never set the supply state and
+   * the lines stayed GST even for a supplier in another state. Do what picking the party does, once,
+   * as soon as the party and our own (Bill To) state are both known — the firm profile loads late.
+   */
+  const prefillTaxed = useRef(false);
+  useEffect(() => {
+    if (prefillTaxed.current || existing || !prefill?.partyId || !gstDriven) return;
+    const p = parties.find((x) => x.id === prefill.partyId);
+    if (!p) return;
+    const supply = stateOfSupply || partySupplyState(p);
+    if (!supply) {
+      prefillTaxed.current = true;
+      return;
+    }
+    if (!stateOfSupply) setStateOfSupply(supply);
+    if (!homeState) return;
+    prefillTaxed.current = true;
+    rekeyLines(supply, homeState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parties, homeState, stateOfSupply]);
+
   /** A party's state for tax: its GSTIN's state code first, the state typed on it as the fallback. */
   function partySupplyState(p: Party): string {
     const savedState = p.state && STATES_OF_SUPPLY.includes(p.state) ? p.state : null;

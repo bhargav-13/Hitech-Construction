@@ -280,9 +280,12 @@ export function usePendingAttachments(
 export function PendingAttachmentList({
   pending,
   canEdit = true,
+  hint = "Files are uploaded when you save, and appear in the project's Files tab.",
 }: {
   pending: PendingAttachments;
   canEdit?: boolean;
+  /** Shown while nothing is picked. */
+  hint?: string;
 }) {
   const input = useRef<HTMLInputElement>(null);
 
@@ -317,9 +320,7 @@ export function PendingAttachmentList({
       </div>
 
       {pending.files.length === 0 ? (
-        <p className="mt-2 text-xs text-slate-400">
-          Files are uploaded when you save, and appear in the project&apos;s Files tab.
-        </p>
+        <p className="mt-2 text-xs text-slate-400">{hint}</p>
       ) : (
         <ul className="mt-2 space-y-1">
           {pending.files.map((file, i) => (

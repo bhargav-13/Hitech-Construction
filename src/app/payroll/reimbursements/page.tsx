@@ -17,6 +17,7 @@ import { todayIST, formatDateTimeIST } from "@/lib/datetime";
 import { Banknote, CalendarDays, Check, CircleCheck, Clock, Eye, Plus, Receipt, RotateCcw, UserRound, Wallet, X } from "lucide-react";
 import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
+import { ModuleAttachments, PendingAttachmentList, usePendingAttachments } from "@/components/files/ModuleAttachments";
 
 /** What can be done to a claim. REOPEN clears a decision and sends it back to the pending queue. */
 type ReimbAction = "APPROVE" | "REJECT" | "PAY" | "REOPEN";
@@ -143,8 +144,9 @@ export default function ReimbursementsPage() {
                     title="Open this claim"
                     className="cursor-pointer border-b border-gray-50 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/30"
                   >
-                    <td className="px-4 py-2.5">
+                    <td className="max-w-[260px] px-4 py-2.5">
                       <div className="font-medium text-gray-800">{r.expenseType}</div>
+                      {r.description && <div className="truncate text-xs text-gray-500" title={r.description}>{r.description}</div>}
                       <div className="font-mono text-xs text-gray-400">{r.claimId}</div>
                     </td>
                     <td className="px-4 py-2.5 text-gray-700">{r.memberName}</td>
@@ -210,13 +212,10 @@ export default function ReimbursementsPage() {
         <ClaimDialog
           members={members}
           onClose={() => setCreating(false)}
-          onCreate={async (body) => {
-            try {
-              await create(body);
-              setCreating(false);
-            } catch (err) {
-              setActionError(err instanceof ApiError ? err.message : "Unable to create this claim.");
-            }
+          onCreate={create}
+          onDone={(problem) => {
+            setCreating(false);
+            if (problem) setActionError(problem);
           }}
         />
       )}
@@ -263,6 +262,20 @@ function ClaimDetailDrawer({
           <Detail label="Approved by" value={claim.approverName ?? "—"} />
           <Detail label="Claim id" value={claim.claimId} mono />
         </div>
+
+        <div>
+          <div className="text-[11px] tracking-wide text-gray-400 uppercase">Description</div>
+          <p className="mt-0.5 text-sm whitespace-pre-wrap text-gray-800">{claim.description?.trim() || "—"}</p>
+        </div>
+
+        <ModuleAttachments
+          module="PAYROLL_CLAIM"
+          type="CLAIM"
+          sourceId={claim.id}
+          projectId={null}
+          label={`Claim ${claim.claimId}`}
+          party={claim.memberName}
+        />
 
         {claim.status === "PENDING" && (
           <div className="flex gap-2 border-t border-gray-100 pt-4">
@@ -332,12 +345,23 @@ function ClaimDialog({
   members,
   onClose,
   onCreate,
+  onDone,
 }: {
   members: UserResponse[];
   onClose: () => void;
-  onCreate: (body: { userId: number; expenseType: string; expenseDate: string; requestedAmount: number }) => Promise<void>;
+  onCreate: (body: {
+    userId: number;
+    expenseType: string;
+    expenseDate: string;
+    requestedAmount: number;
+    description: string;
+  }) => Promise<ReimbursementApi>;
+  /** Called once the claim is saved; `problem` is set when its files could not all be uploaded. */
+  onDone: (problem?: string) => void;
 }) {
   const [userId, setUserId] = useState("");
+  const [description, setDescription] = useState("");
+  const pending = usePendingAttachments("PAYROLL_CLAIM", { type: "CLAIM", label: "Reimbursement claim" });
   const [expenseType, setExpenseType] = useState(EXPENSE_TYPES[0]);
   const [expenseDate, setExpenseDate] = useState(todayIST());
   const [amount, setAmount] = useState(0);
@@ -368,12 +392,22 @@ function ClaimDialog({
   async function save() {
     if (!userId) { setError("Select a member."); return; }
     if (!amount) { setError("Enter the claim amount."); return; }
+    if (!description.trim()) { setError("Describe what the expense was for."); return; }
     setSaving(true);
     setError("");
+    let created: ReimbursementApi;
     try {
-      await onCreate({ userId: Number(userId), expenseType, expenseDate, requestedAmount: amount });
-    } finally {
+      created = await onCreate({ userId: Number(userId), expenseType, expenseDate, requestedAmount: amount, description: description.trim() });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Unable to create this claim.");
       setSaving(false);
+      return;
+    }
+    try {
+      await pending.flush(created.id, null);
+      onDone();
+    } catch (err) {
+      onDone(`Claim ${created.claimId} saved, but its files didn't upload: ${err instanceof Error ? err.message : "try again from the claim"}.`);
     }
   }
 
@@ -395,6 +429,17 @@ function ClaimDialog({
           <F label="Expense Date"><DatePicker value={expenseDate} onChange={setExpenseDate} placeholder="Date" /></F>
           <F label="Amount (₹)" required><input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="input" /></F>
         </div>
+        <F label="Description" required>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            maxLength={1000}
+            placeholder="What was this expense for?"
+            className="input resize-y"
+          />
+        </F>
+        <PendingAttachmentList pending={pending} hint="Attach the bill or receipt. Files upload when you submit." />
       </div>
     </Drawer>
   );

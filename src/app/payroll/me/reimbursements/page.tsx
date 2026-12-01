@@ -15,6 +15,7 @@ import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
 import type { ReimbursementApi } from "@/lib/api";
 import { todayIST } from "@/lib/datetime";
+import { ModuleAttachments, PendingAttachmentList, usePendingAttachments } from "@/components/files/ModuleAttachments";
 
 const STATUS_STYLE: Record<ReimbStatus, string> = {
   PENDING: "bg-amber-50 text-amber-700",
@@ -37,6 +38,7 @@ export default function MyReimbursementsPage() {
   const { rows, loading, error, create } = useMyReimbursements();
   const { sorted: sortedRows, sortKey, sortDir, toggle } = useTableSort(rows, MY_CLAIM_SORT, { key: "date", dir: "desc" });
   const [applying, setApplying] = useState(false);
+  const [open, setOpen] = useState<ReimbursementApi | null>(null);
   const [actionError, setActionError] = useState("");
 
   const totals = {
@@ -87,9 +89,10 @@ export default function MyReimbursementsPage() {
               </thead>
               <tbody>
                 {sortedRows.map((r) => (
-                  <tr key={r.id} className="border-b border-gray-50 last:border-b-0 even:bg-gray-50/40">
-                    <td className="px-4 py-2.5">
+                  <tr key={r.id} onClick={() => setOpen(r)} className="cursor-pointer border-b border-gray-50 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/30">
+                    <td className="max-w-[260px] px-4 py-2.5">
                       <div className="font-medium text-gray-800">{r.expenseType}</div>
+                      {r.description && <div className="truncate text-xs text-gray-500" title={r.description}>{r.description}</div>}
                       <div className="font-mono text-xs text-gray-400">{r.claimId}</div>
                     </td>
                     <td className="px-4 py-2.5 text-gray-600">{r.expenseDate}</td>
@@ -107,15 +110,43 @@ export default function MyReimbursementsPage() {
       {applying && (
         <ClaimDialog
           onClose={() => setApplying(false)}
-          onCreate={async (body) => {
-            try {
-              await create(body);
-              setApplying(false);
-            } catch (err) {
-              setActionError(err instanceof ApiError ? err.message : "Unable to submit this claim.");
-            }
+          onCreate={create}
+          onDone={(problem) => {
+            setApplying(false);
+            if (problem) setActionError(problem);
           }}
         />
+      )}
+
+      {open && (
+        <Drawer title={`Claim ${open.claimId}`} onClose={() => setOpen(null)} width="max-w-lg" guardOnClose={false}>
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+              <div>
+                <div className="text-base font-semibold text-gray-900">{open.expenseType}</div>
+                <div className="mt-0.5 text-sm text-gray-500">
+                  {open.expenseDate} · {inr(open.requestedAmount)}
+                  {open.approvedAmount != null && <> · approved {inr(open.approvedAmount)}</>}
+                </div>
+              </div>
+              <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[open.status]}`}>{open.status}</span>
+            </div>
+            <div>
+              <div className="text-[11px] tracking-wide text-gray-400 uppercase">Description</div>
+              <p className="mt-0.5 text-sm whitespace-pre-wrap text-gray-800">{open.description?.trim() || "—"}</p>
+            </div>
+            {/* The claimant may add or remove files while the claim is still pending. */}
+            <ModuleAttachments
+              module="PAYROLL_CLAIM"
+              type="CLAIM"
+              sourceId={open.id}
+              projectId={null}
+              label={`Claim ${open.claimId}`}
+              party={open.memberName}
+              canEdit={open.status === "PENDING"}
+            />
+          </div>
+        </Drawer>
       )}
     </PayrollShell>
   );
@@ -124,10 +155,15 @@ export default function MyReimbursementsPage() {
 function ClaimDialog({
   onClose,
   onCreate,
+  onDone,
 }: {
   onClose: () => void;
-  onCreate: (body: { expenseType: string; expenseDate: string; requestedAmount: number }) => Promise<void>;
+  onCreate: (body: { expenseType: string; expenseDate: string; requestedAmount: number; description: string }) => Promise<ReimbursementApi>;
+  /** Called once the claim is saved; `problem` is set when its files could not all be uploaded. */
+  onDone: (problem?: string) => void;
 }) {
+  const [description, setDescription] = useState("");
+  const pending = usePendingAttachments("PAYROLL_CLAIM", { type: "CLAIM", label: "Reimbursement claim" });
   const [expenseType, setExpenseType] = useState(EXPENSE_TYPES[0]);
   const [expenseDate, setExpenseDate] = useState(todayIST());
   const [amount, setAmount] = useState(0);
@@ -136,12 +172,22 @@ function ClaimDialog({
 
   async function save() {
     if (!amount) { setError("Enter the claim amount."); return; }
+    if (!description.trim()) { setError("Describe what the expense was for."); return; }
     setSaving(true);
     setError("");
+    let created: ReimbursementApi;
     try {
-      await onCreate({ expenseType, expenseDate, requestedAmount: amount });
-    } finally {
+      created = await onCreate({ expenseType, expenseDate, requestedAmount: amount, description: description.trim() });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Unable to submit this claim.");
       setSaving(false);
+      return;
+    }
+    try {
+      await pending.flush(created.id, null);
+      onDone();
+    } catch (err) {
+      onDone(`Claim ${created.claimId} saved, but its files didn't upload: ${err instanceof Error ? err.message : "open the claim and add them again"}.`);
     }
   }
 
@@ -163,6 +209,18 @@ function ClaimDialog({
             <input type="number" value={amount} onChange={(e) => setAmount(Number(e.target.value))} className="input" autoFocus />
           </label>
         </div>
+        <label className="block">
+          <span className="mb-1 block text-[11px] font-medium tracking-wide text-gray-400 uppercase">Description *</span>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            maxLength={1000}
+            placeholder="What was this expense for?"
+            className="input resize-y"
+          />
+        </label>
+        <PendingAttachmentList pending={pending} hint="Attach the bill or receipt. Files upload when you submit." />
         <p className="text-[11px] text-gray-400">Your claim goes to HR/your manager for approval. You&apos;ll see the status update here.</p>
       </div>
     </Drawer>

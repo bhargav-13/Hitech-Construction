@@ -10,6 +10,7 @@ import { PendingReceiveDrawer, countPendingToReceive } from "@/components/materi
 import { useProjects } from "@/lib/useProjects";
 import { useCan } from "@/lib/permissions";
 import { todayIST } from "@/lib/datetime";
+import { gstCodeForPercent } from "@/lib/gstRates";
 import { vyaparUnit, type PoDraft } from "@/lib/poHandoff";
 import { createPurchaseOrder, getVendors } from "@/lib/purchaseApi";
 import { getItems, type Item, type Party } from "@/lib/vyaparApi";
@@ -235,7 +236,7 @@ export function MaterialRequestsDrawer({ onClose, projectId }: { onClose: () => 
             unit: vyaparUnit(item?.unit ?? m.unit),
             quantity: m.quantity,
             rate: item?.purchasePrice ?? 0,
-            taxCode: item?.taxPercent ? `GST@${item.taxPercent}` : "NONE",
+            taxCode: gstCodeForPercent(item?.taxPercent),
           };
         }),
         mrLines: pickedLines.map(({ r, l }) => ({

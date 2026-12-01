@@ -1554,6 +1554,8 @@ export interface ReimbursementApi {
   status: ReimbStatus;
   /** The cycle (yyyy-MM) whose salary paid it; null when unpaid or paid on its own. */
   paidMonth?: string | null;
+  /** What it was for (KAN-164). Null on claims raised before it was asked for. */
+  description?: string | null;
 }
 export interface ReimbursementCreateBody {
   userId?: number | null;
@@ -1561,6 +1563,7 @@ export interface ReimbursementCreateBody {
   claimId?: string;
   expenseDate: string;
   requestedAmount: number;
+  description?: string | null;
 }
 export function getReimbursementsApi() {
   return request<ReimbursementApi[]>("/api/v1/payroll/reimbursements");

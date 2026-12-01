@@ -493,7 +493,7 @@ export function PaymentWorkspace({
 }
 
 /** Record a standalone party payment (no invoice link — see the note on PaymentWorkspace). */
-function PaymentForm({
+export function PaymentForm({
   direction,
   title,
   parties,

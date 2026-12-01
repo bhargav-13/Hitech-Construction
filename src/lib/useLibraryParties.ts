@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as api from "@/lib/api";
 import * as vyapar from "@/lib/vyaparApi";
+import { getProjectMembers } from "@/lib/tasksApi";
 import type { UserResponse } from "@/lib/api";
 import type { Party } from "@/lib/vyaparApi";
 import { PARTY_TYPES, type LibraryParty, type LibraryPartyType } from "@/lib/libraryTypes";
@@ -60,8 +61,12 @@ function vyaparToParty(party: Party): LibraryParty {
 /**
  * Loads every party from both backing systems and merges them into one list. Read-only — writes go
  * back through the source's own API so there's no second copy of the data to keep in sync.
+ *
+ * KAN-166: with a project picked in the header, only that project's parties are listed — its
+ * members (staff and workers posted there) and the Vyapar parties the project's own Party tab shows:
+ * its own, shared ones used on it, and ones added to its directory.
  */
-export function useLibraryParties() {
+export function useLibraryParties(projectId?: number) {
   const [parties, setParties] = useState<LibraryParty[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -70,17 +75,36 @@ export function useLibraryParties() {
     setLoading(true);
     setError("");
     try {
-      const [usersRes, vyaparRes] = await Promise.all([api.getUsers(0, 500), vyapar.getParties()]);
-      setParties([
-        ...usersRes.content.map(memberToParty),
-        ...vyaparRes.map(vyaparToParty),
+      const [usersRes, vyaparRes, scope] = await Promise.all([
+        api.getUsers(0, 500),
+        vyapar.getParties(),
+        projectId == null
+          ? Promise.resolve(null)
+          : Promise.all([
+              // Needs PROJECT_MEMBERS:VIEW; without it staff stay unfiltered rather than vanishing.
+              getProjectMembers(projectId).catch(() => null),
+              vyapar.getParties(undefined, projectId, true),
+              vyapar.getProjectPartyMembers(projectId).catch(() => [] as number[]),
+            ]),
       ]);
+      let users = usersRes.content;
+      let vyaparParties = vyaparRes;
+      if (scope) {
+        const [memberIds, own, directory] = scope;
+        const partyIds = new Set([...own.map((p) => p.id), ...directory]);
+        if (memberIds) {
+          const userIds = new Set(memberIds);
+          users = users.filter((u) => userIds.has(u.id));
+        }
+        vyaparParties = vyaparParties.filter((p) => partyIds.has(p.id) || p.projectId === projectId);
+      }
+      setParties([...users.map(memberToParty), ...vyaparParties.map(vyaparToParty)]);
     } catch (err) {
       setError(err instanceof api.ApiError ? err.message : "Unable to reach the server.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [projectId]);
 
   useEffect(() => {
     refresh();

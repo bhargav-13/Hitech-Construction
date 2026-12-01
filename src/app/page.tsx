@@ -19,7 +19,9 @@ import type { Project, ProjectHealth, ProjectStatus } from "@/lib/types";
 
 /** Short month names for bucketing financials by month. */
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-import { BarChart3, FlaskConical, RefreshCw, Upload } from "lucide-react";
+import { BarChart3, FlaskConical, LayoutGrid, RefreshCw, SlidersHorizontal, Upload } from "lucide-react";
+import { CustomizeWidgetsPanel } from "@/components/CustomizeWidgetsPanel";
+import { useDashboardWidgets, type WidgetDef } from "@/lib/dashboardWidgets";
 import {
   Bar,
   BarChart,
@@ -85,6 +87,9 @@ export default function DashboardPage() {
   // Sample/mock data — no backend yet for materials.
   const materials = useAppStore((s) => s.materials);
   const [tab, setTab] = useState<"Operational" | "Financial">("Operational");
+  // KAN-148: which widgets this user shows, and in what order.
+  const widgets = useDashboardWidgets();
+  const [customizing, setCustomizing] = useState(false);
 
   // Workforce: real attendance for the last 7 days — present, on duty or half day — from Payroll.
   // It used to read the old seeded demo store, so every dashboard showed invented staff to anyone.
@@ -264,70 +269,11 @@ export default function DashboardPage() {
     ].filter((d) => d.value > 0);
   }, [finInvoices]);
 
-  return (
-    <AppShell title="Dashboard">
-      <div className="mb-4 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xl font-semibold text-gray-800">Company Dashboard</h2>
-          {projectsLoading && <Spinner size={15} className="text-brand-accent" />}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => loadProjects()}
-            className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 hover:bg-gray-50"
-            title="Reload projects"
-          >
-            <RefreshCw size={16} />
-          </button>
-          <button className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 hover:bg-gray-50">
-            <Upload size={16} />
-          </button>
-        </div>
-      </div>
-
-      {/* Honesty banner: which parts are live vs. placeholder. */}
-      <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
-        <FlaskConical size={16} className="mt-0.5 shrink-0 text-amber-500" />
-        <div>
-          <span className="font-medium">Projects, financials and attendance are live</span> — financials come from the
-          Vyapar books and attendance from the Payroll workforce. Materials below are still{" "}
-          <span className="font-medium">sample data</span>.
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-gray-200 bg-white">
-        <div className="flex gap-6 border-b border-gray-200 px-4">
-          {(["Operational", "Financial"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`border-b-2 px-1 py-3 text-sm font-medium ${
-                tab === t
-                  ? "border-brand-accent text-brand-accent"
-                  : "border-transparent text-gray-500 hover:text-gray-700"
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-
-        {tab === "Financial" ? (
-          <div className="space-y-4 bg-gray-50 p-4">
-            {finLoading ? (
-              <div className="flex h-48 items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white text-sm text-gray-400">
-                <Spinner size={16} className="text-brand-accent" /> Loading financials…
-              </div>
-            ) : financials.length === 0 ? (
-              <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white">
-                <BarChart3 size={28} className="text-gray-300" />
-                <span className="text-sm text-gray-500">No financial activity yet</span>
-                <Link href="/vyapar/sale?new=1" className="text-xs font-medium text-brand-accent hover:underline">
-                  Record your first sale in Vyapar
-                </Link>
-              </div>
-            ) : (
-              <>
+  /** KAN-148: each Dashboard widget by id, so the page can show them in the user's order. */
+  const renderWidget = (id: string): React.ReactNode => {
+    switch (id) {
+      case "fin-charts":
+        return (
                 <div className="grid grid-cols-3 gap-4">
                   <div role="link" onClick={go("/vyapar/sale")} className="cursor-pointer rounded-xl border border-gray-200 bg-white p-4 transition-shadow hover:shadow-md hover:ring-1 hover:ring-brand-accent/30">
                     <h3 className="mb-2 text-sm font-semibold text-gray-700">Sales</h3>
@@ -375,7 +321,9 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 </div>
-
+        );
+      case "fin-totals":
+        return (
                 <div className="grid grid-cols-3 gap-4">
                   <div role="link" onClick={go("/vyapar/sale")} className="cursor-pointer rounded-xl bg-green-50 p-4 text-center transition-shadow hover:shadow-md">
                     <div className="text-sm font-medium text-green-600">Total Sales</div>
@@ -392,8 +340,9 @@ export default function DashboardPage() {
                     </div>
                   </div>
                 </div>
-
-                <div className="grid grid-cols-2 gap-4">
+        );
+      case "payments":
+        return (
                   <div role="link" onClick={go("/vyapar/payments")} className="cursor-pointer rounded-xl border border-gray-200 bg-white p-4 transition-shadow hover:shadow-md hover:ring-1 hover:ring-brand-accent/30">
                     <h3 className="mb-2 text-sm font-semibold text-gray-700">Payments</h3>
                     {paymentSeries.length === 0 ? (
@@ -415,7 +364,9 @@ export default function DashboardPage() {
                       </div>
                     )}
                   </div>
-
+        );
+      case "expense-type":
+        return (
                   <div role="link" onClick={go("/vyapar/expenses")} className="cursor-pointer rounded-xl border border-gray-200 bg-white p-4 transition-shadow hover:shadow-md hover:ring-1 hover:ring-brand-accent/30">
                     <h3 className="mb-2 text-sm font-semibold text-gray-700">Expense Type</h3>
                     {expenseTypes.length === 0 ? (
@@ -439,25 +390,18 @@ export default function DashboardPage() {
                       </div>
                     )}
                   </div>
-                </div>
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-4 bg-gray-50 p-4">
-            <div className="grid grid-cols-3 gap-4">
-              <FilterSelect label="Project Name" />
-              <FilterSelect label="Project Status" />
-              <FilterSelect label="Project Health" />
-            </div>
-
+        );
+      case "project-status":
+        return (
             <div className="grid grid-cols-4 gap-4">
               <KpiCard label="Not Started Projects" value={counts["Not Started"]} color="text-red-500" href="/project?status=NOT_STARTED" />
               <KpiCard label="Ongoing Projects" value={counts.Ongoing} color="text-green-600" href="/project?status=ONGOING" />
               <KpiCard label="Onhold Projects" value={counts.Onhold} color="text-amber-500" href="/project?status=ONHOLD" />
               <KpiCard label="Completed Projects" value={counts.Completed} color="text-gray-600" href="/project?status=COMPLETED" />
             </div>
-
+        );
+      case "project-health":
+        return (
             <div role="link" onClick={go("/project")} className="cursor-pointer rounded-xl border border-gray-200 bg-white p-4 transition-shadow hover:shadow-md hover:ring-1 hover:ring-brand-accent/30">
               <h3 className="mb-2 text-sm font-semibold text-gray-700">Project Health</h3>
               <div className="flex items-center">
@@ -499,8 +443,9 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-4">
+        );
+      case "attendance":
+        return (
               <div role="link" onClick={go("/payroll/attendance")} className="cursor-pointer rounded-xl border border-gray-200 bg-white p-4 transition-shadow hover:shadow-md hover:ring-1 hover:ring-brand-accent/30">
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-gray-700">Last 7 Days Attendance</h3>
@@ -541,7 +486,9 @@ export default function DashboardPage() {
                 </div>
                 )}
               </div>
-
+        );
+      case "material-received":
+        return (
               <div role="link" onClick={go("/warehouse")} className="cursor-pointer rounded-xl border border-gray-200 bg-white p-4 transition-shadow hover:shadow-md hover:ring-1 hover:ring-brand-accent/30">
                 <div className="mb-2 flex items-center justify-between">
                   <h3 className="text-sm font-semibold text-gray-700">Last 7 Days Material Received</h3>
@@ -553,13 +500,145 @@ export default function DashboardPage() {
                 </div>
                 <BubbleCluster items={materials} />
               </div>
+        );
+      case "project-table":
+        return (
+            <ProjectTable projects={projects} />
+        );
+      default:
+        return null;
+    }
+  };
+  return (
+    <AppShell title="Dashboard">
+      <div className="mb-4 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <h2 className="text-xl font-semibold text-gray-800">Company Dashboard</h2>
+          {projectsLoading && <Spinner size={15} className="text-brand-accent" />}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => loadProjects()}
+            className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 hover:bg-gray-50"
+            title="Reload projects"
+          >
+            <RefreshCw size={16} />
+          </button>
+          <button className="rounded-lg border border-gray-200 bg-white p-2 text-gray-500 hover:bg-gray-50">
+            <Upload size={16} />
+          </button>
+          <button
+            onClick={() => setCustomizing(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:border-brand-accent hover:text-brand-accent"
+          >
+            <SlidersHorizontal size={15} /> Customize
+          </button>
+        </div>
+      </div>
+
+      {customizing && <CustomizeWidgetsPanel widgets={widgets} initialTab={tab} onClose={() => setCustomizing(false)} />}
+
+      {/* Honesty banner: which parts are live vs. placeholder. */}
+      <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">
+        <FlaskConical size={16} className="mt-0.5 shrink-0 text-amber-500" />
+        <div>
+          <span className="font-medium">Projects, financials and attendance are live</span> — financials come from the
+          Vyapar books and attendance from the Payroll workforce. Materials below are still{" "}
+          <span className="font-medium">sample data</span>.
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-gray-200 bg-white">
+        <div className="flex gap-6 border-b border-gray-200 px-4">
+          {(["Operational", "Financial"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              className={`border-b-2 px-1 py-3 text-sm font-medium ${
+                tab === t
+                  ? "border-brand-accent text-brand-accent"
+                  : "border-transparent text-gray-500 hover:text-gray-700"
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+
+        {tab === "Financial" ? (
+          <div className="space-y-4 bg-gray-50 p-4">
+            {finLoading ? (
+              <div className="flex h-48 items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white text-sm text-gray-400">
+                <Spinner size={16} className="text-brand-accent" /> Loading financials…
+              </div>
+            ) : financials.length === 0 ? (
+              <div className="flex h-48 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white">
+                <BarChart3 size={28} className="text-gray-300" />
+                <span className="text-sm text-gray-500">No financial activity yet</span>
+                <Link href="/vyapar/sale?new=1" className="text-xs font-medium text-brand-accent hover:underline">
+                  Record your first sale in Vyapar
+                </Link>
+              </div>
+            ) : (
+            <WidgetGrid
+              items={widgets.visible("Financial")}
+              render={renderWidget}
+              onCustomize={() => setCustomizing(true)}
+            />
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4 bg-gray-50 p-4">
+            <div className="grid grid-cols-3 gap-4">
+              <FilterSelect label="Project Name" />
+              <FilterSelect label="Project Status" />
+              <FilterSelect label="Project Health" />
             </div>
 
-            <ProjectTable projects={projects} />
+            <WidgetGrid
+              items={widgets.visible("Operational")}
+              render={renderWidget}
+              onCustomize={() => setCustomizing(true)}
+            />
           </div>
         )}
       </div>
     </AppShell>
+  );
+}
+
+/**
+ * KAN-148: the visible widgets in the user's order. Half-width ones pair up two to a row; a
+ * full-width one takes its row. With every widget switched off, say so and offer Customize.
+ */
+function WidgetGrid({
+  items,
+  render,
+  onCustomize,
+}: {
+  items: WidgetDef[];
+  render: (id: string) => React.ReactNode;
+  onCustomize: () => void;
+}) {
+  if (items.length === 0) {
+    return (
+      <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white">
+        <LayoutGrid size={24} className="text-gray-300" />
+        <span className="text-sm text-gray-500">Every widget on this tab is switched off.</span>
+        <button onClick={onCustomize} className="text-xs font-medium text-brand-accent hover:underline">
+          Customize
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {items.map((w) => (
+        <div key={w.id} className={w.span === "full" ? "lg:col-span-2" : undefined}>
+          {render(w.id)}
+        </div>
+      ))}
+    </div>
   );
 }
 

@@ -38,7 +38,7 @@ export interface PopupSettingsDto {
   date: string | null;
   /** WEEKLY: 0 = Sunday … 6 = Saturday */
   weekday: number | null;
-  /** Can't be closed until marked done. */
+  /** Always false since KAN-124 (reminder only); kept for older servers. */
   lock: boolean;
   /** Empty = the routine's assignee. */
   userIds: number[];
