@@ -107,7 +107,18 @@ export function percentOfCode(code: string): number {
  * Picker options: defaults, user-added rates (marked removable — KAN-114), and the current value
  * even if it is no longer listed.
  */
-export function gstRateOptions(current?: string | null): { value: string; label: string; removable?: boolean }[] {
+export function gstRateOptions(
+  current?: string | null,
+  /**
+   * Which levy this document carries, when its two states are known: only that one is offered, so
+   * the user picks a percentage and never has to decide GST vs IGST. Null offers both.
+   */
+  only?: "GST" | "IGST" | null,
+): { value: string; label: string; removable?: boolean }[] {
+  if (only) {
+    const other = only === "GST" ? "IGST" : "GST";
+    return gstRateOptions(current).filter((o) => o.value === current || gstRate(o.value)?.kind !== other);
+  }
   const codes = [...PICKER_CODES];
   const added = new Set<string>();
   for (const p of extraGstRates()) {

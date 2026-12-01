@@ -27,6 +27,8 @@ export interface BoqRow {
   amount: number | null;
   /** No quantity / rate of its own — introduces the rows under it. */
   heading: boolean;
+  /** GST on this line in percent, when the sheet has a GST column of its own. */
+  gstPercent?: number;
 }
 
 export interface BoqReadResult {

@@ -39,6 +39,45 @@ const SEED_TENDER_REF = "tnd-212";
 const SEED_TENDER_ID = "287517";
 
 const nowIso = () => new Date().toISOString();
+
+/**
+ * Analyses made in this browser that the server has not confirmed yet.
+ *
+ * <p>The sync (TenderAnalysisSync) uploads whatever this browser holds that the server doesn't. It
+ * could not tell "made here, not saved yet" from "deleted by someone else since I last looked" — so
+ * every other browser still holding a deleted analysis quietly uploaded it again, and a brand-new
+ * browser uploaded the worked example. Deleted analyses kept coming back. Only ids on this list are
+ * uploaded now; anything else the server no longer has is gone.
+ */
+const UNSYNCED_KEY = "hitech.tenderAnalysis.unsynced";
+
+export function unsyncedAnalysisIds(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(UNSYNCED_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeUnsynced(ids: Set<string>) {
+  try {
+    localStorage.setItem(UNSYNCED_KEY, JSON.stringify([...ids]));
+  } catch {
+    /* private window — the analysis is still saved by the live sync */
+  }
+}
+
+export function markAnalysisUnsynced(id: string) {
+  const ids = unsyncedAnalysisIds();
+  ids.add(id);
+  writeUnsynced(ids);
+}
+
+export function markAnalysisSynced(id: string) {
+  const ids = unsyncedAnalysisIds();
+  if (ids.delete(id)) writeUnsynced(ids);
+}
 const uid = (p: string) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
 const SEED_ANALYSIS: TenderAnalysis = {
@@ -206,6 +245,7 @@ export const useAnalysisStore = create<AnalysisState>()(
           createdAt: nowIso(),
           updatedAt: nowIso(),
         };
+        markAnalysisUnsynced(a.id);
         set((s) => ({ analyses: [a, ...s.analyses] }));
         return a;
       },

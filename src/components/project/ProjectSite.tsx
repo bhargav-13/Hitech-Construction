@@ -7,6 +7,7 @@ import { LocationStructure } from "@/components/LocationStructure";
 import { Spinner } from "@/components/Spinner";
 import { getLocations, ApiError } from "@/lib/api";
 import type { LocationApi, ProjectResponse } from "@/lib/api";
+import { useCan } from "@/lib/permissions";
 
 /**
  * Project → Site tab (the old "Design" placeholder).
@@ -20,8 +21,15 @@ export function ProjectSite({ project }: { project: ProjectResponse }) {
   const [fences, setFences] = useState<LocationApi[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Geofences are payroll set-up. A role with only the project's own Locations feature used to get
+  // "Access is denied" in that card; it is left out instead.
+  const canFences = useCan()(["PAYROLL_SETUP", "PAYROLL_LIVE_LOCATION"]);
 
   useEffect(() => {
+    if (!canFences) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError("");
@@ -38,7 +46,7 @@ export function ProjectSite({ project }: { project: ProjectResponse }) {
     return () => {
       cancelled = true;
     };
-  }, [project.id]);
+  }, [project.id, canFences]);
 
   return (
     <div className="space-y-4">
@@ -83,44 +91,46 @@ export function ProjectSite({ project }: { project: ProjectResponse }) {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-1 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-700">Work-site geofences</h3>
-          <Link href="/payroll/locations" className="text-xs text-brand-accent hover:underline">
-            Manage in Payroll
-          </Link>
+      {canFences && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-1 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-700">Work-site geofences</h3>
+            <Link href="/payroll/locations" className="text-xs text-brand-accent hover:underline">
+              Manage in Payroll
+            </Link>
+          </div>
+          <p className="mb-3 text-xs text-slate-400">
+            A boundary linked to this project lets every project member punch inside it, without ticking
+            each person individually.
+          </p>
+          {loading ? (
+            <div className="flex justify-center py-6"><Spinner /></div>
+          ) : error ? (
+            <div className="rounded-lg border border-rose-200 bg-rose-50/60 px-3 py-4 text-center text-sm text-rose-700">
+              {error}
+            </div>
+          ) : fences.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-400">
+              No geofence is linked to this project. Members fall back to the {project.attendanceRadius} m radius above.
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {fences.map((f) => (
+                <li key={f.id} className="flex items-center justify-between py-2.5">
+                  <div>
+                    <div className="text-sm font-medium text-slate-800">{f.name}</div>
+                    <div className="text-xs text-slate-400">{f.points.length} boundary points</div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                    <Users size={13} className="text-slate-400" />
+                    {f.memberIds.length} directly assigned
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        <p className="mb-3 text-xs text-slate-400">
-          A boundary linked to this project lets every project member punch inside it, without ticking
-          each person individually.
-        </p>
-        {loading ? (
-          <div className="flex justify-center py-6"><Spinner /></div>
-        ) : error ? (
-          <div className="rounded-lg border border-rose-200 bg-rose-50/60 px-3 py-4 text-center text-sm text-rose-700">
-            {error}
-          </div>
-        ) : fences.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-slate-400">
-            No geofence is linked to this project. Members fall back to the {project.attendanceRadius} m radius above.
-          </div>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {fences.map((f) => (
-              <li key={f.id} className="flex items-center justify-between py-2.5">
-                <div>
-                  <div className="text-sm font-medium text-slate-800">{f.name}</div>
-                  <div className="text-xs text-slate-400">{f.points.length} boundary points</div>
-                </div>
-                <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                  <Users size={13} className="text-slate-400" />
-                  {f.memberIds.length} directly assigned
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h3 className="mb-3 text-sm font-semibold text-slate-700">Location structure</h3>

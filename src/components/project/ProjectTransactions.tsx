@@ -7,6 +7,7 @@ import { UnbilledMaterialDrawer, countUnbilled } from "@/components/material/Unb
 import { InvoiceWorkspace } from "@/components/vyapar/InvoiceWorkspace";
 import { PaymentWorkspace } from "@/components/vyapar/PaymentWorkspace";
 import type { DocType } from "@/lib/vyaparApi";
+import { useCan, type Need } from "@/lib/permissions";
 
 /**
  * Project → Transaction tab.
@@ -20,40 +21,57 @@ import type { DocType } from "@/lib/vyaparApi";
  * connection to the backend at all.
  */
 
-type Section = { key: string; label: string; kind: "doc"; docType: DocType } | { key: string; label: string; kind: "pay"; direction: "IN" | "OUT" };
+/**
+ * `need` is what the server checks before it lists that kind of entry (VyaparController): the
+ * document's own feature, or Reports, which reads everything. A section the role can't list is not
+ * offered — it used to be, and answered "Your role doesn't allow this" when opened.
+ */
+type Section = { key: string; label: string; need: Need } & (
+  | { kind: "doc"; docType: DocType }
+  | { kind: "pay"; direction: "IN" | "OUT" }
+);
 
 const SECTIONS: Section[] = [
-  { key: "sale", label: "Sales", kind: "doc", docType: "SALE" },
-  { key: "purchase", label: "Purchases", kind: "doc", docType: "PURCHASE" },
-  { key: "in", label: "Payment In", kind: "pay", direction: "IN" },
-  { key: "out", label: "Payment Out", kind: "pay", direction: "OUT" },
-  { key: "estimate", label: "Estimates", kind: "doc", docType: "ESTIMATE" },
-  { key: "po", label: "Purchase Orders", kind: "doc", docType: "PURCHASE_ORDER" },
+  { key: "sale", label: "Sales", kind: "doc", docType: "SALE", need: ["VYAPAR_SALE_INVOICE", "VYAPAR_REPORTS"] },
+  { key: "purchase", label: "Purchases", kind: "doc", docType: "PURCHASE", need: ["VYAPAR_PURCHASE_BILL", "VYAPAR_REPORTS"] },
+  { key: "in", label: "Payment In", kind: "pay", direction: "IN", need: ["VYAPAR_PAYMENT", "VYAPAR_REPORTS"] },
+  { key: "out", label: "Payment Out", kind: "pay", direction: "OUT", need: ["VYAPAR_PAYMENT", "VYAPAR_REPORTS"] },
+  { key: "estimate", label: "Estimates", kind: "doc", docType: "ESTIMATE", need: ["VYAPAR_SALE_ESTIMATE", "VYAPAR_REPORTS"] },
+  { key: "po", label: "Purchase Orders", kind: "doc", docType: "PURCHASE_ORDER", need: ["VYAPAR_PURCHASE_ORDER", "VYAPAR_REPORTS"] },
 ];
 
+/** The Transaction tab is worth showing when at least one of its sections is. */
+export const TRANSACTION_NEED: Need = [...new Set(SECTIONS.flatMap((s) => s.need))];
+
 export function ProjectTransactions({ projectId }: { projectId: number }) {
+  const can = useCan();
+  const sections = SECTIONS.filter((s) => can(s.need));
   const [active, setActive] = useState(SECTIONS[0].key);
-  const section = SECTIONS.find((s) => s.key === active) ?? SECTIONS[0];
+  // Falls to the first section the role may open — Sales is not everyone's first.
+  const section = sections.find((s) => s.key === active) ?? sections[0];
+  const canUnbilled = can(["WAREHOUSE:VIEW", "PROJECT_MATERIAL", "VYAPAR:VIEW", "PROCUREMENT_PURCHASES"]);
   // Onsite's truck button: material delivered to this site that no purchase bill covers yet.
   const [unbilledOpen, setUnbilledOpen] = useState(false);
   const [unbilled, setUnbilled] = useState(0);
   const [reloadKey, setReloadKey] = useState(0);
   const refreshUnbilled = useCallback(() => {
-    void countUnbilled(projectId).then(setUnbilled);
-  }, [projectId]);
+    if (canUnbilled) void countUnbilled(projectId).then(setUnbilled);
+  }, [projectId, canUnbilled]);
   useEffect(() => {
     refreshUnbilled();
   }, [refreshUnbilled]);
 
+  if (!section) return null;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-1.5">
-        {SECTIONS.map((s) => (
+        {sections.map((s) => (
           <button
             key={s.key}
             onClick={() => setActive(s.key)}
             className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-              active === s.key
+              section.key === s.key
                 ? "bg-brand-accent text-white shadow-sm"
                 : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
@@ -61,9 +79,11 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
             {s.label}
           </button>
         ))}
-        <div className="ml-auto">
-          <BadgeButton icon={<Truck size={15} />} label="Unbilled material" count={unbilled} onClick={() => setUnbilledOpen(true)} />
-        </div>
+        {canUnbilled && (
+          <div className="ml-auto">
+            <BadgeButton icon={<Truck size={15} />} label="Unbilled material" count={unbilled} onClick={() => setUnbilledOpen(true)} />
+          </div>
+        )}
       </div>
       {unbilledOpen && (
         <UnbilledMaterialDrawer

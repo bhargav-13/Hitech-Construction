@@ -12,6 +12,7 @@ import {
   HardHat,
   LayoutGrid,
   ListChecks,
+  Mic,
   Package,
   Search,
   Truck,
@@ -57,6 +58,53 @@ import { Spinner } from "./Spinner";
  * a module's records are only fetched when the role can view that module. Each source loads on its
  * own, so results appear as they arrive and one slow or failing module never blanks the rest.
  */
+
+/**
+ * Voice search — the browser's own speech recognition (Chrome, Edge, Safari), so nothing is sent to
+ * a service of ours and there is no key to set up. Firefox has none; the mic is simply not shown.
+ */
+interface SpeechResultEvent {
+  resultIndex: number;
+  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
+}
+interface SpeechRecognizer {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((e: SpeechResultEvent) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+function speechRecognizer(): SpeechRecognizer | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as Record<string, (new () => SpeechRecognizer) | undefined>;
+  const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
+  return Ctor ? new Ctor() : null;
+}
+
+/** "Open the day book." → { text: "day book", open: true }. The recogniser adds its own punctuation. */
+function spokenQuery(raw: string): { text: string; open: boolean } {
+  let text = raw.toLowerCase().replace(/[.,!?;:"]/g, " ").replace(/\s+/g, " ").trim();
+  const open = /^(please )?(open|go to|goto|take me to|launch)\b/.test(text);
+  const verb = /^(please )?(open|go to|goto|take me to|launch|search for|search|find me|find|show me|show|look for|look up)\b/;
+  // "the" is only dropped after a command word — on its own it may be part of a name.
+  if (verb.test(text)) text = text.replace(verb, "").replace(/^ (the|a|an|all|my) /, " ");
+  text = text.replace(/ please$/, "").trim();
+  return { text, open };
+}
+
+const VOICE_ERRORS: Record<string, string> = {
+  "not-allowed": "The microphone is blocked for this site — allow it from the lock icon in the address bar.",
+  "service-not-allowed": "The microphone is blocked for this site — allow it from the lock icon in the address bar.",
+  "audio-capture": "No microphone was found on this device.",
+  "no-speech": "Didn't catch anything — tap the mic and try again.",
+  network: "Voice search needs an internet connection.",
+};
 
 type ItemType =
   | "Page"
@@ -166,6 +214,70 @@ export function GlobalSearch() {
   const [tab, setTab] = useState<"All" | ItemType>("All");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // ---- voice ----
+  const [voiceOk, setVoiceOk] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceNote, setVoiceNote] = useState("");
+  const recognizer = useRef<SpeechRecognizer | null>(null);
+  /** "Open …" was said: go straight to the best match once the results are in. */
+  const [openBest, setOpenBest] = useState(false);
+  // Decided after mount — the server render has no `window`, and the two must agree.
+  useEffect(() => setVoiceOk(speechRecognizer() != null), []);
+
+  const stopVoice = useCallback(() => {
+    recognizer.current?.abort();
+    recognizer.current = null;
+    setListening(false);
+  }, []);
+
+  const startVoice = useCallback(() => {
+    if (recognizer.current) {
+      // A second tap while listening means "that's all" — keep what was heard.
+      recognizer.current.stop();
+      return;
+    }
+    const r = speechRecognizer();
+    if (!r) return;
+    // Indian English: the recogniser that copes best with site, party and place names said here.
+    r.lang = "en-IN";
+    r.interimResults = true;
+    r.continuous = false;
+    r.maxAlternatives = 1;
+    r.onresult = (e) => {
+      let heard = "";
+      let final = false;
+      for (let i = 0; i < e.results.length; i++) {
+        heard += e.results[i][0].transcript;
+        final = final || e.results[i].isFinal;
+      }
+      const said = spokenQuery(heard);
+      setQuery(said.text);
+      if (final && said.open && said.text) setOpenBest(true);
+    };
+    r.onerror = (e) => {
+      if (e.error !== "aborted") setVoiceNote(VOICE_ERRORS[e.error] ?? "Voice search stopped — try again.");
+    };
+    r.onend = () => {
+      recognizer.current = null;
+      setListening(false);
+      inputRef.current?.focus();
+    };
+    recognizer.current = r;
+    setVoiceNote("");
+    setOpenBest(false);
+    setOpen(true);
+    setListening(true);
+    try {
+      r.start();
+    } catch {
+      recognizer.current = null;
+      setListening(false);
+    }
+  }, []);
+
+  // Leaving the page with the mic open would leave the browser's recording light on.
+  useEffect(() => () => recognizer.current?.abort(), []);
 
   /** Every screen this role can open — built from the menus, no fetch needed. */
   const screens = useMemo<SearchItem[]>(() => {
@@ -457,10 +569,13 @@ export function GlobalSearch() {
   }, [query, tab]);
 
   const close = useCallback(() => {
+    stopVoice();
+    setVoiceNote("");
+    setOpenBest(false);
     setOpen(false);
     setQuery("");
     setTab("All");
-  }, []);
+  }, [stopVoice]);
 
   const go = useCallback(
     (item: SearchItem) => {
@@ -469,6 +584,16 @@ export function GlobalSearch() {
     },
     [close, router]
   );
+
+  // "Open day book": once the answer is on the list, go — but wait for the records still loading,
+  // or the first screen to match would win over the party or project that was actually asked for.
+  useEffect(() => {
+    if (!openBest || listening) return;
+    if (flat[0] && pending === 0) {
+      setOpenBest(false);
+      go(flat[0]);
+    } else if (pending === 0) setOpenBest(false);
+  }, [openBest, listening, flat, pending, go]);
 
   function onKeyDown(e: React.KeyboardEvent) {
     if (e.key === "ArrowDown") {
@@ -492,17 +617,29 @@ export function GlobalSearch() {
   return (
     <>
       {/* Trigger — a prominent, consistent search bar shown in the header of every page */}
-      <button
-        onClick={() => setOpen(true)}
-        className="flex w-44 items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-400 transition-colors duration-150 hover:border-gray-300 hover:bg-white sm:w-64 lg:w-80"
-        title="Search everything (⌘K)"
-      >
-        <Search size={15} className="shrink-0" />
-        <span className="flex-1 truncate text-left">Search everything…</span>
-        <kbd className="hidden shrink-0 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-400 sm:inline">
-          ⌘K
-        </kbd>
-      </button>
+      <div className="flex w-44 items-center rounded-lg border border-gray-200 bg-gray-50 text-sm text-gray-400 transition-colors duration-150 hover:border-gray-300 hover:bg-white sm:w-64 lg:w-80">
+        <button
+          onClick={() => setOpen(true)}
+          className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-3 pr-2"
+          title="Search everything (⌘K)"
+        >
+          <Search size={15} className="shrink-0" />
+          <span className="flex-1 truncate text-left">Search everything…</span>
+          <kbd className="hidden shrink-0 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-400 sm:inline">
+            ⌘K
+          </kbd>
+        </button>
+        {voiceOk && (
+          <button
+            onClick={startVoice}
+            title="Search by voice"
+            aria-label="Search by voice"
+            className="mr-1 shrink-0 rounded-md p-1.5 text-gray-400 transition-colors duration-150 hover:bg-cyan-50 hover:text-brand-accent"
+          >
+            <Mic size={15} />
+          </button>
+        )}
+      </div>
 
       {open && (
         <div
@@ -521,14 +658,42 @@ export function GlobalSearch() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={onKeyDown}
-                placeholder="Search screens, projects, tenders, parties, invoices, staff…"
+                placeholder={
+                  listening
+                    ? "Listening… say what you are looking for"
+                    : "Search screens, projects, tenders, parties, invoices, staff…"
+                }
                 className="w-full bg-transparent text-sm text-gray-700 outline-none placeholder:text-gray-400"
               />
               {pending > 0 && <Spinner size={14} className="shrink-0 text-brand-accent" />}
+              {voiceOk && (
+                <button
+                  onClick={startVoice}
+                  title={listening ? "Stop listening" : "Search by voice"}
+                  aria-label={listening ? "Stop listening" : "Search by voice"}
+                  aria-pressed={listening}
+                  className={`relative shrink-0 rounded-md p-1.5 transition-colors duration-150 ${
+                    listening ? "bg-rose-50 text-rose-600" : "text-gray-400 hover:bg-cyan-50 hover:text-brand-accent"
+                  }`}
+                >
+                  {listening && <span className="absolute inset-0 animate-ping rounded-md bg-rose-200/60" />}
+                  <Mic size={16} className="relative" />
+                </button>
+              )}
               <button onClick={close} className="shrink-0 rounded-md p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600">
                 <X size={16} />
               </button>
             </div>
+
+            {(listening || voiceNote) && (
+              <div
+                className={`border-b px-4 py-2 text-xs ${
+                  voiceNote ? "border-amber-100 bg-amber-50 text-amber-700" : "border-cyan-100 bg-cyan-50/60 text-cyan-800"
+                }`}
+              >
+                {voiceNote || "Say a name or a screen — “Signet Industries”, “day book”. Start with “open” to go straight there."}
+              </div>
+            )}
 
             {/* Kinds of result — only the ones this role has anything in */}
             <div className="no-scrollbar flex items-center gap-1 overflow-x-auto border-b border-gray-100 px-3">

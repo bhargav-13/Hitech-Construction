@@ -444,6 +444,11 @@ export function InvoiceBuilder({
     isTaxedPurchase ? stateOfGstin(validGstin(billToGstin)) || ownState : ownState;
   const homeState = homeStateFor(billShip.billToGstin);
   const interState = !!homeState && !!stateOfSupply && !sameState(stateOfSupply, homeState);
+  /**
+   * Once both states are known the document carries one levy, so the Tax picker offers only that
+   * one — the user chooses a percentage, the address decides GST vs IGST (client ask).
+   */
+  const taxKind: "GST" | "IGST" | null = gstDriven && homeState && stateOfSupply ? (interState ? "IGST" : "GST") : null;
 
   /** Switch every line between GST@x and IGST@x for this supply. Waits until both states are known. */
   function rekeyLines(supply: string, home: string | null) {
@@ -466,9 +471,11 @@ export function InvoiceBuilder({
     else if (gstDriven) {
       // On a sale the Bill To is the customer: its GSTIN is the place of supply; without one, the
       // picked party's own GSTIN / state stands.
+      // The state picked in the dialog stands — it is prefilled from the GSTIN there, and is the
+      // only way to say where a customer with no GSTIN (a government department) is.
       const billed = stateOfGstin(validGstin(next.billToGstin));
       const p = parties.find((x) => String(x.id) === partyId);
-      changeSupplyState(billed ?? (p ? partySupplyState(p) : stateOfSupply));
+      changeSupplyState(next.state || billed || (p ? partySupplyState(p) : "") || stateOfSupply);
     }
   }
 
@@ -1670,7 +1677,7 @@ export function InvoiceBuilder({
                               ? `IGST — supplier in ${stateOfSupply}, billed to ${homeState}.`
                               : `CGST + SGST — supplier and Bill To both in ${homeState}.`
                         : !stateOfSupply
-                          ? "Add the customer's GSTIN (Bill To) to set CGST/SGST or IGST automatically."
+                          ? "Add the customer's GSTIN or state (Bill To / Ship To) to set CGST/SGST or IGST automatically."
                           : !homeState
                             ? "Add your company GSTIN in Settings → Company to set CGST/SGST or IGST automatically."
                             : interState
@@ -1836,10 +1843,10 @@ export function InvoiceBuilder({
                       onChange={(v) => setLine(idx, { taxCode: v })}
                       size="sm"
                       placeholder="Select"
-                      options={gstRateOptions(l.taxCode)}
+                      options={gstRateOptions(l.taxCode, taxKind)}
                       onCreate={() => {
                         const code = promptGstRate();
-                        if (code) setLine(idx, { taxCode: code });
+                        if (code) setLine(idx, { taxCode: taxKind ? codeForSupply(code, taxKind === "IGST") : code });
                       }}
                       createLabel="Add GST rate"
                       onRemove={(code) => {
@@ -2267,7 +2274,9 @@ export function InvoiceBuilder({
 
       {addrOpen && (
         <BillShipDialog
-          value={billShipWithParty()}
+          value={{ ...billShipWithParty(), state: stateOfSupply }}
+          // On a sale the customer's state decides GST vs IGST; a purchase reads the supplier's.
+          askState={gstDriven && !isTaxedPurchase}
           projects={projects}
           projectId={selectedProjectId}
           onClose={() => setAddrOpen(false)}

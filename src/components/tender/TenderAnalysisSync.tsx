@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { apiRequest } from "@/lib/api";
 import { useAuthStore } from "@/lib/authStore";
-import { useAnalysisStore } from "@/lib/tenderAnalysisStore";
+import { markAnalysisSynced, unsyncedAnalysisIds, useAnalysisStore } from "@/lib/tenderAnalysisStore";
 import type { RateLibraryItem, TenderAnalysis } from "@/lib/tenderAnalysisTypes";
 
 const BASE = "/api/v1/tender-analysis-docs";
@@ -12,6 +12,22 @@ const SAVE_DELAY_MS = 800;
 interface DocsResponse {
   analyses: TenderAnalysis[];
   library: RateLibraryItem[] | null;
+}
+
+/**
+ * A copy of analyses dropped because the server no longer has them — kept in this browser in case
+ * one was work that had never been uploaded (made before uploads were tracked). The last 20.
+ */
+function keepDropped(dropped: TenderAnalysis[]) {
+  if (dropped.length === 0) return;
+  const KEY = "hitech.tenderAnalysis.dropped";
+  try {
+    const old: TenderAnalysis[] = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    const ids = new Set(dropped.map((a) => a.id));
+    localStorage.setItem(KEY, JSON.stringify([...dropped, ...old.filter((a) => !ids.has(a.id))].slice(0, 20)));
+  } catch {
+    /* storage full or private window — nothing to keep it in */
+  }
 }
 
 /** Same as the server's stripping (TenderAnalysisDocService), applied before anything renders. */
@@ -31,9 +47,13 @@ function withoutCosts(a: TenderAnalysis): TenderAnalysis {
  * <p>On sign-in the server's analyses and rate library replace the local copy — for a role without
  * Costs & Margins they arrive with every buying rate removed by the server, and the local copy is
  * stripped the same way before it is ever shown, so nothing cost-related survives in this browser.
- * Every edit is saved back (debounced). Analyses that only existed in a browser so far are uploaded
- * once by a role that holds the costs; a restricted role never uploads (it would only hold a
- * stripped copy).
+ * Every edit is saved back (debounced). An analysis made in this browser that never reached the
+ * server is uploaded by a role that holds the costs; a restricted role never uploads (it would only
+ * hold a stripped copy).
+ *
+ * <p>Anything else this browser holds that the server doesn't was deleted — by this user elsewhere
+ * or by a colleague — and is dropped, never uploaded. Uploading it is what made deleted analyses
+ * come back: every browser that had ever seen one put it back on its next visit.
  */
 export function TenderAnalysisSync() {
   const userId = useAuthStore((s) => s.user?.id);
@@ -75,8 +95,14 @@ export function TenderAnalysisSync() {
       );
     }
 
+    // Deleted here and not yet confirmed by the server — a save still on its way must not re-create it.
+    const deleted = new Set<string>();
     const saveAnalysis = (a: TenderAnalysis) =>
-      apiRequest(`${BASE}/${encodeURIComponent(a.id)}`, { method: "PUT", body: a }).catch(() => {});
+      deleted.has(a.id)
+        ? Promise.resolve()
+        : apiRequest(`${BASE}/${encodeURIComponent(a.id)}`, { method: "PUT", body: a })
+            .then(() => markAnalysisSynced(a.id))
+            .catch(() => {});
     const saveLibrary = (lib: RateLibraryItem[]) =>
       apiRequest(`${BASE}/library`, { method: "PUT", body: lib }).catch(() => {});
 
@@ -100,7 +126,12 @@ export function TenderAnalysisSync() {
       const server = new Map(res.analyses.map((a) => [a.id, a]));
       const local = store.getState().analyses;
       const localOnly = local.filter((a) => !server.has(a.id));
-      const upload = first && costs && canWrite ? localOnly : [];
+      // Only what was made here and never saved. The rest of `localOnly` is what the server has
+      // deleted since this browser last looked (or the built-in worked example) — it goes.
+      const unsynced = unsyncedAnalysisIds();
+      const upload = costs && canWrite ? localOnly.filter((a) => unsynced.has(a.id)) : [];
+      for (const id of res.analyses.map((a) => a.id)) if (unsynced.has(id)) markAnalysisSynced(id);
+      keepDropped(localOnly.filter((a) => !unsynced.has(a.id) && a.id !== "tan-001"));
       apply(() =>
         store.setState(() => ({
           analyses: [...res.analyses, ...upload],
@@ -113,21 +144,32 @@ export function TenderAnalysisSync() {
     }
 
     const unsub = store.subscribe((next, prev) => {
-      if (applying || !ready || !canWrite) return;
+      if (applying || !ready) return;
       const before = new Map(prev.analyses.map((a) => [a.id, a]));
       for (const a of next.analyses) {
-        if (before.get(a.id) !== a) schedule(a.id, () => void saveAnalysis(store.getState().analyses.find((x) => x.id === a.id) ?? a));
+        if (canWrite && before.get(a.id) !== a) {
+          schedule(a.id, () => void saveAnalysis(store.getState().analyses.find((x) => x.id === a.id) ?? a));
+        }
         before.delete(a.id);
       }
-      if (canDelete) {
-        for (const gone of before.keys()) {
-          const t = timers.get(gone);
-          if (t) clearTimeout(t);
-          timers.delete(gone);
-          void apiRequest(`${BASE}/${encodeURIComponent(gone)}`, { method: "DELETE" }).catch(() => {});
-        }
+      // Deleting has its own switch in Roles & Access: it must not also need Edit to reach the server.
+      for (const gone of before.keys()) {
+        const t = timers.get(gone);
+        if (t) clearTimeout(t);
+        timers.delete(gone);
+        markAnalysisSynced(gone);
+        if (!canDelete) continue;
+        deleted.add(gone);
+        void apiRequest(`${BASE}/${encodeURIComponent(gone)}`, { method: "DELETE" }).catch((e: unknown) => {
+          // Say so and put it back, rather than letting it reappear unexplained on the next load.
+          deleted.delete(gone);
+          window.alert(
+            `The analysis could not be deleted on the server, so it has been put back.${e instanceof Error && e.message ? `\n\n${e.message}` : ""}`,
+          );
+          void pull(false);
+        });
       }
-      if (costs && next.library !== prev.library) schedule("__library__", () => void saveLibrary(store.getState().library));
+      if (canWrite && costs && next.library !== prev.library) schedule("__library__", () => void saveLibrary(store.getState().library));
     });
 
     void pull(true);

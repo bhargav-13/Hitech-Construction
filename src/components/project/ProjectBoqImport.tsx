@@ -50,20 +50,24 @@ export function ProjectBoqImport({
   const [newTitle, setNewTitle] = useState(file.name.replace(/\.[^.]+$/, ""));
   const [headingsAsTitles, setHeadingsAsTitles] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
+  /** GST % for every line that has none of its own — read from the sheet's "GST 18%" total line. */
+  const [gst, setGst] = useState("");
 
   useEffect(() => {
     let live = true;
     (isExcel
-      ? readBoqExcel(file).then((r) => ({ rows: r.rows, method: `Excel · sheet "${r.sheet}"` }))
+      ? readBoqExcel(file).then((r) => ({ rows: r.rows, method: `Excel · sheet "${r.sheet}"`, gstPercent: r.gstPercent }))
       : readBoq(file, (m) => live && setProgress(m)).then((r) => ({
           rows: r.rows,
           method: r.method === "text" ? "from the PDF text" : "read with AI (OCR)",
+          gstPercent: null as number | null,
         }))
     )
       .then((r) => {
         if (!live) return;
         setRows(r.rows);
         setMethod(r.method);
+        if (r.gstPercent) setGst(String(r.gstPercent));
         if (r.rows.some((x) => x.heading)) setHeadingsAsTitles(true);
       })
       .catch((e) => live && setError(e instanceof Error ? e.message : "Couldn't read that file."));
@@ -75,6 +79,9 @@ export function ProjectBoqImport({
   const items = useMemo(() => rows?.filter((r) => !r.heading) ?? [], [rows]);
   const headings = useMemo(() => rows?.filter((r) => r.heading) ?? [], [rows]);
   const total = items.reduce((s, r) => s + (r.amount ?? r.qty * r.rate), 0);
+  const sheetGst = Math.min(Math.max(Number(gst) || 0, 0), 100);
+  const gstOf = (r: BoqRow) => r.gstPercent ?? sheetGst;
+  const gstTotal = items.reduce((s, r) => s + ((r.amount ?? r.qty * r.rate) * gstOf(r)) / 100, 0);
 
   async function save() {
     if (!rows) return;
@@ -117,6 +124,7 @@ export function ProjectBoqImport({
             unit: clip(r.unit, MAX.unit) || null,
             qty: r.qty || 0,
             saleRate: r.rate || (r.amount && r.qty ? r.amount / r.qty : 0),
+            gstPercent: gstOf(r),
           });
         } catch (e) {
           // Say which line, so the row in the file can be found — "added" lines stay added.
@@ -158,10 +166,11 @@ export function ProjectBoqImport({
           </p>
         ) : rows ? (
           <>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-4">
               <Stat label="Items" value={String(items.length)} />
               <Stat label="Headings" value={String(headings.length)} />
               <Stat label="Amount" value={inr(total)} />
+              <Stat label={gstTotal > 0 ? `With GST (+${inr(gstTotal)})` : "With GST"} value={inr(total + gstTotal)} />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -180,6 +189,21 @@ export function ProjectBoqImport({
                 </label>
               )}
             </div>
+            <label className="block sm:max-w-xs">
+              <span className="mb-1 block text-[11px] font-medium tracking-wide text-gray-400 uppercase">GST % on every item</span>
+              <input
+                value={gst}
+                onChange={(e) => setGst(e.target.value.replace(/[^0-9.]/g, ""))}
+                inputMode="decimal"
+                placeholder="0"
+                className="input"
+              />
+              <span className="mt-1 block text-[11px] text-gray-400">
+                {isExcel
+                  ? "Read from the sheet's GST line when it has one. Change it here if it is wrong; 0 imports without GST."
+                  : "Type the rate the BOQ charges, e.g. 18. 0 imports without GST."}
+              </span>
+            </label>
             {headings.length > 0 && (
               <label className="flex items-center gap-2 text-sm text-gray-700">
                 <input type="checkbox" checked={headingsAsTitles} onChange={(e) => setHeadingsAsTitles(e.target.checked)} className="h-4 w-4 accent-cyan-600" />

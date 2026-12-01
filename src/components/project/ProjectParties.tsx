@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Building2, Phone, Plus, Search, Users, X } from "lucide-react";
 import { Spinner } from "@/components/Spinner";
+import { ProjectPartyDrawer } from "@/components/project/ProjectPartyDrawer";
 import { Modal } from "@/components/Modal";
 import { Select } from "@/components/Select";
 import { addPartyToProject, getParties, getProjectPartyMembers, removePartyFromProject } from "@/lib/vyaparApi";
@@ -31,7 +31,8 @@ const FILTERS: { key: "ALL" | PartyType; label: string }[] = [
   { key: "SUPPLIER", label: "Suppliers" },
 ];
 
-export function ProjectParties({ projectId }: { projectId: number }) {
+export function ProjectParties({ projectId, projectName }: { projectId: number; projectName?: string }) {
+  const [opened, setOpened] = useState<Party | null>(null);
   const [parties, setParties] = useState<Party[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -193,14 +194,14 @@ export function ProjectParties({ projectId }: { projectId: number }) {
               {rows.map((p) => (
                 <tr key={p.id} className="border-t border-slate-100 hover:bg-slate-50/60">
                   <td className="px-4 py-2.5">
-                    <Link
-                      // The Parties page opens the party named by ?open= (as reports and payroll link
-                      // it); ?party= was ignored, so it showed the first party in the list instead.
-                      href={`/vyapar/parties?open=${p.id}`}
-                      className="font-medium text-slate-800 hover:text-brand-accent"
+                    <button
+                      type="button"
+                      // Opens in place: this party's entries and balance on THIS project only.
+                      onClick={() => setOpened(p)}
+                      className="text-left font-medium text-slate-800 hover:text-brand-accent"
                     >
                       {p.name}
-                    </Link>
+                    </button>
                     {p.city && <div className="text-xs text-slate-400">{p.city}</div>}
                   </td>
                   <td className="px-4 py-2.5">
@@ -249,6 +250,10 @@ export function ProjectParties({ projectId }: { projectId: number }) {
           </table>
         )}
       </div>
+
+      {opened && (
+        <ProjectPartyDrawer party={opened} projectId={projectId} projectName={projectName} onClose={() => setOpened(null)} />
+      )}
 
       {adding && (
         <AddPartyDialog

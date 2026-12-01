@@ -20,7 +20,7 @@ import { AppShell } from "@/components/AppShell";
 import { ProjectSettingModal } from "@/components/ProjectSettingModal";
 import { ProjectMembers } from "@/components/ProjectMembers";
 import { ProjectAttendance } from "@/components/project/ProjectAttendance";
-import { ProjectTransactions } from "@/components/project/ProjectTransactions";
+import { ProjectTransactions, TRANSACTION_NEED } from "@/components/project/ProjectTransactions";
 import { ProjectParties } from "@/components/project/ProjectParties";
 import { ProjectMaterials } from "@/components/project/ProjectMaterials";
 import { ProjectStaff } from "@/components/project/ProjectStaff";
@@ -71,19 +71,32 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 
-/** What each tab reads, in Roles & Access terms. A tab the role can't use isn't shown. */
+/**
+ * What each tab reads, in Roles & Access terms. A tab the role can't use isn't shown.
+ *
+ * <p>Each entry is what the server actually checks on the tab's first request — not the module the
+ * tab belongs to. Where the two differed, the tab was offered and then answered "Access is denied"
+ * inside (client ask): Transaction needed only Vyapar while every list in it needs a document
+ * feature; Activity had no rule at all while the audit log needs Audit.
+ */
 const TAB_NEEDS: Partial<Record<Tab, Need>> = {
   Site: "PROJECT_LOCATIONS",
   BOQ: ["PROJECT_BOQ", "PROJECT_PROGRESS"],
   Target: ["PROJECT_BOQ", "PROJECT_PROGRESS"],
-  Transaction: "VYAPAR:VIEW",
+  Transaction: TRANSACTION_NEED,
   Party: "VYAPAR:VIEW",
-  // KAN-121: its own Project feature now; Warehouse View still opens it.
-  Material: ["PROJECT_MATERIAL", "WAREHOUSE:VIEW"],
   Attendance: "PAYROLL_ATTENDANCE",
   Members: "PROJECT_MEMBERS",
   Files: "PROJECT_FILES:VIEW",
   Tender: "TENDER:VIEW",
+  Activity: "AUDIT:VIEW",
+};
+
+/** Tabs whose rule is more than "any one of these". */
+const TAB_RULES: Partial<Record<Tab, (can: (need?: Need) => boolean) => boolean>> = {
+  // The site store is a Warehouse store: the server wants the Warehouse switch AND a feature that
+  // reads stock. Either one alone opened the tab and then failed on its first request.
+  Material: (can) => can("WAREHOUSE:VIEW") && can(["PROJECT_MATERIAL", "WAREHOUSE_STOCK"]),
 };
 
 const STATUS_DISPLAY: Record<ProjectResponse["status"], string> = {
@@ -112,7 +125,7 @@ export default function ProjectDetailPage() {
   const projectId = Number(params.id);
   const [tab, setTab] = useState<Tab>("Dashboard");
   const can = useCan();
-  const tabs = TABS.filter((t) => can(TAB_NEEDS[t]));
+  const tabs = TABS.filter((t) => (TAB_RULES[t] ? TAB_RULES[t]!(can) : can(TAB_NEEDS[t])));
   const [editing, setEditing] = useState(false);
 
   const [project, setProject] = useState<ProjectResponse | null>(null);
@@ -217,19 +230,20 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* Each tab mounts only when opened, so a project page is one request rather than fourteen. */}
+      {/* A tab the role has just lost (live access refresh) must not stay open. */}
       {tab === "Dashboard" && <ProjectDashboard project={project} />}
-      {tab === "Site" && <ProjectSite project={project} />}
-      {tab === "BOQ" && <ProjectBoq projectId={projectId} />}
-      {tab === "Transaction" && <ProjectTransactions projectId={projectId} />}
-      {tab === "Party" && <ProjectParties projectId={projectId} />}
-      {tab === "Material" && <ProjectMaterials projectId={projectId} />}
-      {tab === "Target" && <ProjectTargets projectId={projectId} />}
-      {tab === "Staff" && <ProjectStaff projectId={projectId} />}
-      {tab === "Attendance" && <ProjectAttendance projectId={params.id} />}
-      {tab === "Members" && <ProjectMembers projectId={params.id} />}
-      {tab === "Files" && <ProjectFiles projectId={projectId} />}
-      {tab === "Tender" && <ProjectTender projectId={projectId} />}
-      {tab === "Activity" && <ProjectActivity projectId={projectId} />}
+      {tab === "Site" && tabs.includes("Site") && <ProjectSite project={project} />}
+      {tab === "BOQ" && tabs.includes("BOQ") && <ProjectBoq projectId={projectId} />}
+      {tab === "Transaction" && tabs.includes("Transaction") && <ProjectTransactions projectId={projectId} />}
+      {tab === "Party" && tabs.includes("Party") && <ProjectParties projectId={projectId} projectName={project.name} />}
+      {tab === "Material" && tabs.includes("Material") && <ProjectMaterials projectId={projectId} />}
+      {tab === "Target" && tabs.includes("Target") && <ProjectTargets projectId={projectId} />}
+      {tab === "Staff" && tabs.includes("Staff") && <ProjectStaff projectId={projectId} />}
+      {tab === "Attendance" && tabs.includes("Attendance") && <ProjectAttendance projectId={params.id} />}
+      {tab === "Members" && tabs.includes("Members") && <ProjectMembers projectId={params.id} />}
+      {tab === "Files" && tabs.includes("Files") && <ProjectFiles projectId={projectId} />}
+      {tab === "Tender" && tabs.includes("Tender") && <ProjectTender projectId={projectId} />}
+      {tab === "Activity" && tabs.includes("Activity") && <ProjectActivity projectId={projectId} />}
 
       {editing && (
         <ProjectSettingModal project={project} onClose={() => setEditing(false)} onSaved={loadProject} />

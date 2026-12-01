@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getInvoices } from "@/lib/vyaparApi";
+import { getInvoices, STATES_OF_SUPPLY } from "@/lib/vyaparApi";
+import { stateOfGstin, validGstin } from "@/lib/docScan";
 import { Trash2, X } from "lucide-react";
 import { useAuthStore } from "@/lib/authStore";
 import { Drawer, DrawerField } from "@/components/Drawer";
@@ -16,6 +17,8 @@ export interface BillShip {
   shipToAddress: string;
   shipToGstin: string;
   shipSameAsBill: boolean;
+  /** Place of supply — the customer's state. Only asked for where `askState` is set. */
+  state?: string;
 }
 
 /**
@@ -31,12 +34,18 @@ export interface BillShip {
  */
 export function BillShipDialog({
   value,
+  askState = false,
   projects = [],
   projectId,
   onClose,
   onSave,
 }: {
   value: BillShip;
+  /**
+   * Ask for the customer's state (sale documents). It replaced the form's "State of supply" picker:
+   * the state lives with the address, a GSTIN fills it in, and it decides GST vs IGST on the lines.
+   */
+  askState?: boolean;
   /** Sites the goods could go to. Picking one fills the name and address in one action. */
   projects?: ProjectOption[];
   /** The project the document is already on — offered first, since it is nearly always the answer. */
@@ -45,7 +54,16 @@ export function BillShipDialog({
   onSave: (next: BillShip) => void;
 }) {
   const [v, setV] = useState<BillShip>(value);
-  const set = (patch: Partial<BillShip>) => setV((p) => ({ ...p, ...patch }));
+  const set = (patch: Partial<BillShip>) =>
+    setV((p) => {
+      const next = { ...p, ...patch };
+      // A GSTIN carries its state in the first two digits — typing or picking one sets the state.
+      if (askState && ("billToGstin" in patch || "shipToGstin" in patch)) {
+        const st = stateOfGstin(validGstin(next.billToGstin)) ?? stateOfGstin(validGstin(next.shipToGstin));
+        if (st) next.state = st;
+      }
+      return next;
+    });
 
   /**
    * KAN-108: every Bill To / Ship To already used on a purchase order, so a buyer picks an address
@@ -196,6 +214,22 @@ export function BillShipDialog({
             </DrawerField>
           </div>
         </section>
+
+        {askState && (
+          <section className="border-t border-gray-100 pt-5">
+            <DrawerField
+              label="State"
+              hint="Where the customer is. Decides GST (same state as us) or IGST (another state) on the items — filled from the GSTIN when there is one."
+            >
+              <Select
+                value={v.state ?? ""}
+                onChange={(st) => setV((p) => ({ ...p, state: st }))}
+                placeholder="Select state"
+                options={[{ value: "", label: "Select state" }, ...STATES_OF_SUPPLY.map((x) => ({ value: x, label: x }))]}
+              />
+            </DrawerField>
+          </section>
+        )}
 
         {/* ---- Ship To ---- */}
         <section className="border-t border-gray-100 pt-5">
