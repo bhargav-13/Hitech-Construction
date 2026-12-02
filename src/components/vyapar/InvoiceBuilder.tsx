@@ -16,7 +16,7 @@ import { inr, qty as formatQty } from "@/lib/format";
 import { usePaymentTypeOptions, useBankAccountResolver } from "@/lib/bankScope";
 import { getTemplate } from "@/lib/docTemplates";
 import { gstRateOptions, promptGstRate, removeGstRate, percentOfCode, ITC_ELIGIBILITY, ITC_DEFAULT, gstCodeForPercent, gstPercent, gstRate } from "@/lib/gstRates";
-import { downloadInvoicePdf, getCachedFirmProfile } from "@/lib/vyaparExport";
+import { downloadInvoicePdf, getCachedFirmProfile, printRows } from "@/lib/vyaparExport";
 import {
   filledNote,
   isScannable,
@@ -1287,7 +1287,7 @@ export function InvoiceBuilder({
    * Vyapar's Print / Share act on a real document, so an unsaved form is saved first — the same
    * order Vyapar uses. The drawer stays open afterwards so the user can keep editing.
    */
-  async function saveThen(action: "print" | "share") {
+  async function saveThen(action: "download" | "print" | "share") {
     if (lock?.output) {
       setError(lock.output);
       return;
@@ -1295,7 +1295,14 @@ export function InvoiceBuilder({
     // An order that can't be changed is acted on as it stands — there is nothing to save.
     const saved = lock?.edit && existing ? existing : await save(false);
     if (!saved) return;
-    if (action === "print") await downloadInvoicePdf(saved, selectedParty, items);
+    if (action === "download") await downloadInvoicePdf(saved, selectedParty, items);
+    else if (action === "print")
+      await printRows(
+        `${saved.invoiceNo || `#${saved.id}`}`,
+        ["Item", "Qty", "Rate", "Tax", "Amount"],
+        saved.lines.map((l) => [l.itemName, l.quantity, inr(l.rate), inr(l.taxAmount), inr(l.amount)]),
+        `${saved.partyName ?? "—"} · ${saved.invoiceDate ?? ""} · Total ${inr(saved.total)}`
+      );
     else if (onShareDoc) onShareDoc(saved);
     else shareInvoice(saved, parties);
   }
@@ -1404,11 +1411,11 @@ export function InvoiceBuilder({
           )}
           {!lock?.output && (
             <SaveMenu
+              onDownload={() => saveThen("download")}
               onPrint={() => saveThen("print")}
               onShare={() => saveThen("share")}
               onSaveAndNew={existing || lock?.edit || prefill?.mrLines?.length || hideSaveAndNew ? undefined : () => save(true)}
               busy={saving}
-              printLabel={docType === "PURCHASE_ORDER" ? "Download" : "Print"}
             />
           )}
         </>
@@ -2314,35 +2321,32 @@ export function InvoiceBuilder({
 }
 
 /**
- * Vyapar's `Print ▾` split button at the bottom-right of a document form. The caret menu carries
- * Share, Print and Save & New — the same set the desktop app offers, minus Generate e-Invoice,
- * which needs an IRP connection we don't have.
+ * The `Download ▾` split button at the bottom-right of a document form. The caret menu carries
+ * Share, Print and Save & New.
  */
 function SaveMenu({
+  onDownload,
   onPrint,
   onShare,
   onSaveAndNew,
   busy,
-  printLabel = "Print",
 }: {
+  onDownload: () => void;
   onPrint: () => void;
   onShare: () => void;
   onSaveAndNew?: () => void;
   busy: boolean;
-  /** "Download" on purchase orders — the action saves the PDF rather than printing it. */
-  printLabel?: string;
 }) {
-  const PrintIcon = printLabel === "Download" ? Download : Printer;
   const [open, setOpen] = useState(false);
   return (
     <div className="relative flex items-center">
       <button
         type="button"
         disabled={busy}
-        onClick={onPrint}
+        onClick={onDownload}
         className="flex items-center gap-1.5 rounded-l-lg border border-r-0 border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors duration-150 hover:border-brand-accent hover:text-brand-accent disabled:opacity-60"
       >
-        <PrintIcon size={14} /> {printLabel}
+        <Download size={14} /> Download
       </button>
       <button
         type="button"
@@ -2367,8 +2371,8 @@ function SaveMenu({
               }}
             />
             <MenuItem
-              icon={PrintIcon}
-              label={printLabel}
+              icon={Printer}
+              label="Print"
               onClick={() => {
                 setOpen(false);
                 onPrint();

@@ -11,6 +11,18 @@ import { Spinner } from "@/components/Spinner";
 
 export type ShareChannel = "whatsapp" | "email";
 
+/** What the dialog needs to know about a non-invoice document (a payment receipt …). */
+export interface ShareDocInfo {
+  id: number;
+  no: string;
+  date: string | null;
+  total: number;
+  projectId: number | null;
+  partyName: string | null;
+  /** Files → Vyapar source type, e.g. "PAYMENT_IN". */
+  sourceType: string;
+}
+
 /**
  * Send a document's PDF to its party on WhatsApp or by email.
  *
@@ -24,13 +36,18 @@ export type ShareChannel = "whatsapp" | "email";
  */
 export function ShareDocDialog({
   invoice,
+  doc: docInfo,
+  buildPdf,
   party,
   items,
   channel: initialChannel,
   noun,
   onClose,
 }: {
-  invoice: Invoice;
+  /** An invoice-type document; or pass `doc` + `buildPdf` for anything else. */
+  invoice?: Invoice;
+  doc?: ShareDocInfo;
+  buildPdf?: () => Promise<Blob>;
   party?: Party | null;
   items?: { id: number; hsn: string | null }[];
   channel: ShareChannel;
@@ -46,8 +63,17 @@ export function ShareDocDialog({
   const [preparing, setPreparing] = useState(true);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
-  const no = invoice.invoiceNo || `#${invoice.id}`;
-  const partyName = party?.name ?? invoice.partyName ?? "";
+  const info: ShareDocInfo = docInfo ?? {
+    id: invoice!.id,
+    no: invoice!.invoiceNo || `#${invoice!.id}`,
+    date: invoice!.invoiceDate ?? null,
+    total: invoice!.total,
+    projectId: invoice!.projectId ?? null,
+    partyName: invoice!.partyName ?? null,
+    sourceType: "SHARED_PDF",
+  };
+  const no = info.no;
+  const partyName = party?.name ?? info.partyName ?? "";
   const [message, setMessage] = useState("");
   const touched = useRef(false);
 
@@ -56,15 +82,19 @@ export function ShareDocDialog({
     let off = false;
     (async () => {
       try {
-        const [{ renderDocPdf }, model] = await Promise.all([import("@/lib/docPdf"), invoicePrintModel(invoice, party, items)]);
-        const doc = await renderDocPdf(model, { save: false });
-        const blob = (doc as unknown as { output: (t: "blob") => Blob }).output("blob");
+        let blob: Blob;
+        if (buildPdf) blob = await buildPdf();
+        else {
+          const [{ renderDocPdf }, model] = await Promise.all([import("@/lib/docPdf"), invoicePrintModel(invoice!, party, items)]);
+          const doc = await renderDocPdf(model, { save: false });
+          blob = (doc as unknown as { output: (t: "blob") => Blob }).output("blob");
+        }
         const file = new File([blob], `${safeName(no)}.pdf`, { type: "application/pdf" });
         if (off) return;
         setPdf(file);
         const node = await uploadFile(file, {
-          projectId: invoice.projectId ?? null,
-          source: { module: "VYAPAR", type: "SHARED_PDF", id: invoice.id, label: `${noun} ${no}`, party: partyName || undefined },
+          projectId: info.projectId,
+          source: { module: "VYAPAR", type: info.sourceType, id: info.id, label: `${noun} ${no}`, party: partyName || undefined },
         });
         const fileId = node.fileId;
         if (fileId == null) throw new Error("The PDF didn't upload. Try again.");
@@ -89,13 +119,13 @@ export function ShareDocDialog({
     const lines = [
       `Dear ${partyName || "Sir/Madam"},`,
       "",
-      `Please find our ${noun} ${no} dated ${invoice.invoiceDate ?? ""} for ${inr(invoice.total)}.`,
+      `Please find our ${noun} ${no} dated ${info.date ?? ""} for ${inr(info.total)}.`,
       link ? `PDF: ${link}` : "",
       "",
       "Regards",
     ];
     setMessage(lines.filter((l, i) => l !== "" || i !== 3).join("\n"));
-  }, [link, partyName, noun, no, invoice.invoiceDate, invoice.total]);
+  }, [link, partyName, noun, no, info.date, info.total]);
 
   const subject = `${noun} ${no}${partyName ? ` — ${partyName}` : ""}`;
   const waNumber = phone.length === 10 ? `91${phone}` : phone;
