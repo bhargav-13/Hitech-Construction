@@ -24,8 +24,9 @@ import {
 } from "lucide-react";
 
 /**
- * The `Actions` cell on a transaction row, as Vyapar renders it: an inline print button, an inline
- * share button, and a `⋮` whose contents depend on the document type.
+ * The `Actions` cell on a transaction row: an inline Download button, an inline Share button
+ * (WhatsApp / Email when the list wires them), and a `⋮` — which holds Print — whose contents
+ * depend on the document type.
  *
  * A sale carries eleven actions (cancel, duplicate, preview, convert to return, receive payment,
  * view history …); a payment carries seven — the invoice-only ones simply aren't offered. Our lists
@@ -38,11 +39,7 @@ export interface TxnActionHandlers {
   onDelete: () => void;
   onPreview?: () => void;
   onPrint: () => void;
-  /**
-   * With `outputMode="download"`: what the inline Download button does. Given, Print stays in the
-   * ⋮ menu and runs `onPrint` (payments). Omitted, Download runs `onPrint` and the menu has no
-   * Print (purchase orders, whose only output is the PDF).
-   */
+  /** What the inline Download button does; defaults to `onShare` (the PDF). Print lives in the ⋮ menu. */
   onDownload?: () => void;
   onShare: () => void;
   onHistory?: () => void;
@@ -54,7 +51,7 @@ export interface TxnActionHandlers {
   onConvertToReturn?: () => void;
   onReceivePayment?: () => void;
   onPreviewAsChallan?: () => void;
-  /** When both are given, Share opens a menu: WhatsApp or Email (purchase orders). */
+  /** When both are given, Share opens a menu: WhatsApp or Email. */
   onShareWhatsApp?: () => void;
   onShareEmail?: () => void;
 }
@@ -101,7 +98,6 @@ export function TxnRowActions({
   hasBalance = false,
   label,
   handlers,
-  outputMode = "print",
   locks,
 }: {
   docType?: string | null;
@@ -110,8 +106,6 @@ export function TxnRowActions({
   hasBalance?: boolean;
   label: string;
   handlers: TxnActionHandlers;
-  /** "download" swaps the inline Print button for Download (purchase orders). */
-  outputMode?: "print" | "download";
   locks?: TxnRowLocks;
 }) {
   const can = actionsFor(docType, kind);
@@ -122,27 +116,15 @@ export function TxnRowActions({
 
   return (
     <div className="flex items-center justify-end gap-0.5">
-      {outputMode === "download" ? (
-        <button
-          onClick={handlers.onDownload ?? handlers.onPrint}
-          disabled={!!outLock}
-          title={outLock ?? "Download PDF"}
-          aria-label={`Download ${label}`}
-          className={`${iconBtn} text-gray-400 enabled:hover:bg-gray-100 enabled:hover:text-gray-700`}
-        >
-          <Download size={15} />
-        </button>
-      ) : (
-        <button
-          onClick={handlers.onPrint}
-          disabled={!!outLock}
-          title={outLock ?? "Print"}
-          aria-label={`Print ${label}`}
-          className={`${iconBtn} text-gray-400 enabled:hover:bg-gray-100 enabled:hover:text-gray-700`}
-        >
-          <Printer size={15} />
-        </button>
-      )}
+      <button
+        onClick={handlers.onDownload ?? handlers.onShare}
+        disabled={!!outLock}
+        title={outLock ?? "Download PDF"}
+        aria-label={`Download ${label}`}
+        className={`${iconBtn} text-gray-400 enabled:hover:bg-gray-100 enabled:hover:text-gray-700`}
+      >
+        <Download size={15} />
+      </button>
       {shareMenu ? (
         <RowMenu
           align="right"
@@ -196,7 +178,7 @@ export function TxnRowActions({
             {can.preview && handlers.onPreview && (
               <RowMenuItem icon={Eye} label="Preview" onClick={() => { close(); handlers.onPreview?.(); }} />
             )}
-            {can.print && (outputMode === "print" || !!handlers.onDownload) && !outLock && (
+            {can.print && !outLock && (
               <RowMenuItem icon={Printer} label="Print" onClick={() => { close(); handlers.onPrint(); }} />
             )}
             {can.previewAsChallan && (

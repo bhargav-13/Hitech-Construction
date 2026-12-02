@@ -758,14 +758,13 @@ export function InvoiceWorkspace({
                       cancelled={i.cancelled}
                       hasBalance={!NON_PAYMENT && i.balance > 0}
                       label={fullInvoiceNo(i)}
-                      outputMode={isPoList ? "download" : "print"}
                       locks={poLocks(i)}
                       handlers={{
                         onEdit: () => setEditing(i),
                         onDelete: () => remove(i),
                         onPreview: () => setEditing(i),
-                        // Purchase orders download the formatted PDF; other lists print as before.
-                        onPrint: () => (isPoList ? void downloadInvoicePdf(i, partyOf(i), items) : printOne(i)),
+                        onPrint: () => printOne(i),
+                        onDownload: () => downloadInvoicePdf(i, partyOf(i), items),
                         onShare: () => downloadInvoicePdf(i, partyOf(i), items),
                         onShareWhatsApp: () => setSharing({ inv: i, channel: "whatsapp" }),
                         onShareEmail: () => setSharing({ inv: i, channel: "email" }),

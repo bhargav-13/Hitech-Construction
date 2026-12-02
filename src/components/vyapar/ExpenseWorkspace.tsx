@@ -23,6 +23,7 @@ import {
   type ScannedReceipt,
 } from "@/lib/docScan";
 import { InvoiceHistoryDialog, TxnRowActions } from "@/components/vyapar/TxnRowActions";
+import { ShareDocDialog, type ShareChannel } from "@/components/vyapar/ShareDocDialog";
 import { SortTh } from "@/components/vyapar/SortTh";
 import { TransactionDetailDrawer } from "@/components/vyapar/TransactionDetailDrawer";
 import { ApprovalBadge, ApprovalPanel } from "@/components/approval/ApprovalBadge";
@@ -73,6 +74,7 @@ export function ExpenseWorkspace() {
   const [importing, setImporting] = useState(false);
   /** The expense whose edit history is on screen — the same dialog the document lists use. */
   const [history, setHistory] = useState<Invoice | null>(null);
+  const [sharing, setSharing] = useState<{ inv: Invoice; channel: ShareChannel } | null>(null);
   /**
    * The catalogue, only so a printed expense can carry HSN per line. An expense often has none
    * (a cash payment for food is not a catalogue item), so a failed fetch changes nothing.
@@ -436,6 +438,8 @@ export function ExpenseWorkspace() {
                             onPreview: () => setViewing(e),
                             onPrint: () => printOne(e),
                             onShare: () => downloadInvoicePdf(e, parties.find((p) => p.id === e.partyId), items),
+                            onShareWhatsApp: () => setSharing({ inv: e, channel: "whatsapp" }),
+                            onShareEmail: () => setSharing({ inv: e, channel: "email" }),
                             onHistory: () => setHistory(e),
                             onDuplicate: () => run(() => vyapar.duplicateInvoice(e.id), "Couldn't duplicate this expense."),
                             onCancel: () => cancel(e),
@@ -456,6 +460,17 @@ export function ExpenseWorkspace() {
             </div>
           </div>
         </div>
+      )}
+
+      {sharing && (
+        <ShareDocDialog
+          invoice={sharing.inv}
+          party={parties.find((p) => p.id === sharing.inv.partyId)}
+          items={items}
+          channel={sharing.channel}
+          noun="Expense"
+          onClose={() => setSharing(null)}
+        />
       )}
 
       {viewing && (

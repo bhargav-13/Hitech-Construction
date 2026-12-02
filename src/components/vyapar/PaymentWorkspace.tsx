@@ -14,6 +14,7 @@ import { FilterTh, useColumnFilters } from "@/components/vyapar/ColumnFilter";
 import { DateRangeFilter, defaultRange, inRange, type DateRange } from "@/components/vyapar/DateRangeFilter";
 import { LinkPaymentDialog } from "@/components/vyapar/LinkPaymentDialog";
 import { TxnRowActions } from "@/components/vyapar/TxnRowActions";
+import { ShareDocDialog, type ShareChannel } from "@/components/vyapar/ShareDocDialog";
 import { TransactionDetailDrawer } from "@/components/vyapar/TransactionDetailDrawer";
 import { docTypeHref } from "@/lib/vyaparLinks";
 import { ApprovalBadge, ApprovalPanel } from "@/components/approval/ApprovalBadge";
@@ -70,6 +71,7 @@ export function PaymentWorkspace({
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
   // The receipt view. Clicking a row opens this; editing (the links) is one step further in.
   const [viewing, setViewing] = useState<Payment | null>(null);
+  const [sharing, setSharing] = useState<{ pay: Payment; channel: ShareChannel } | null>(null);
   const paymentIds = useMemo(() => payments.map((p) => p.id), [payments]);
   const { states: approvals, reload: reloadApprovals } = useApprovalStates(PAYMENT_APPROVAL_TYPE, paymentIds);
   const [range, setRange] = useState<DateRange>(() => defaultRange("This Year"));
@@ -187,6 +189,17 @@ export function PaymentWorkspace({
   }
 
   /** Print one receipt — the same content as its PDF, opened in the browser's print dialog. */
+  /** The same receipt PDF the Download button saves, as a Blob for sharing. */
+  async function receiptBlob(p: Payment): Promise<Blob> {
+    const doc = await downloadPdf(
+      `${title} · ${p.partyName ?? "—"}`,
+      ["Date", "Party", "Payment Type", "Description", "Amount"],
+      [[formatDate(p.paymentDate), p.partyName ?? "", p.mode, descOf(p), inr(p.amount)]],
+      { rightAlignFrom: 4, preview: true }
+    );
+    return (doc as unknown as { output: (t: "blob") => Blob }).output("blob");
+  }
+
   function printReceipt(p: Payment) {
     void printRows(
       `${title} · ${p.partyName ?? "—"}`,
@@ -385,9 +398,6 @@ export function PaymentWorkspace({
                   <td className="px-4 py-2.5" onClick={(ev) => ev.stopPropagation()}>
                     <TxnRowActions
                       kind="PAYMENT"
-                      // A receipt's only output is its PDF, so the inline button says what it does:
-                      // Download, not Print.
-                      outputMode="download"
                       label={descOf(p) || `${title} ${p.id}`}
                       handlers={{
                         onEdit: () => setEditingPayment(p),
@@ -396,6 +406,8 @@ export function PaymentWorkspace({
                         onDownload: () => printOne(p),
                         onPrint: () => printReceipt(p),
                         onShare: () => printOne(p),
+                        onShareWhatsApp: () => setSharing({ pay: p, channel: "whatsapp" }),
+                        onShareEmail: () => setSharing({ pay: p, channel: "email" }),
                       }}
                     />
                   </td>
@@ -466,6 +478,25 @@ export function PaymentWorkspace({
             columns: exportLinkColumns,
           }}
           onClose={() => setExporting(false)}
+        />
+      )}
+
+      {sharing && (
+        <ShareDocDialog
+          doc={{
+            id: sharing.pay.id,
+            no: descOf(sharing.pay) || `${title} ${sharing.pay.id}`,
+            date: formatDate(sharing.pay.paymentDate),
+            total: sharing.pay.amount,
+            projectId: sharing.pay.projectId ?? null,
+            partyName: sharing.pay.partyName ?? null,
+            sourceType: "SHARED_PDF",
+          }}
+          buildPdf={() => receiptBlob(sharing.pay)}
+          party={parties.find((x) => x.id === sharing.pay.partyId)}
+          channel={sharing.channel}
+          noun={title}
+          onClose={() => setSharing(null)}
         />
       )}
 
