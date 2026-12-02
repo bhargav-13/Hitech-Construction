@@ -123,7 +123,7 @@ export const STAFF_CATEGORIES: CategoryConfig[] = [
 export const categoryConfig = (key: StaffCategory) => STAFF_CATEGORIES.find((c) => c.key === key)!;
 
 /** Attendance status codes used across the dashboard and muster roll. */
-export type AttendanceCode = "P" | "A" | "HD" | "PL" | "NM" | "WO" | "OD" | "H" | "OH" | "L";
+export type AttendanceCode = "P" | "A" | "HD" | "PL" | "NM" | "WO" | "OD" | "H" | "OH" | "L" | "AD";
 
 /** PagarBook's calendar legend — OD on duty, H holiday, OH optional holiday, L unpaid leave. */
 export const ATTENDANCE_META: Record<AttendanceCode, { label: string; short: string; className: string }> = {
@@ -137,6 +137,8 @@ export const ATTENDANCE_META: Record<AttendanceCode, { label: string; short: str
   H: { label: "Holiday", short: "H", className: "bg-violet-100 text-violet-700" },
   OH: { label: "Optional Holiday", short: "OH", className: "bg-fuchsia-100 text-fuchsia-700" },
   L: { label: "Unpaid Leave", short: "L", className: "bg-orange-100 text-orange-700" },
+  // A weekday leave covered by a worked weekly off (approved day adjustment): 0 payable, no LOP.
+  AD: { label: "Adjusted Day", short: "AD", className: "bg-indigo-100 text-indigo-700" },
 };
 
 /** Report catalogue — the five groups from the PagarBook Reports page. */

@@ -60,6 +60,7 @@ const CODE_COLOR: Record<AttendanceCode, string> = {
   H: "#8b5cf6",
   OH: "#d946ef",
   L: "#f97316",
+  AD: "#6366f1",
 };
 
 /** The Payroll landing routes by access: HR admins get the full attendance dashboard, everyone

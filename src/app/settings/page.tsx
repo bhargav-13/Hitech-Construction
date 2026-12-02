@@ -23,8 +23,11 @@ import {
   UserCheck,
   UserMinus,
   UserRound,
+  UserX,
   X,
 } from "lucide-react";
+import { DatePicker } from "@/components/DatePicker";
+import { todayIST } from "@/lib/datetime";
 import { RowMenu, RowMenuDivider, RowMenuItem } from "@/components/RowMenu";
 import { DepartmentSelect } from "@/components/DepartmentSelect";
 import { PasswordField } from "@/components/PasswordField";
@@ -117,6 +120,7 @@ function RolesAndAccess() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [roleFilter, setRoleFilter] = useState<number | "all">("all");
+  const [inactiveFor, setInactiveFor] = useState<UserResponse | null>(null);
   const [hierarchyView, setHierarchyView] = useState<"chart" | "list">("chart");
   const [roleDrawer, setRoleDrawer] = useState<RoleDrawerState>(null);
   const [userDrawer, setUserDrawer] = useState<UserDrawerState>(null);
@@ -259,6 +263,18 @@ function RolesAndAccess() {
             setError(err instanceof api.ApiError ? err.message : "Unable to update the user.");
           }
         }}
+        onToggleInactive={async (user) => {
+          if (user.isInactive) {
+            try {
+              await api.updateUser(user.id, { isInactive: false });
+              refresh();
+            } catch (err) {
+              setError(err instanceof api.ApiError ? err.message : "Unable to update the user.");
+            }
+          } else {
+            setInactiveFor(user);
+          }
+        }}
         onDeleteUser={async (user) => {
           if (!confirm(`Permanently delete ${user.fullName}? This removes the account entirely and can't be undone.`)) {
             return;
@@ -271,6 +287,17 @@ function RolesAndAccess() {
           }
         }}
       />
+
+      {inactiveFor && (
+        <MarkInactiveDialog
+          user={inactiveFor}
+          onClose={() => setInactiveFor(null)}
+          onDone={() => {
+            setInactiveFor(null);
+            refresh();
+          }}
+        />
+      )}
 
       {userDrawer && (
         <UserDrawer
@@ -288,7 +315,10 @@ function RolesAndAccess() {
   );
 }
 
-function StatusPill({ active }: { active: boolean }) {
+function StatusPill({ active, inactive }: { active: boolean; inactive?: boolean }) {
+  if (inactive) {
+    return <span className="shrink-0 rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">Inactive</span>;
+  }
   return (
     <span
       className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${
@@ -398,6 +428,67 @@ function fileToAvatarDataUrl(file: File, max = 256): Promise<string> {
 }
 
 
+/**
+ * "Mark Inactive" — the member has left. Asks from which day, because attendance drops them from
+ * that day on while their earlier days (and payroll) stay as they were.
+ */
+function MarkInactiveDialog({ user, onClose, onDone }: { user: UserResponse; onClose: () => void; onDone: () => void }) {
+  const [from, setFrom] = useState(todayIST());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function confirm() {
+    setSaving(true);
+    setError("");
+    try {
+      await api.updateUser(user.id, { isInactive: true, inactiveFrom: from || todayIST() });
+      onDone();
+    } catch (err) {
+      setError(err instanceof api.ApiError ? err.message : "Unable to mark this member inactive.");
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="fixed inset-0 z-50 bg-black/30" onClick={onClose} />
+      <div className="animate-fade-in fixed top-1/2 left-1/2 z-50 w-[min(440px,94vw)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-gray-200 bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-3">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-gray-800">
+            <UserX size={15} className="text-amber-600" /> Mark {user.fullName} inactive
+          </h3>
+          <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-gray-400 hover:bg-gray-100">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="space-y-3 p-5 text-sm text-gray-600">
+          <p>
+            From this date they won&apos;t appear in attendance and can&apos;t sign in or punch. Their past attendance,
+            payroll and records are kept.
+          </p>
+          <label className="block">
+            <span className="mb-1 block text-[11px] font-medium tracking-wide text-gray-400 uppercase">Inactive from</span>
+            <DatePicker value={from} onChange={setFrom} />
+          </label>
+          {error && <p className="text-xs text-rose-600">{error}</p>}
+        </div>
+        <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-3">
+          <button onClick={onClose} className="rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-100">
+            Cancel
+          </button>
+          <button
+            onClick={confirm}
+            disabled={saving}
+            className="flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+          >
+            {saving && <Spinner size={12} />} Mark Inactive
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function AccountsSection({
   roles,
   users,
@@ -405,6 +496,7 @@ function AccountsSection({
   onRoleFilterChange,
   onEditUser,
   onToggleActive,
+  onToggleInactive,
   onDeleteUser,
 }: {
   roles: RoleResponse[];
@@ -413,13 +505,20 @@ function AccountsSection({
   onRoleFilterChange: (filter: number | "all") => void;
   onEditUser: (user: UserResponse) => void;
   onToggleActive: (user: UserResponse) => void;
+  onToggleInactive: (user: UserResponse) => void;
   onDeleteUser: (user: UserResponse) => void;
 }) {
   const [search, setSearch] = useState("");
+  // Everyone is listed by default — members who have left stay visible, tagged Inactive, so they
+  // can be marked active again. The filter narrows to one side when needed.
+  const [statusFilter, setStatusFilter] = useState<"active" | "inactive" | "all">("all");
+  const inactiveCount = users.filter((u) => u.isInactive).length;
   const [view, setView] = useState<"table" | "grid">("table");
 
   const filtered = users.filter((user) => {
     if (roleFilter !== "all" && user.role.id !== roleFilter) return false;
+    if (statusFilter === "active" && user.isInactive) return false;
+    if (statusFilter === "inactive" && !user.isInactive) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return user.fullName.toLowerCase().includes(q) || (user.email ?? "").toLowerCase().includes(q);
@@ -447,6 +546,17 @@ function AccountsSection({
                 value: String(role.id),
                 label: `${role.name} (${users.filter((u) => u.role.id === role.id).length})`,
               })),
+            ]}
+          />
+          <Select
+            value={statusFilter}
+            onChange={(v) => setStatusFilter(v as "active" | "inactive" | "all")}
+            size="sm"
+            className="min-w-[140px]"
+            options={[
+              { value: "active", label: `Active (${users.length - inactiveCount})` },
+              { value: "inactive", label: `Inactive (${inactiveCount})` },
+              { value: "all", label: `All (${users.length})` },
             ]}
           />
           <div className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-1.5 transition-colors duration-150 focus-within:border-cyan-400">
@@ -495,7 +605,7 @@ function AccountsSection({
                 )}
                 <PostingPill staffType={user.staffType} />
                 <PayrollPill onPayroll={user.onPayroll} />
-                <StatusPill active={user.isActive} />
+                <StatusPill active={user.isActive} inactive={user.isInactive} />
               </div>
             </button>
           ))}
@@ -539,7 +649,10 @@ function AccountsSection({
                   <PayrollPill onPayroll={user.onPayroll} />
                 </td>
                 <td className="px-4 py-2">
-                  <StatusPill active={user.isActive} />
+                  <StatusPill active={user.isActive} inactive={user.isInactive} />
+                  {user.isInactive && user.inactiveFrom && (
+                    <div className="mt-0.5 text-[11px] text-gray-400">from {user.inactiveFrom.split("-").reverse().join("/")}</div>
+                  )}
                 </td>
                 <td className="px-4 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="inline-flex">
@@ -554,13 +667,24 @@ function AccountsSection({
                               onEditUser(user);
                             }}
                           />
+                          {!user.isInactive && (
+                            <RowMenuItem
+                              icon={user.isActive ? UserMinus : UserCheck}
+                              label={user.isActive ? "Remove Access" : "Restore Access"}
+                              tone={user.isActive ? "warning" : "default"}
+                              onClick={() => {
+                                close();
+                                onToggleActive(user);
+                              }}
+                            />
+                          )}
                           <RowMenuItem
-                            icon={user.isActive ? UserMinus : UserCheck}
-                            label={user.isActive ? "Remove Access" : "Restore Access"}
-                            tone={user.isActive ? "warning" : "default"}
+                            icon={user.isInactive ? UserCheck : UserX}
+                            label={user.isInactive ? "Mark Active" : "Mark Inactive"}
+                            tone={user.isInactive ? "default" : "warning"}
                             onClick={() => {
                               close();
-                              onToggleActive(user);
+                              onToggleInactive(user);
                             }}
                           />
                           <RowMenuDivider />

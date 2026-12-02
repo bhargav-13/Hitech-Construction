@@ -218,6 +218,10 @@ export interface UserResponse {
   fullName: string;
   phoneNumber: string | null;
   isActive: boolean;
+  /** The member has left — hidden from attendance from {@link inactiveFrom} onward. */
+  isInactive?: boolean;
+  /** yyyy-mm-dd; first day the member counts as gone. Null while active. */
+  inactiveFrom?: string | null;
   role: RoleSummary;
   departmentId: number | null;
   departmentName: string | null;
@@ -262,6 +266,9 @@ export interface UserUpdateRequest {
   staffType?: "OFFICE" | "SITE" | null;
   onPayroll?: boolean;
   isActive?: boolean;
+  /** True marks the member as left (also switches sign-in off); false brings them back. */
+  isInactive?: boolean;
+  inactiveFrom?: string | null;
   photoUrl?: string | null;
 }
 
@@ -939,7 +946,7 @@ export function deletePayrollProfile(userId: number) {
 
 // ---- Payroll: attendance (real backend, replaces the localStorage attendanceOverrides) ----
 /** OD on duty · H holiday · OH optional holiday · L unpaid leave, on top of the original six. */
-export type AttendanceCodeApi = "P" | "A" | "HD" | "PL" | "WO" | "NM" | "OD" | "H" | "OH" | "L";
+export type AttendanceCodeApi = "P" | "A" | "HD" | "PL" | "WO" | "NM" | "OD" | "H" | "OH" | "L" | "AD";
 
 export interface AttendanceApiResponse {
   /** Hours the punch pair came to, derived against the member's shift. Null = never punched out. */
@@ -1047,6 +1054,57 @@ export type LocationRequestApi = {
 export function getPendingPunches() {
   return request<AttendanceApiResponse[]>("/api/v1/payroll/attendance/pending-punches");
 }
+// ---- Payroll: day adjustments (AD) ----
+/**
+ * A worked weekly off paired with a weekday leave in the same month. Once approved by the payroll
+ * preparer the leave day shows AD (covered, 0 payable, no loss of pay) and the weekly off stays
+ * Present (1), so the pair pays exactly one day.
+ */
+export type DayAdjustmentStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "REVERSED";
+export interface DayAdjustment {
+  id: number;
+  userId: number;
+  memberName: string | null;
+  workedDate: string;
+  leaveDate: string;
+  leavePrevCode: string | null;
+  reason: string | null;
+  status: DayAdjustmentStatus;
+  requestedBy: number | null;
+  requestedByName: string | null;
+  approverId: number | null;
+  approverName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string | null;
+  /** The caller may approve / reject (pending) or reverse (approved) it. */
+  canDecide: boolean;
+}
+export function getMyAdjustments() {
+  return request<DayAdjustment[]>("/api/v1/payroll/adjustments/mine");
+}
+export function getMemberAdjustments(userId: number) {
+  return request<DayAdjustment[]>(`/api/v1/payroll/adjustments/member/${userId}`);
+}
+export function getAllAdjustments() {
+  return request<DayAdjustment[]>("/api/v1/payroll/adjustments");
+}
+export function requestAdjustment(body: { userId?: number; workedDate: string; leaveDate: string; reason?: string }) {
+  return request<DayAdjustment>("/api/v1/payroll/adjustments", { method: "POST", body });
+}
+export function decideAdjustment(id: number, approve: boolean, note?: string) {
+  return request<DayAdjustment>(`/api/v1/payroll/adjustments/${id}/decide`, {
+    method: "POST",
+    body: { action: approve ? "APPROVE" : "REJECT", note },
+  });
+}
+export function cancelAdjustment(id: number) {
+  return request<DayAdjustment>(`/api/v1/payroll/adjustments/${id}/cancel`, { method: "POST" });
+}
+export function reverseAdjustment(id: number, note?: string) {
+  return request<DayAdjustment>(`/api/v1/payroll/adjustments/${id}/reverse`, { method: "POST", body: { note } });
+}
+
 export function decidePunch(userId: number, date: string, approve: boolean) {
   return request<AttendanceApiResponse>("/api/v1/payroll/attendance/punch-decision", { method: "POST", body: { userId, date, approve } });
 }
@@ -1675,7 +1733,7 @@ export function getPayrollRun(month: string) {
   return request<PayrollRunApi>(`/api/v1/payroll/runs/${month}`);
 }
 /** How days with no attendance mark are paid when a run is generated. */
-/** ABSENT = pay marked days only; ABSENT_PAY_OFFS = also blank weekly offs / holidays in weeks worked. */
+/** ABSENT / ABSENT_PAY_OFFS = pay marked days only (weekly offs and holidays are never payable). */
 export type UnmarkedDayPolicy = "PRESENT" | "ABSENT" | "ABSENT_PAY_OFFS";
 
 export function generatePayrollRun(

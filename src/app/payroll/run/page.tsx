@@ -169,7 +169,7 @@ export default function PayrollRunPage() {
             <span>
               {run?.cutoffDate
                 ? <>Projecting payroll with actual attendance up to <b>{formatDateIST(run.cutoffDate)}</b>. Remaining days assumed as <b>{(run.assumption ?? "PRESENT").toLowerCase()}</b>.</>
-                : <>Unmarked days: <b>{unmarked === "PRESENT" ? "paid" : unmarked === "ABSENT_PAY_OFFS" ? "unpaid, weekly offs paid" : "unpaid"}</b>. Set an attendance cut-off to preview the month before it ends.</>}
+                : <>Unmarked days: <b>{unmarked === "PRESENT" ? "paid" : "unpaid (weekly offs & holidays not paid)"}</b>. Set an attendance cut-off to preview the month before it ends.</>}
             </span>
             {editable || !run ? (
               <button onClick={() => setConditionsOpen(true)} className="rounded-lg border border-brand-accent px-3 py-1 text-xs font-semibold text-brand-accent hover:bg-white">
@@ -899,9 +899,8 @@ function ConditionsDialog({ monthKey, unmarked, cutoff, assumption, onClose, onC
       <div className="space-y-4 px-5 py-4">
         <label className="block text-xs text-gray-500">Unmarked days (up to the cut-off)
           <Select value={u} onChange={(v) => setU(v as UnmarkedDayPolicy)} options={[
-            { value: "ABSENT_PAY_OFFS", label: "Unpaid, but pay weekly offs & holidays (default)" },
-            { value: "ABSENT", label: "Count as unpaid (offs and holidays too)" },
-            { value: "PRESENT", label: "Count as paid" },
+            { value: "ABSENT_PAY_OFFS", label: "Count as unpaid (default)" },
+            { value: "PRESENT", label: "Count as paid (working days only)" },
           ]} />
         </label>
         <label className="block text-xs text-gray-500">Attendance Cut-off Date (optional)

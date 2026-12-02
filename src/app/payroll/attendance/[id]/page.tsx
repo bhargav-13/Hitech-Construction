@@ -1,14 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { PayrollShell, PayrollEmpty, StatCard } from "@/components/payroll/PayrollShell";
 import { Spinner } from "@/components/Spinner";
 import { useMemberAttendance } from "@/lib/usePayrollLive";
-import { getPayrollProfile, getPayrollPeople } from "@/lib/api";
-import type { AttendanceApiResponse, HolidayResponse, UserResponse } from "@/lib/api";
-import { useHolidayPolicies } from "@/lib/usePayrollSetup";
+import { getMemberAdjustments, getPayrollProfile, getPayrollPeople } from "@/lib/api";
+import type { AttendanceApiResponse, DayAdjustment, HolidayResponse, UserResponse } from "@/lib/api";
+import { useHolidayPolicies, useShifts } from "@/lib/usePayrollSetup";
+import {
+  AdjustmentRow,
+  RequestAdjustmentDialog,
+  adjustmentOn,
+  canAdjustFrom,
+  dayLabel,
+  leaveOptions,
+} from "@/components/payroll/DayAdjustments";
 import { ATTENDANCE_META } from "@/lib/payrollConfig";
 import { DayActions } from "@/components/payroll/AttendanceActions";
 import { useLeavePolicies } from "@/lib/usePayrollSetup";
@@ -34,7 +42,8 @@ const isShortDay = (r: AttendanceApiResponse) => r.code === "A" && Number(r.work
 /** What a row pays: the server's figure (same as the payroll run), else the plain code value. */
 function rowPayable(r: AttendanceApiResponse): number {
   if (r.payableDays != null) return Number(r.payableDays);
-  return ["P", "PL", "WO", "OD", "H"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
+  // Weekly offs and holidays are not payable days.
+  return ["P", "PL", "OD"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
 }
 
 function summarize(rows: AttendanceApiResponse[]): Stats {
@@ -47,6 +56,7 @@ function summarize(rows: AttendanceApiResponse[]): Stats {
       case "HD": s.halfDay++; break;
       case "PL": s.paidLeave++; break;
       case "WO": s.weekOff++; break;
+      case "AD": break; // covered by a worked weekly off
       case "A": case "L": s.absent++; break;
       case "NM": s.unmarked++; break;
     }
@@ -73,6 +83,11 @@ export default function MemberAttendancePage() {
   const [memberLoading, setMemberLoading] = useState(true);
   const [holidayPolicyId, setHolidayPolicyId] = useState<number | null>(null);
   const [leavePolicyId, setLeavePolicyId] = useState<number | null>(null);
+  const [shiftId, setShiftId] = useState<number | null>(null);
+  const { shifts } = useShifts();
+  const shift = shifts.find((s) => s.id === shiftId) ?? null;
+  const [adjustments, setAdjustments] = useState<DayAdjustment[]>([]);
+  const [adjustFor, setAdjustFor] = useState<string | null>(null);
   const { leavePolicies } = useLeavePolicies();
   const { holidayPolicies } = useHolidayPolicies();
   const [year, setYear] = useState(new Date().getFullYear());
@@ -92,7 +107,7 @@ export default function MemberAttendancePage() {
     // Nobody has a payroll profile until one is filled in; no profile simply means no holidays to
     // show, which is the truth rather than an error worth surfacing on an attendance screen.
     getPayrollProfile(userId)
-      .then((p) => { setHolidayPolicyId(p.holidayPolicyId); setLeavePolicyId(p.leavePolicyId); })
+      .then((p) => { setHolidayPolicyId(p.holidayPolicyId); setLeavePolicyId(p.leavePolicyId); setShiftId(p.shiftId ?? null); })
       .catch(() => setHolidayPolicyId(null));
   }, [userId]);
 
@@ -101,6 +116,10 @@ export default function MemberAttendancePage() {
   const to = `${year}-${pad(monthIdx + 1)}-${pad(lastDay)}`;
   // Just this person's month — it used to load everyone's month (and every selfie) to show one person.
   const { rows, loading, refresh } = useMemberAttendance(userId, from, to);
+  const loadAdjustments = useCallback(() => {
+    getMemberAdjustments(userId).then(setAdjustments).catch(() => setAdjustments([]));
+  }, [userId]);
+  useEffect(loadAdjustments, [loadAdjustments, rows]);
 
   const byDate = useMemo(() => {
     const m = new Map<string, AttendanceApiResponse>();
@@ -129,6 +148,12 @@ export default function MemberAttendancePage() {
     for (const h of policy?.holidays ?? []) if (h.date.startsWith(prefix)) m.set(h.date, h);
     return m;
   }, [policy, year, monthIdx]);
+
+  const holidaySet = useMemo(() => new Set(holidayByDate.keys()), [holidayByDate]);
+  const monthAdjustments = useMemo(() => {
+    const ym = `${year}-${pad(monthIdx + 1)}`;
+    return adjustments.filter((a) => a.workedDate.startsWith(ym) || a.leaveDate.startsWith(ym));
+  }, [adjustments, year, monthIdx]);
 
   const monthHolidays = useMemo(
     () => [...holidayByDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
@@ -239,6 +264,7 @@ export default function MemberAttendancePage() {
                 const meta = ATTENDANCE_META[att?.code ?? "NM"];
                 const isSel = selected === dateIso;
                 const holiday = holidayByDate.get(dateIso);
+                const adj = adjustmentOn(adjustments, dateIso);
                 // A holiday tints only an unmarked day. Once attendance is recorded that is the
                 // fact — someone did work the holiday, and hiding it behind a violet cell would be
                 // the calendar arguing with the muster.
@@ -259,6 +285,12 @@ export default function MemberAttendancePage() {
                     {att && (
                       <span className="text-[10px] leading-none font-medium">
                         {isShortDay(att) ? `Short day · ${Number(att.workedHours)}h` : meta.label}
+                      </span>
+                    )}
+                    {adj && (
+                      <span className="text-[9px] leading-tight font-semibold text-indigo-600">
+                        {adj.leaveDate === dateIso ? `← ${dayLabel(adj.workedDate)}` : `→ AD ${dayLabel(adj.leaveDate)}`}
+                        {adj.status === "PENDING" ? " (pending)" : ""}
                       </span>
                     )}
                     {att && (Number(att.otAmount ?? 0) > 0 || Number(att.overtimeHours ?? 0) > 0 || Number(att.fineAmount ?? 0) > 0) && (
@@ -290,7 +322,7 @@ export default function MemberAttendancePage() {
             <div className="rounded-2xl border border-gray-200 bg-white p-4">
               <h3 className="mb-3 text-sm font-semibold text-gray-800">Legend</h3>
               <div className="grid grid-cols-2 gap-2">
-                {(["P", "OD", "A", "HD", "PL", "L", "WO", "H", "OH", "NM"] as const).map((c) => (
+                {(["P", "OD", "A", "HD", "PL", "L", "WO", "H", "OH", "AD", "NM"] as const).map((c) => (
                   <div key={c} className="flex items-center gap-2 text-xs text-gray-600">
                     <span className={`inline-block h-4 w-4 rounded ${ATTENDANCE_META[c].className}`} />
                     {ATTENDANCE_META[c].label}
@@ -340,14 +372,51 @@ export default function MemberAttendancePage() {
                     onError={setError}
                   />
                   {byDate.get(selected)?.note && <p className="mt-2 text-xs text-gray-500">📝 {byDate.get(selected)!.note}</p>}
+                  {canAdjustFrom(selected, byDate.get(selected), shift, holidaySet, adjustments, false) && (
+                    <button
+                      onClick={() => setAdjustFor(selected)}
+                      className="mt-3 w-full rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                    >
+                      Raise adjustment for a weekday leave
+                    </button>
+                  )}
                 </>
               ) : (
                 <p className="text-xs text-gray-400">Click a date on the calendar to see and mark it.</p>
               )}
             </div>
+
+            {monthAdjustments.length > 0 && (
+              <div className="rounded-2xl border border-gray-200 bg-white">
+                <h3 className="border-b border-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-800">Day adjustments</h3>
+                <div className="divide-y divide-gray-100">
+                  {monthAdjustments.map((a) => (
+                    <AdjustmentRow
+                      key={a.id}
+                      a={a}
+                      onError={setError}
+                      onChanged={() => { loadAdjustments(); refresh(); }}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
+
+      {adjustFor && (
+        <RequestAdjustmentDialog
+          userId={userId}
+          memberName={member.fullName}
+          workedDate={adjustFor}
+          workedRow={byDate.get(adjustFor)}
+          options={leaveOptions(adjustFor, byDate, shift, holidaySet, adjustments)}
+          byDate={byDate}
+          onClose={() => setAdjustFor(null)}
+          onDone={() => { setAdjustFor(null); loadAdjustments(); }}
+        />
+      )}
     </PayrollShell>
   );
 }

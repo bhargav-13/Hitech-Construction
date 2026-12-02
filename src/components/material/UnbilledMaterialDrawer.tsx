@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Search, Truck } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2, Truck } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
+import { Modal } from "@/components/Modal";
+import { DatePicker } from "@/components/DatePicker";
 import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
 import { getVendors } from "@/lib/purchaseApi";
 import { vyaparUnit, type PoDraft } from "@/lib/poHandoff";
@@ -51,6 +53,9 @@ export function UnbilledMaterialDrawer({
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [bill, setBill] = useState<{ draft: PoDraft; parties: Party[]; items: Item[]; ids: number[]; projectId: number } | null>(null);
   const [opening, setOpening] = useState(false);
+  // Add / edit a delivery: "new" (optionally for a vendor) or the row being corrected.
+  const [form, setForm] = useState<{ row: ApiUnbilledReceipt | null; vendorId: number | null } | null>(null);
+  const [deleting, setDeleting] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setError("");
@@ -90,6 +95,25 @@ export function UnbilledMaterialDrawer({
   const vendorRows = useMemo(() => scoped.filter((r) => r.partyId === vendor), [scoped, vendor]);
   const vendorName = vendorRows[0]?.partyName ?? "";
   const allPicked = vendorRows.length > 0 && vendorRows.every((r) => picked.has(r.id));
+
+  /** The project a new delivery goes to: the drawer's own, or the one picked in the every-site view. */
+  const addProject = projectId ?? (projectPick ? Number(projectPick) : null);
+
+  async function remove(r: ApiUnbilledReceipt) {
+    if (!window.confirm(`Delete ${r.number} (${fmt(r.quantity)} ${r.unit ?? ""} ${r.itemName ?? ""})? It also comes off the site's stock. It goes to the Recycle Bin.`)) return;
+    setDeleting(r.id);
+    setError("");
+    try {
+      await wh.deleteUnbilled(r.id);
+      setPicked((s) => { const n = new Set(s); n.delete(r.id); return n; });
+      setNotice(`${r.number} deleted.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete that delivery.");
+    } finally {
+      setDeleting(null);
+    }
+  }
 
   async function next() {
     const chosen = vendorRows.filter((r) => picked.has(r.id));
@@ -196,6 +220,17 @@ export function UnbilledMaterialDrawer({
                 options={[{ value: "", label: "All projects" }, ...projectOptions.map(([id, name]) => ({ value: String(id), label: name }))]}
               />
             )}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-gray-500">Material delivered to site that no purchase bill covers yet.</p>
+              <button
+                onClick={() => setForm({ row: null, vendorId: null })}
+                disabled={addProject == null}
+                title={addProject == null ? "Pick a project first" : "Record material received from a vendor"}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40"
+              >
+                <Plus size={14} /> Add delivery
+              </button>
+            </div>
             <div className="relative">
               <Search size={14} className="absolute top-2.5 left-3 text-gray-400" />
               <input
@@ -251,7 +286,17 @@ export function UnbilledMaterialDrawer({
               >
                 <ChevronLeft size={15} /> All vendors
               </button>
-              <span className="text-xs text-gray-500">{vendorRows.length} unbilled</span>
+              <span className="flex items-center gap-3 text-xs text-gray-500">
+                {vendorRows.length} unbilled
+                {addProject != null && (
+                  <button
+                    onClick={() => setForm({ row: null, vendorId: vendor })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-brand-accent px-2.5 py-1 font-semibold text-brand-accent hover:bg-cyan-50"
+                  >
+                    <Plus size={13} /> Add delivery
+                  </button>
+                )}
+              </span>
             </div>
             <label className="flex cursor-pointer items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700">
               <input
@@ -284,18 +329,228 @@ export function UnbilledMaterialDrawer({
                       {projectId == null && r.projectName && <>{r.projectName} · </>}
                       {dateLabel(r.movedOn)} | {r.number}
                       {r.poNo && <> · {r.poNo}</>}
+                      {r.sourceDocNo && <> · Challan {r.sourceDocNo}</>}
                       {r.rate > 0 && <> · ₹{fmt(r.rate)}/{r.unit ?? "unit"}</>}
                     </span>
+                    {r.note && <span className="block truncate text-[11px] text-gray-400">{r.note}</span>}
                   </span>
                   <span className="text-right text-sm font-semibold whitespace-nowrap text-gray-800">
                     {fmt(r.quantity)} <span className="text-xs font-normal text-gray-500">{r.unit ?? ""}</span>
                   </span>
+                  <button
+                    type="button"
+                    title="Edit delivery"
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); setForm({ row: r, vendorId: r.partyId }); }}
+                    className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-brand-accent"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete delivery"
+                    disabled={deleting === r.id}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); void remove(r); }}
+                    className="rounded-md p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </label>
               ))}
             </div>
           </>
         )}
       </div>
+      {form && (
+        <DeliveryForm
+          row={form.row}
+          vendorId={form.vendorId}
+          projectId={form.row?.projectId ?? addProject}
+          onClose={() => setForm(null)}
+          onSaved={async (msg) => {
+            setForm(null);
+            setNotice(msg);
+            await load();
+          }}
+        />
+      )}
     </Drawer>
+  );
+}
+
+/**
+ * Add or correct one unbilled delivery: the vendor, the material, how much, at what rate, the
+ * vendor's challan number and a note. A new one is a site GRN (Material Received) like any other,
+ * so it also adds to the site's stock; editing or deleting it keeps that stock in step.
+ */
+function DeliveryForm({
+  row,
+  vendorId,
+  projectId,
+  onClose,
+  onSaved,
+}: {
+  row: ApiUnbilledReceipt | null;
+  vendorId: number | null;
+  projectId: number | null;
+  onClose: () => void;
+  onSaved: (message: string) => void | Promise<void>;
+}) {
+  const [parties, setParties] = useState<Party[]>([]);
+  const [items, setItems] = useState<Item[]>([]);
+  const [date, setDate] = useState(row?.movedOn ?? todayIST());
+  const [party, setParty] = useState(String(row?.partyId ?? vendorId ?? ""));
+  const [item, setItem] = useState(row ? String(row.itemId) : "");
+  const [qty, setQty] = useState(row ? String(row.quantity) : "");
+  const [rate, setRate] = useState(row ? String(row.rate) : "");
+  const [challan, setChallan] = useState(row?.sourceDocNo ?? "");
+  const [vehicle, setVehicle] = useState("");
+  const [note, setNote] = useState(row?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const onPo = row?.poId != null;
+
+  useEffect(() => {
+    Promise.all([getVendors().catch(() => [] as Party[]), getParties().catch(() => [] as Party[]), getItems().catch(() => [] as Item[])])
+      .then(([v, all, it]) => {
+        // Suppliers first; a delivery may already be on a party saved under another type.
+        const extra = all.filter((p) => !v.some((x) => x.id === p.id) && String(p.id) === party);
+        setParties([...v, ...extra]);
+        setItems(it);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const chosenItem = items.find((i) => String(i.id) === item);
+
+  async function save() {
+    const q = Number(qty);
+    if (!party) return setError("Pick the vendor.");
+    if (!item) return setError("Pick the material.");
+    if (!(q > 0)) return setError("Quantity must be more than zero.");
+    const rt = rate === "" ? undefined : Math.max(0, Number(rate) || 0);
+    setBusy(true);
+    setError("");
+    try {
+      if (row) {
+        await wh.updateUnbilled(row.id, {
+          movedOn: date,
+          partyId: Number(party),
+          itemId: Number(item),
+          quantity: q,
+          rate: rt,
+          sourceDocNo: challan,
+          note,
+        });
+        await onSaved(`${row.number} updated.`);
+      } else {
+        if (projectId == null) throw new Error("Pick a project first.");
+        const store = await wh.getSiteStore(projectId, true);
+        if (!store) throw new Error("This project has no site store.");
+        const made = await wh.recordSiteEntry({
+          warehouseId: store.id,
+          type: "RECEIVED",
+          movedOn: date,
+          partyId: Number(party),
+          sourceDocNo: challan.trim() || null,
+          vehicleNo: vehicle.trim() || null,
+          note: note.trim() || null,
+          lines: [{ itemId: Number(item), quantity: q, rate: rt ?? chosenItem?.purchasePrice ?? 0 }],
+        });
+        await onSaved(`${made[0]?.number ?? "Delivery"} added.`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save the delivery.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const input = "mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800 outline-none focus:border-brand-accent";
+  return (
+    <Modal onClose={onClose}>
+      <div className="space-y-3 p-6">
+        <div>
+          <h3 className="text-base font-semibold text-gray-800">{row ? `Edit ${row.number}` : "Add delivery"}</h3>
+          <p className="mt-0.5 text-xs text-gray-500">
+            {row ? "Correct this delivery before it is billed." : "Material a vendor delivered to this site, still to be billed. It is added to the site's stock."}
+          </p>
+        </div>
+        <label className="block text-xs text-gray-500">
+          Received on
+          <div className="mt-1"><DatePicker value={date} onChange={setDate} /></div>
+        </label>
+        <label className="block text-xs text-gray-500">
+          Vendor
+          <div className="mt-1">
+            <Select
+              value={party}
+              onChange={setParty}
+              searchable
+              disabled={onPo}
+              placeholder="Pick the vendor"
+              options={parties.map((p) => ({ value: String(p.id), label: p.name }))}
+            />
+          </div>
+        </label>
+        <label className="block text-xs text-gray-500">
+          Material
+          <div className="mt-1">
+            <Select
+              value={item}
+              onChange={(v) => {
+                setItem(v);
+                const it = items.find((i) => String(i.id) === v);
+                if (it && rate === "") setRate(String(it.purchasePrice ?? 0));
+              }}
+              searchable
+              disabled={onPo}
+              placeholder="Pick the material"
+              options={items.map((i) => ({ value: String(i.id), label: `${i.name}${i.unit ? ` (${i.unit})` : ""}` }))}
+            />
+          </div>
+        </label>
+        {onPo && <p className="text-[11px] text-amber-600">Received against {row?.poNo ?? "a PO"}: the vendor and material are fixed by the PO.</p>}
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-xs text-gray-500">
+            Quantity{chosenItem?.unit ? ` (${chosenItem.unit})` : ""}
+            <input type="number" min="0" step="any" value={qty} onChange={(e) => setQty(e.target.value)} className={input} />
+          </label>
+          <label className="block text-xs text-gray-500">
+            Rate (₹ per {chosenItem?.unit ?? "unit"})
+            <input type="number" min="0" step="any" value={rate} onChange={(e) => setRate(e.target.value)} className={input} />
+          </label>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block text-xs text-gray-500">
+            Challan / DC no.
+            <input value={challan} onChange={(e) => setChallan(e.target.value)} className={input} />
+          </label>
+          {!row && (
+            <label className="block text-xs text-gray-500">
+              Vehicle no.
+              <input value={vehicle} onChange={(e) => setVehicle(e.target.value)} className={input} />
+            </label>
+          )}
+        </div>
+        <label className="block text-xs text-gray-500">
+          Note
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className={input} />
+        </label>
+        {Number(qty) > 0 && Number(rate) > 0 && (
+          <p className="text-right text-sm text-gray-600">Value: <b>₹{fmt(Number(qty) * Number(rate))}</b></p>
+        )}
+        {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
+        <div className="flex justify-end gap-2 pt-1">
+          <button onClick={onClose} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
+          <button
+            onClick={() => void save()}
+            disabled={busy}
+            className="rounded-lg bg-brand-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {busy ? "Saving…" : row ? "Save changes" : "Add delivery"}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

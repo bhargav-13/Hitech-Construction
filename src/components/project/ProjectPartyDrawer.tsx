@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Building2, Download, FileText, MapPin, Phone } from "lucide-react";
+import { Building2, ChevronRight, Download, FileText, MapPin, Phone } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
 import { Spinner } from "@/components/Spinner";
 import { bookDate, inr } from "@/lib/format";
@@ -10,6 +10,8 @@ import * as vyapar from "@/lib/vyaparApi";
 import { DOC_LABEL, fullInvoiceNo } from "@/lib/vyaparApi";
 import type { Invoice, Party, Payment } from "@/lib/vyaparApi";
 import { downloadPdf } from "@/lib/vyaparExport";
+import { PartyTxnDetail } from "@/components/project/PartyTxnDetail";
+import type { LedgerSource } from "@/components/project/PartyTxnDetail";
 
 /**
  * Project → Party → one party, opened in place.
@@ -41,6 +43,8 @@ interface Row {
   /** Adds to what we owe the party. */
   credit: number;
   balance: number;
+  /** The document or payment behind the line, opened in the detail panel on click. */
+  source: LedgerSource;
 }
 
 function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): Row[] {
@@ -68,6 +72,7 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
         number: fullInvoiceNo(inv),
         debit: incoming ? inv.total : 0,
         credit: incoming ? 0 : inv.total,
+        source: { invoice: inv },
       });
       continue;
     }
@@ -84,6 +89,7 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
       number: fullInvoiceNo(inv),
       debit: debitSide ? inv.total : 0,
       credit: debitSide ? 0 : inv.total,
+      source: { invoice: inv },
     });
     const direct = Math.max(0, (inv.paidAmount ?? 0) - (linked.get(inv.id) ?? 0));
     if (direct > 0.005) {
@@ -96,6 +102,7 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
         number: fullInvoiceNo(inv),
         debit: debitSide ? 0 : direct,
         credit: debitSide ? direct : 0,
+        source: { invoice: inv },
       });
     }
   }
@@ -111,6 +118,7 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
       number: p.reference?.trim() || `${isIn ? "PI" : "PO"}-${p.id}`,
       debit: isIn ? 0 : p.amount,
       credit: isIn ? p.amount : 0,
+      source: { payment: p },
     });
   }
 
@@ -155,6 +163,8 @@ export function ProjectPartyDrawer({
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"ALL" | RowKind>("ALL");
   const [exporting, setExporting] = useState(false);
+  // The ledger line opened in the transaction side panel.
+  const [opened, setOpened] = useState<Row | null>(null);
 
   useEffect(() => {
     let off = false;
@@ -342,7 +352,15 @@ export function ProjectPartyDrawer({
                   {shown.map((r) => {
                     const amount = r.debit || r.credit;
                     return (
-                      <li key={r.key} className="flex items-center gap-3 px-3 py-2.5">
+                      <li
+                        key={r.key}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setOpened(r)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpened(r); } }}
+                        title="View details"
+                        className="group flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+                      >
                         <div className="w-[4.5rem] shrink-0 text-xs text-slate-500">{bookDate(r.date)}</div>
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-medium text-slate-800">{r.label}</div>
@@ -358,18 +376,22 @@ export function ProjectPartyDrawer({
                             </div>
                           )}
                         </div>
+                        <ChevronRight size={15} className="shrink-0 text-slate-300 transition-colors group-hover:text-brand-accent" />
                       </li>
                     );
                   })}
                 </ul>
               )}
               <p className="mt-2 text-[11px] text-slate-400">
-                Only entries booked on this project. Dr — the party owes us; Cr — we owe the party.
+                Only entries booked on this project. Click an entry to see its full details. Dr — the party owes us; Cr — we owe the party.
               </p>
             </div>
           </>
         )}
       </div>
+      {opened && (
+        <PartyTxnDetail source={opened.source} party={party} projectName={projectName} onClose={() => setOpened(null)} />
+      )}
     </Drawer>
   );
 }
