@@ -3,6 +3,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { SessionGuard } from "@/components/SessionGuard";
 import { WebLocationReporter } from "@/components/WebLocationReporter";
+import { LocationOffBanner } from "@/components/payroll/LocationOffBanner";
 import { TenderAnalysisSync } from "@/components/tender/TenderAnalysisSync";
 import { GlobalFilePreview } from "@/components/GlobalFilePreview";
 import { ChecklistPopupGate } from "@/components/task/ChecklistPopupGate";
@@ -39,6 +40,7 @@ export default function RootLayout({
       <body className="h-full">
         <SessionGuard />
         <WebLocationReporter />
+        <LocationOffBanner />
         <TenderAnalysisSync />
         {children}
         <GlobalFilePreview />

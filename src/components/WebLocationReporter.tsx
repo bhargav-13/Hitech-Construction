@@ -37,6 +37,8 @@ interface TrackingStore {
   state: WebTrackingState;
   lastSentAt: number | null;
   accuracy: number | null;
+  /** Tracking applies right now (admin set Yes and the person is punched in, in PUNCH mode). */
+  onShift: boolean;
   /** Re-ask now — a tap gives the browser a user gesture, which some phones need to prompt. */
   retry: () => void;
   set: (p: Partial<Omit<TrackingStore, "set" | "retry">>) => void;
@@ -46,6 +48,7 @@ export const useWebTracking = create<TrackingStore>((set) => ({
   state: "idle",
   lastSentAt: null,
   accuracy: null,
+  onShift: false,
   retry: () => window.dispatchEvent(new Event("hitech:punch")),
   set: (p) => set(p),
 }));
@@ -189,6 +192,7 @@ export function WebLocationReporter() {
         return;
       }
       if (stopped) return;
+      useWebTracking.getState().set({ onShift: cfg.enabled });
       if (cfg.enabled) {
         // A tap on "Share location" after a denial: start over so the browser asks again.
         if (useWebTracking.getState().state === "denied") stopWatch();
@@ -213,7 +217,30 @@ export function WebLocationReporter() {
     };
     document.addEventListener("visibilitychange", onVis);
 
+    // Location switched off for this site in the browser's settings mid-shift: a running watch
+    // doesn't always fire an error for that, so follow the permission itself too.
+    let perm: PermissionStatus | null = null;
+    const onPerm = () => {
+      if (!perm) return;
+      if (perm.state === "denied") {
+        if (useWebTracking.getState().onShift) status("PERMISSION_DENIED");
+        useWebTracking.getState().set({ state: "denied" });
+        stopWatch();
+      } else if (perm.state === "granted" && useWebTracking.getState().state === "denied") {
+        void refresh(); // turned back on: resume at once
+      }
+    };
+    navigator.permissions
+      ?.query({ name: "geolocation" as PermissionName })
+      .then((p) => {
+        if (stopped) return;
+        perm = p;
+        p.addEventListener("change", onPerm);
+      })
+      .catch(() => {});
+
     return () => {
+      perm?.removeEventListener("change", onPerm);
       stopped = true;
       clearInterval(cfgTimer);
       window.removeEventListener("hitech:punch", onPunch);

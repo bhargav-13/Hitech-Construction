@@ -1,5 +1,5 @@
 import { inr } from "./format";
-import type { EmdMode, EmdState, SecurityType, TenderPriority } from "./tenderTypes";
+import type { EmdMode, EmdState, SecurityType, TenderMilestones, TenderPriority, TrackerStep } from "./tenderTypes";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -325,4 +325,34 @@ export function parseAmount(value?: string | number | null): number | null {
   const first = String(value).split("/")[0].replace(/[₹,\s]/g, "");
   const n = Number(first);
   return Number.isFinite(n) ? n : null;
+}
+
+/** Where a status-tracker record stands against the current stage list. */
+export interface MilestoneStatus {
+  done: number;
+  total: number;
+  pending: number;
+  /** The client's rule: a work order issued means done, even with an optional step left open. */
+  complete: boolean;
+  pct: number;
+  /** Index of the first step still pending (the current stage); -1 once complete. */
+  currentIndex: number;
+  current: TrackerStep | null;
+}
+
+export function milestoneStatus(m: TenderMilestones, steps: TrackerStep[]): MilestoneStatus {
+  const done = steps.filter((s) => m[s.key] === true).length;
+  const total = steps.length;
+  const complete = (total > 0 && done === total) || m.workOrder === true;
+  const pct = complete ? 100 : total ? Math.round((done / total) * 100) : 0;
+  const currentIndex = complete ? -1 : steps.findIndex((s) => m[s.key] !== true);
+  return {
+    done,
+    total,
+    pending: total - done,
+    complete,
+    pct,
+    currentIndex,
+    current: currentIndex >= 0 ? steps[currentIndex] : null,
+  };
 }

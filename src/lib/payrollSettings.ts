@@ -126,6 +126,51 @@ function parseTaxProfiles(raw: string | null): TaxProfileDef[] {
   return Array.isArray(v) ? v.filter((t) => t && t.id) : [];
 }
 
+// ---------------- Staff categories ----------------
+
+/**
+ * A named group of staff — "Office Staff", "Site Staff" — so HR can work one group at a time on the
+ * Staff list, Attendance and Payroll. Members are assigned in Setup; a person is in one category at
+ * most. `posting` limits who may be assigned (only Office-posted staff in an Office category).
+ */
+export interface StaffCategory {
+  id: string;
+  name: string;
+  posting: "OFFICE" | "SITE" | null;
+  memberIds: number[];
+}
+
+/** Until Setup is saved once: the two groups HR asked for, with nobody assigned yet. */
+export const DEFAULT_STAFF_CATEGORIES: StaffCategory[] = [
+  { id: "cat-office", name: "Office Staff", posting: "OFFICE", memberIds: [] },
+  { id: "cat-site", name: "Site Staff", posting: "SITE", memberIds: [] },
+];
+
+function parseStaffCategories(raw: string | null): StaffCategory[] {
+  if (raw == null) return DEFAULT_STAFF_CATEGORIES;
+  const v = safeJson<StaffCategory[]>(raw);
+  if (!Array.isArray(v)) return DEFAULT_STAFF_CATEGORIES;
+  const seen = new Set<number>();
+  return v
+    .filter((c) => c && typeof c.id === "string" && typeof c.name === "string" && c.name.trim())
+    .map((c) => ({
+      id: c.id,
+      name: c.name.trim(),
+      posting: c.posting === "OFFICE" || c.posting === "SITE" ? c.posting : null,
+      // One category per person: the first listing wins if a stale save ever doubled someone up.
+      memberIds: (Array.isArray(c.memberIds) ? c.memberIds : [])
+        .map(Number)
+        .filter((id) => Number.isFinite(id) && !seen.has(id) && (seen.add(id), true)),
+    }));
+}
+
+/** userId → category id, for filtering lists by the selected category tab. */
+export function categoryIndex(categories: StaffCategory[]): Map<number, string> {
+  const m = new Map<number, string>();
+  for (const c of categories) for (const id of c.memberIds) if (!m.has(id)) m.set(id, c.id);
+  return m;
+}
+
 // ---------------- Plumbing ----------------
 
 function safeJson<T>(raw: string | null): T | null {
@@ -145,6 +190,7 @@ const PARSERS = {
   PAYSLIP_TEMPLATE: parsePayslipTemplate,
   CUSTOM_FIELDS: parseCustomFields,
   TAX_PROFILES: parseTaxProfiles,
+  STAFF_CATEGORIES: parseStaffCategories,
 } as const;
 
 type ValueOf<K extends PayrollSettingKey> = ReturnType<(typeof PARSERS)[K]>;

@@ -1914,7 +1914,7 @@ export function getAccessSelf() {
 }
 
 // ---- Payroll: org settings (payslip template, custom staff fields, tax profiles) ----
-export type PayrollSettingKey = "PAYSLIP_TEMPLATE" | "CUSTOM_FIELDS" | "TAX_PROFILES";
+export type PayrollSettingKey = "PAYSLIP_TEMPLATE" | "CUSTOM_FIELDS" | "TAX_PROFILES" | "STAFF_CATEGORIES";
 export function getPayrollSetting(key: PayrollSettingKey) {
   return request<{ key: string; value: string | null }>(`/api/v1/payroll/settings/${key}`);
 }

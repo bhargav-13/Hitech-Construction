@@ -378,6 +378,9 @@ function AttachDialog({ analysis, onClose }: { analysis: TenderAnalysis; onClose
   const tenders = useTenderStore((s) => s.tenders);
   const rebind = useAnalysisStore((s) => s.rebind);
   const removeAnalysis = useAnalysisStore((s) => s.removeAnalysis);
+  // Same switch as the list's row menu — without it the delete never reached the server and the
+  // analysis came back on the next load.
+  const canDelete = useCan()("TENDER_ANALYSIS:DELETE");
   const [search, setSearch] = useState("");
 
   const options = useMemo(() => {
@@ -442,18 +445,22 @@ function AttachDialog({ analysis, onClose }: { analysis: TenderAnalysis; onClose
         </div>
 
         <footer className="flex items-center justify-between gap-2 border-t border-gray-200 p-4">
-          <button
-            type="button"
-            onClick={() => {
-              if (confirm(`Delete the analysis "${analysis.title}"? This cannot be undone.`)) {
-                removeAnalysis(analysis.id);
-                onClose();
-              }
-            }}
-            className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 transition-colors duration-150 hover:bg-rose-50"
-          >
-            Delete this analysis
-          </button>
+          {canDelete ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm(`Delete the analysis "${analysis.title}"? This cannot be undone.`)) {
+                  removeAnalysis(analysis.id);
+                  onClose();
+                }
+              }}
+              className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-medium text-rose-700 transition-colors duration-150 hover:bg-rose-50"
+            >
+              Delete this analysis
+            </button>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={onClose}

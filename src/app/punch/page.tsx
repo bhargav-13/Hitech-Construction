@@ -15,6 +15,8 @@ import type { SitePhoto } from "@/components/payroll/SitePhotosCapture";
 import { PunchPhotoThumbs } from "@/components/payroll/PunchPhotos";
 import { MapPolygonPreview } from "@/components/payroll/MapPolygonPreview";
 import { LiveTrackingCard } from "@/components/payroll/LiveTrackingCard";
+import { LocationGate } from "@/components/payroll/LocationGate";
+import { requestCoords, useLocationPermission } from "@/lib/useLocationPermission";
 import {
   CheckCircle,
   Clock,
@@ -40,18 +42,6 @@ function hoursWorked(inTime: string | null, outTime: string | null): number {
   const [oh, om] = outTime.split(":").map(Number);
   const mins = oh * 60 + om - (ih * 60 + im);
   return mins > 0 ? Math.round((mins / 60) * 10) / 10 : 0;
-}
-
-/** GPS fix — resolves to coords if the browser grants them, or null (never throws). */
-function getCoords(): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((resolve) => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  });
 }
 
 /** Ray-casting point-in-polygon — matches the server-side geofence check exactly. */
@@ -112,6 +102,10 @@ export default function PunchPage() {
   // Site staff must add at least one site photo at each punch; office staff may skip it. Checked here
   // in the web app only — the mobile app has no photo step yet, so the server doesn't insist.
   const [isSite, setIsSite] = useState(false);
+  // Location must be allowed to punch: the punch is checked against the work site, and the Live
+  // Map tracks from punch-in to punch-out. A "No" locks Punch until it is turned back on.
+  const { permission, setPermission, request: requestLocation } = useLocationPermission();
+  const locationBlocked = permission === "prompt" || permission === "denied" || permission === "unsupported";
 
   useEffect(() => {
     let cancelled = false;
@@ -172,12 +166,25 @@ export default function PunchPage() {
     }
     setStatus("detecting");
     setMessage("Getting your location…");
-    const coords = await getCoords();
-    if (!coords) {
+    const fix = await requestCoords();
+    if (!fix.ok) {
+      if (fix.reason === "denied") {
+        // The person tapped Don't allow (or it was blocked before): show the turn-it-back-on steps.
+        setPermission("denied");
+        setStatus("idle");
+        setMessage("");
+        return;
+      }
       setStatus("error");
-      setMessage("Couldn't get your location. Please enable GPS / location access and try again.");
+      setMessage(
+        fix.reason === "unsupported"
+          ? "This browser can't share your location. Open Hitech in Chrome or Safari on your phone."
+          : "Couldn't get a GPS fix. Turn Location (GPS) on in your phone's quick settings, step outdoors or near a window, and try again.",
+      );
       return;
     }
+    setPermission("granted");
+    const coords = { lat: fix.lat, lng: fix.lng };
     setHere(coords);
     const site = myLocations.find((loc) => isInside(coords.lat, coords.lng, loc.points));
     if (!site) {
@@ -406,12 +413,17 @@ export default function PunchPage() {
           </div>
         )}
 
+        {/* Location must be allowed before a punch — explains, or shows how to turn it back on */}
+        {!punchedOut && (
+          <LocationGate permission={permission} onRequest={requestLocation} action={punchedIn ? "punch out" : "punch in"} />
+        )}
+
         {/* Punch buttons */}
         <div className="space-y-3">
           {!punchedIn && (
             <button
               onClick={() => beginPunch("in")}
-              disabled={status === "detecting" || !enrolled}
+              disabled={status === "detecting" || !enrolled || locationBlocked}
               className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-6 py-5 text-lg font-bold text-white shadow-lg shadow-emerald-200 transition-all duration-200 hover:shadow-xl hover:shadow-emerald-300 active:scale-[0.98] disabled:opacity-60"
             >
               {status === "detecting" ? <Loader2 size={24} className="animate-spin" /> : <LogIn size={24} />}
@@ -421,7 +433,7 @@ export default function PunchPage() {
           {punchedIn && !punchedOut && (
             <button
               onClick={() => beginPunch("out")}
-              disabled={status === "detecting" || !enrolled}
+              disabled={status === "detecting" || !enrolled || locationBlocked}
               className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-rose-500 to-rose-600 px-6 py-5 text-lg font-bold text-white shadow-lg shadow-rose-200 transition-all duration-200 hover:shadow-xl hover:shadow-rose-300 active:scale-[0.98] disabled:opacity-60"
             >
               {status === "detecting" ? <Loader2 size={24} className="animate-spin" /> : <LogOut size={24} />}

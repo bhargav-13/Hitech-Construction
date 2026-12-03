@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, CheckCircle2 } from "lucide-react";
+import { announceReminders, requestBrowserNotify, useBrowserNotify } from "@/lib/browserNotify";
 import { useAuthStore } from "@/lib/authStore";
 import { completePopup, getDuePopups, type DuePopupDto } from "@/lib/checklistApi";
 
@@ -18,14 +19,27 @@ export function ChecklistPopupGate() {
   const [due, setDue] = useState<DuePopupDto[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const notify = useBrowserNotify();
 
   const check = useCallback(async () => {
     try {
-      setDue(await getDuePopups());
+      const list = await getDuePopups();
+      setDue(list);
+      // Off in another tab or program: the box below can't be seen, so pop a browser notification.
+      if (userId) {
+        announceReminders(
+          userId,
+          list.map((p) => ({
+            key: `${p.routineId}|${p.occurrenceKey}`,
+            title: `Checklist reminder · ${p.dueAt.slice(11, 16)}`,
+            body: p.note ? `${p.name} — ${p.note}` : p.name,
+          })),
+        );
+      }
     } catch {
       /* not signed in yet, or offline — try again on the next tick */
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
@@ -39,6 +53,37 @@ export function ChecklistPopupGate() {
       window.removeEventListener("focus", onFocus);
     };
   }, [userId, check]);
+
+  // While a reminder waits and the tab is in the background, flash its title so it stands out in
+  // the tab bar. Stops (and puts the title back) as soon as the tab is looked at or it's done.
+  const waiting = userId ? due.length : 0;
+  useEffect(() => {
+    if (!waiting) return;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let original = document.title;
+    const alert = `(${waiting}) Checklist reminder`;
+    const stop = () => {
+      if (timer) clearInterval(timer);
+      timer = null;
+      if (document.title === alert) document.title = original;
+    };
+    const start = () => {
+      if (timer || document.visibilityState === "visible") return;
+      original = document.title === alert ? original : document.title;
+      let on = false;
+      timer = setInterval(() => {
+        on = !on;
+        document.title = on ? alert : original;
+      }, 1200);
+    };
+    const onVis = () => (document.visibilityState === "visible" ? stop() : start());
+    start();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      stop();
+    };
+  }, [waiting]);
 
   const keyOf = (p: DuePopupDto) => `${p.routineId}|${p.occurrenceKey}`;
   const current = userId ? due[0] : undefined;
@@ -69,6 +114,20 @@ export function ChecklistPopupGate() {
         <h2 className="mt-2 text-lg font-semibold text-gray-900">{current.name}</h2>
         {current.note && <p className="mt-1 text-sm whitespace-pre-wrap text-gray-600">{current.note}</p>}
         {error && <p className="mt-3 text-sm text-rose-600">{error}</p>}
+        {notify.state === "default" && (
+          <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50 px-3 py-2 text-xs text-violet-800">
+            Get these reminders even when you are on another tab or app.{" "}
+            <button onClick={() => void requestBrowserNotify()} className="font-semibold underline underline-offset-2 hover:text-violet-900">
+              Allow notifications
+            </button>
+          </div>
+        )}
+        {notify.state === "denied" && (
+          <p className="mt-4 text-xs text-gray-500">
+            Notifications are blocked for this site, so reminders only show here. To get them on other tabs, allow
+            Notifications from the lock icon next to the address bar.
+          </p>
+        )}
         <div className="mt-5 flex justify-end gap-2">
           <button
             onClick={() => void done()}

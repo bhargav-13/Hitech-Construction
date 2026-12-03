@@ -126,3 +126,55 @@ export function announceNew(userId: number, items: NotificationDto[]) {
   }
   for (const n of fresh) show(n.title, n.body ?? "", `hitech-${n.id}`, n.link, n.id);
 }
+
+const reminderKey = (userId: number) => `hitech.checklistNotify.shown.${userId}`;
+
+/**
+ * KAN-124: a checklist routine came due. The reminder box only lives inside the ERP page, so when
+ * the person is on another tab or another program, also pop a Chrome / Edge notification that stays
+ * until clicked (clicking brings the tab back, where the box is waiting).
+ *
+ * Each reminder is announced once per browser, however many ERP tabs are open: the keys already
+ * handled are kept in localStorage (shared by every tab), and the notification tag lets the browser
+ * itself replace a duplicate. A reminder that was first seen on screen is marked handled too, so it
+ * never pops later. Returns how many pop-ups were shown.
+ */
+export function announceReminders(
+  userId: number,
+  items: { key: string; title: string; body: string }[],
+): number {
+  if (!items.length) return 0;
+  let handled: string[] = [];
+  try {
+    handled = JSON.parse(read(reminderKey(userId)) ?? "[]");
+    if (!Array.isArray(handled)) handled = [];
+  } catch {
+    handled = [];
+  }
+  const fresh = items.filter((i) => !handled.includes(i.key));
+  if (!fresh.length) return 0;
+  write(reminderKey(userId), JSON.stringify([...handled, ...fresh.map((i) => i.key)].slice(-100)));
+
+  const inView = document.visibilityState === "visible" && document.hasFocus();
+  if (inView || !supported() || !browserNotifyEnabled()) return 0;
+  let shown = 0;
+  for (const i of fresh) {
+    try {
+      const n = new Notification(i.title, {
+        body: i.body,
+        tag: `hitech-checklist-${i.key}`,
+        icon: "/logo.png",
+        badge: "/logo.png",
+        requireInteraction: true, // a reminder should wait for the person, not fade after seconds
+      });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+      shown++;
+    } catch {
+      /* a browser that only allows notifications from a service worker — the in-page box remains */
+    }
+  }
+  return shown;
+}

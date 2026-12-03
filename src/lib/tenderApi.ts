@@ -13,6 +13,7 @@ import type {
   TenderCustomField,
   TenderDocuments,
   TenderMilestones,
+  TrackerStep,
 } from "./tenderTypes";
 
 /* ============================ Tenders ============================ */
@@ -229,6 +230,38 @@ function milestoneToApi(m: Partial<TenderMilestones>): Record<string, unknown> {
     progress: m.progress ?? null,
     stepsJson: JSON.stringify(steps),
   };
+}
+
+// ---- Shared step lists (Status Tracker stages / Documentation Tracker types) ----
+
+export type TrackerStepsKind = "milestone" | "document";
+
+/** Parse a stored list, dropping anything that is not a {key, label} pair. Null = never saved. */
+function stepsFromJson(json: string | null | undefined): TrackerStep[] | null {
+  if (!json) return null;
+  try {
+    const raw: unknown = JSON.parse(json);
+    if (!Array.isArray(raw)) return null;
+    const steps = raw.filter(
+      (x): x is TrackerStep => !!x && typeof x === "object" && typeof (x as TrackerStep).key === "string" && typeof (x as TrackerStep).label === "string",
+    );
+    return steps.map(({ key, label }) => ({ key, label }));
+  } catch {
+    return null;
+  }
+}
+
+/** The company's step list for a tracker, or null if nobody has saved one yet. */
+export async function getTrackerStepsApi(kind: TrackerStepsKind): Promise<TrackerStep[] | null> {
+  const r = await apiRequest<{ stepsJson: string | null }>(`/api/v1/tenders/${kind}-steps`);
+  return stepsFromJson(r?.stepsJson);
+}
+
+export async function saveTrackerStepsApi(kind: TrackerStepsKind, steps: TrackerStep[]): Promise<void> {
+  await apiRequest<unknown>(`/api/v1/tenders/${kind}-steps`, {
+    method: "PUT",
+    body: { stepsJson: JSON.stringify(steps.map(({ key, label }) => ({ key, label }))) },
+  });
 }
 
 export async function listMilestonesApi(): Promise<TenderMilestones[]> {

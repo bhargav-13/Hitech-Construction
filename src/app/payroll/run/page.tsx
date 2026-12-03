@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { useOwnRecordLock } from "@/lib/permissions";
 import { isBackgroundRefresh, useAutoRefresh } from "@/lib/autoRefresh";
+import { StaffCategoryTabs, useStaffCategoryFilter } from "@/components/payroll/StaffCategoryTabs";
 
 /** Payable days to two places at most — a short day makes 1.3333, which reads better as 1.33. */
 const days = (n: number | string) => String(Math.round(Number(n) * 100) / 100);
@@ -65,6 +66,7 @@ export default function PayrollRunPage() {
   const [actionError, setActionError] = useState("");
   const [editing, setEditing] = useState<PayslipApi | null>(null);
   const [query, setQuery] = useState("");
+  const category = useStaffCategoryFilter();
   const [payType, setPayType] = useState("all");
   const [slipStatus, setSlipStatus] = useState("all");
   const [sub, setSub] = useState<SubTab>("summary");
@@ -101,7 +103,8 @@ export default function PayrollRunPage() {
   const [payAllOpen, setPayAllOpen] = useState(false);
   const doPay = () => setPayAllOpen(true);
 
-  const slips = useMemo(() => {
+  // Everything but the category tab — the tabs count from this, then the tab narrows it.
+  const baseSlips = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (run?.payslips ?? []).filter((p) => {
       if (q && !p.memberName.toLowerCase().includes(q)) return false;
@@ -110,6 +113,9 @@ export default function PayrollRunPage() {
       return true;
     });
   }, [run, query, payType, slipStatus, profiles]);
+  const { matches: inCategory } = category;
+  const slips = useMemo(() => baseSlips.filter((p) => inCategory(p.userId)), [baseSlips, inCategory]);
+  const baseSlipUserIds = useMemo(() => baseSlips.map((p) => p.userId), [baseSlips]);
   const grouped = useMemo(() => {
     const map = new Map<string, PayslipApi[]>();
     for (const p of slips) {
@@ -287,6 +293,7 @@ export default function PayrollRunPage() {
                   <button key={k} onClick={() => setSub(k)} className={`px-3.5 py-2 text-sm font-medium transition-colors ${sub === k ? "bg-brand-accent text-white" : "text-gray-600 hover:bg-gray-50"}`}>{label}</button>
                 ))}
               </div>
+              <StaffCategoryTabs categories={category.categories} selected={category.selected} onChange={category.setSelected} userIds={baseSlipUserIds} index={category.index} />
               <div className="w-44"><Select value={payType} onChange={setPayType} options={[{ value: "all", label: "All salary types" }, ...PAY_GROUP_ORDER.map((g) => ({ value: g, label: g }))]} /></div>
               <div className="w-40"><Select value={slipStatus} onChange={setSlipStatus} options={SLIP_STATUS_OPTIONS} /></div>
               {(payType !== "all" || slipStatus !== "all") && (

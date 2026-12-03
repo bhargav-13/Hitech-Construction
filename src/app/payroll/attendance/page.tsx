@@ -27,6 +27,7 @@ import { SortTh } from "@/components/vyapar/SortTh";
 import { PunchPhotoThumbs, punchShots } from "@/components/payroll/PunchPhotos";
 import { useOwnRecordLock } from "@/lib/permissions";
 import { useRefreshTick } from "@/lib/autoRefresh";
+import { StaffCategoryTabs, useStaffCategoryFilter } from "@/components/payroll/StaffCategoryTabs";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -61,6 +62,7 @@ export default function AttendancePage() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [monthIdx, setMonthIdx] = useState(new Date().getMonth());
   const [search, setSearch] = useState("");
+  const category = useStaffCategoryFilter();
   const [dept, setDept] = useState("all");
   const [payType, setPayType] = useState("all");
   const [members, setMembers] = useState<UserResponse[]>([]);
@@ -98,7 +100,8 @@ export default function AttendancePage() {
     };
   }, [profiles, leavePolicies]);
 
-  const filtered = useMemo(() => {
+  // Everything but the category tab — the tabs count from this, then the tab narrows it.
+  const baseFiltered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return members.filter((m) => {
       // Members who had left by the start of this day/month aren't on the board. Someone who left
@@ -110,6 +113,9 @@ export default function AttendancePage() {
       return m.fullName.toLowerCase().includes(q) || (m.email ?? "").toLowerCase().includes(q);
     });
   }, [members, search, dept, payType, profiles, range.from]);
+  const { matches: inCategory } = category;
+  const filtered = useMemo(() => baseFiltered.filter((m) => inCategory(m.id)), [baseFiltered, inCategory]);
+  const baseFilteredIds = useMemo(() => baseFiltered.map((m) => m.id), [baseFiltered]);
 
   const stepMonth = (dir: 1 | -1) => {
     let m = monthIdx + dir, y = year;
@@ -168,6 +174,7 @@ export default function AttendancePage() {
 
         {/* Filters row (shared) */}
         <div className="flex flex-wrap items-center gap-2">
+          <StaffCategoryTabs categories={category.categories} selected={category.selected} onChange={category.setSelected} userIds={baseFilteredIds} index={category.index} />
           <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 focus-within:border-cyan-500">
             <Search size={15} className="text-gray-400" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search members…" className="w-full bg-transparent text-sm outline-none" />
