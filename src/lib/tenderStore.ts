@@ -41,10 +41,19 @@ import {
   changeTenderStageApi,
   decideTenderStageApi,
   cancelTenderStageApi,
+  getTrackerStepsApi,
+  saveTrackerStepsApi,
 } from "./tenderApi";
 
 /** Log-and-swallow: backend persistence is best-effort so the UI never blocks on it. */
 const warn = (msg: string) => (e: unknown) => console.warn(msg, e);
+
+/** Save the company's shared stage / document-type list after a local change. */
+function persistSteps(get: () => { backend: boolean; milestoneSteps: TrackerStep[]; documentSteps: TrackerStep[] }, kind: "milestone" | "document") {
+  if (!get().backend) return;
+  const steps = kind === "milestone" ? get().milestoneSteps : get().documentSteps;
+  saveTrackerStepsApi(kind, steps).catch(warn(`Saving the ${kind} step list failed`));
+}
 
 /** Push the current state of a record to the backend (best-effort). No-op in local/offline mode. */
 const persistTender = (get: () => TenderState, id: string) => {
@@ -287,12 +296,14 @@ export const useTenderStore = create<TenderState>()(
         // Settled, not all: these are five independent reads, and `Promise.all` threw the tender
         // list away whenever any one tracker endpoint failed. The screen then showed seed data that
         // looks completely real, so a tender someone had just created appeared to have vanished.
-        const [tenders, milestones, documents, hardcopy, materials] = await Promise.allSettled([
+        const [tenders, milestones, documents, hardcopy, materials, milestoneSteps, documentSteps] = await Promise.allSettled([
           listTenders(),
           listMilestonesApi(),
           listDocumentsApi(),
           listHardcopyApi(),
           listMaterialsApi(),
+          getTrackerStepsApi("milestone"),
+          getTrackerStepsApi("document"),
         ]);
 
         if (tenders.status === "rejected") {
@@ -315,9 +326,18 @@ export const useTenderStore = create<TenderState>()(
           documents: documents.status === "fulfilled" ? documents.value : s.documents,
           hardcopy: hardcopy.status === "fulfilled" ? hardcopy.value : s.hardcopy,
           materials: materials.status === "fulfilled" ? materials.value : s.materials,
+          // The step lists are shared by the whole company. Use the server's when it has one;
+          // otherwise keep this browser's list (seeded below as the company's first copy).
+          milestoneSteps: milestoneSteps.status === "fulfilled" && milestoneSteps.value ? milestoneSteps.value : s.milestoneSteps,
+          documentSteps: documentSteps.status === "fulfilled" && documentSteps.value ? documentSteps.value : s.documentSteps,
           backend: true,
           lastUndo: null,
         }));
+
+        // Nobody has saved a list for this company yet: publish this browser's, so a stage someone
+        // added before lists were shared is not lost and everyone starts from the same list.
+        if (milestoneSteps.status === "fulfilled" && !milestoneSteps.value) persistSteps(get, "milestone");
+        if (documentSteps.status === "fulfilled" && !documentSteps.value) persistSteps(get, "document");
       },
 
       setStage: async (id, stage, status, patch) => moveStage(get, set, [id], stage, status, patch, "Stage change"),
@@ -442,23 +462,35 @@ export const useTenderStore = create<TenderState>()(
         persistDocument(get, id);
       },
 
-      addMilestoneStep: (label, atIndex) =>
+      addMilestoneStep: (label, atIndex) => {
         set((s) => ({
           milestoneSteps: insertAt(s.milestoneSteps, { key: newStepKey(), label: label.trim() || "New step" }, atIndex ?? s.milestoneSteps.length),
-        })),
-      removeMilestoneStep: (key) =>
-        set((s) => ({ milestoneSteps: s.milestoneSteps.filter((st) => st.key !== key) })),
-      renameMilestoneStep: (key, label) =>
-        set((s) => ({ milestoneSteps: s.milestoneSteps.map((st) => (st.key === key ? { ...st, label } : st)) })),
+        }));
+        persistSteps(get, "milestone");
+      },
+      removeMilestoneStep: (key) => {
+        set((s) => ({ milestoneSteps: s.milestoneSteps.filter((st) => st.key !== key) }));
+        persistSteps(get, "milestone");
+      },
+      renameMilestoneStep: (key, label) => {
+        set((s) => ({ milestoneSteps: s.milestoneSteps.map((st) => (st.key === key ? { ...st, label } : st)) }));
+        persistSteps(get, "milestone");
+      },
 
-      addDocumentStep: (label, atIndex) =>
+      addDocumentStep: (label, atIndex) => {
         set((s) => ({
           documentSteps: insertAt(s.documentSteps, { key: newStepKey(), label: label.trim() || "New document" }, atIndex ?? s.documentSteps.length),
-        })),
-      removeDocumentStep: (key) =>
-        set((s) => ({ documentSteps: s.documentSteps.filter((st) => st.key !== key) })),
-      renameDocumentStep: (key, label) =>
-        set((s) => ({ documentSteps: s.documentSteps.map((st) => (st.key === key ? { ...st, label } : st)) })),
+        }));
+        persistSteps(get, "document");
+      },
+      removeDocumentStep: (key) => {
+        set((s) => ({ documentSteps: s.documentSteps.filter((st) => st.key !== key) }));
+        persistSteps(get, "document");
+      },
+      renameDocumentStep: (key, label) => {
+        set((s) => ({ documentSteps: s.documentSteps.map((st) => (st.key === key ? { ...st, label } : st)) }));
+        persistSteps(get, "document");
+      },
 
       addRaBill: (id) => {
         set((s) => ({

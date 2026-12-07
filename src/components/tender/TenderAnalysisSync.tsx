@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { apiRequest } from "@/lib/api";
+import { ApiError, apiRequest } from "@/lib/api";
 import { useAuthStore } from "@/lib/authStore";
 import { markAnalysisSynced, unsyncedAnalysisIds, useAnalysisStore } from "@/lib/tenderAnalysisStore";
 import type { RateLibraryItem, TenderAnalysis } from "@/lib/tenderAnalysisTypes";
@@ -97,12 +97,21 @@ export function TenderAnalysisSync() {
 
     // Deleted here and not yet confirmed by the server — a save still on its way must not re-create it.
     const deleted = new Set<string>();
+    // The server refuses (410) to re-create an analysis that was deleted — by someone else, in
+    // another tab, or here before a reload. Drop this browser's stale copy instead of keeping it.
+    const dropGone = (id: string) => {
+      deleted.add(id);
+      markAnalysisSynced(id);
+      apply(() => store.setState((s) => ({ analyses: s.analyses.filter((x) => x.id !== id) })));
+    };
     const saveAnalysis = (a: TenderAnalysis) =>
       deleted.has(a.id)
         ? Promise.resolve()
         : apiRequest(`${BASE}/${encodeURIComponent(a.id)}`, { method: "PUT", body: a })
             .then(() => markAnalysisSynced(a.id))
-            .catch(() => {});
+            .catch((e: unknown) => {
+              if (e instanceof ApiError && e.status === 410) dropGone(a.id);
+            });
     const saveLibrary = (lib: RateLibraryItem[]) =>
       apiRequest(`${BASE}/library`, { method: "PUT", body: lib }).catch(() => {});
 
@@ -123,6 +132,8 @@ export function TenderAnalysisSync() {
         return;
       }
       if (stopped || (!first && timers.size > 0)) return; // don't overwrite an edit still on its way
+      // A delete still on its way: the server may not have applied it yet. Never show it again.
+      res = { ...res, analyses: res.analyses.filter((a) => !deleted.has(a.id)) };
       const server = new Map(res.analyses.map((a) => [a.id, a]));
       const local = store.getState().analyses;
       const localOnly = local.filter((a) => !server.has(a.id));
@@ -144,10 +155,12 @@ export function TenderAnalysisSync() {
     }
 
     const unsub = store.subscribe((next, prev) => {
-      if (applying || !ready) return;
+      if (applying) return;
       const before = new Map(prev.analyses.map((a) => [a.id, a]));
       for (const a of next.analyses) {
-        if (canWrite && before.get(a.id) !== a) {
+        // Edits wait for the first pull (the local copy may be stale until then); deletes below don't
+        // — a delete made while the page was still loading used to stay in this browser only.
+        if (ready && canWrite && before.get(a.id) !== a) {
           schedule(a.id, () => void saveAnalysis(store.getState().analyses.find((x) => x.id === a.id) ?? a));
         }
         before.delete(a.id);
@@ -157,8 +170,15 @@ export function TenderAnalysisSync() {
         const t = timers.get(gone);
         if (t) clearTimeout(t);
         timers.delete(gone);
+        if (!canDelete) {
+          // Not allowed to delete on the server: a local-only delete just comes back on the next
+          // load. Put it back now and say why.
+          const back = prev.analyses.find((x) => x.id === gone);
+          if (back) apply(() => store.setState((s) => ({ analyses: [back, ...s.analyses.filter((x) => x.id !== gone)] })));
+          window.alert("You don't have permission to delete health analyses, so it has been kept.");
+          continue;
+        }
         markAnalysisSynced(gone);
-        if (!canDelete) continue;
         deleted.add(gone);
         void apiRequest(`${BASE}/${encodeURIComponent(gone)}`, { method: "DELETE" }).catch((e: unknown) => {
           // Say so and put it back, rather than letting it reappear unexplained on the next load.
@@ -169,7 +189,7 @@ export function TenderAnalysisSync() {
           void pull(false);
         });
       }
-      if (canWrite && costs && next.library !== prev.library) schedule("__library__", () => void saveLibrary(store.getState().library));
+      if (ready && canWrite && costs && next.library !== prev.library) schedule("__library__", () => void saveLibrary(store.getState().library));
     });
 
     void pull(true);

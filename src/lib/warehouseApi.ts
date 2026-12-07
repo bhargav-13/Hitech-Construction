@@ -504,7 +504,25 @@ export interface ApiUnbilledReceipt {
   poId: number | null;
   poNo: string | null;
   sourceDocNo: string | null;
+  note?: string | null;
 }
+
+/** Correct an unbilled delivery; fields left out stay as they are. */
+export const updateUnbilled = (
+  id: number,
+  body: {
+    movedOn?: string;
+    partyId?: number;
+    itemId?: number;
+    quantity?: number;
+    rate?: number;
+    sourceDocNo?: string;
+    note?: string;
+  },
+) => apiRequest<ApiUnbilledReceipt>(`${BASE}/unbilled/${id}`, { method: "PUT", body });
+
+/** Delete an unbilled delivery entered by mistake (Recycle Bin keeps it). */
+export const deleteUnbilled = (id: number) => apiRequest<void>(`${BASE}/unbilled/${id}`, { method: "DELETE" });
 
 export const getUnbilled = (projectId: number) =>
   apiRequest<ApiUnbilledReceipt[]>(`${BASE}/projects/${projectId}/unbilled`);

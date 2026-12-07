@@ -13,16 +13,18 @@ import { inr } from "@/lib/format";
 import { formatDateTimeIST } from "@/lib/datetime";
 import { History, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
 import { useOwnRecordLock } from "@/lib/permissions";
+import { AdjustLeaveDialog, AdjustmentInfoDialog, adjustmentOn, dayLabel, useAllAdjustments } from "@/components/payroll/DayAdjustments";
 
 /**
- * PagarBook's per-day attendance actions: P · HD · A · F · OT · L (+ OD), a note and the day's
- * audit log. Used on the daily attendance board, a member's calendar and the staff profile.
+ * PagarBook's per-day attendance actions: P · HD · A · F · OT · L (+ OD) · AD, a note and the
+ * day's audit log. AD pairs a weekday leave with a weekly off worked in the same month (day
+ * adjustment); once approved the day is locked until the adjustment is reversed. Used on the daily attendance board, a member's calendar and the staff profile.
  *
  * Fine and overtime lines are stored as "kind|hours|rateType|value|amount;…" on the day so the
  * dialog can reopen exactly what was entered; their rupee totals feed the payroll run.
  */
 
-type ActionKind = "HD" | "F" | "OT" | "L" | "NOTE" | "LOGS";
+type ActionKind = "HD" | "F" | "OT" | "L" | "NOTE" | "LOGS" | "AD";
 
 export interface DayActionTarget {
   userId: number;
@@ -51,6 +53,11 @@ export function DayActions({
   const [busy, setBusy] = useState<string | null>(null);
   const code = target.row?.code ?? "NM";
   const locked = useOwnRecordLock()(target.userId);
+  // Day adjustment touching this day, as the leave covered (AD) or the weekly off worked.
+  const allAdj = useAllAdjustments();
+  const adj = adjustmentOn(allAdj.filter((a) => a.userId === target.userId), target.date);
+  const adjLocked = adj?.status === "APPROVED";
+  const canStartAd = !adj && ["A", "L", "NM"].includes(code);
 
   async function quick(c: AttendanceCodeApi) {
     setBusy(c);
@@ -92,25 +99,42 @@ export function DayActions({
           <button
             key={c}
             onClick={() => (c === "HD" ? setOpen("HD") : quick(c))}
-            disabled={busy !== null}
-            title={ATTENDANCE_META[c].label}
+            disabled={busy !== null || adjLocked}
+            title={adjLocked ? "Locked by a day adjustment: reverse it first" : ATTENDANCE_META[c].label}
             className={btn(code === c, ATTENDANCE_META[c].className)}
           >
             {busy === c ? "…" : c === "HD" && code === "HD" && target.row?.halfDaySession ? `HD${target.row.halfDaySession}` : c}
           </button>
         ))}
-        <button onClick={() => setOpen("F")} title="Fine" className={btn(fine > 0, "bg-rose-50 text-rose-700")}>
+        <button onClick={() => setOpen("F")} disabled={adjLocked} title="Fine" className={btn(fine > 0, "bg-rose-50 text-rose-700")}>
           {fine > 0 ? `F ${inr(fine)}` : "F"}
         </button>
-        <button onClick={() => setOpen("OT")} title="Overtime" className={btn(otHours > 0 || ot > 0, "bg-emerald-50 text-emerald-700")}>
+        <button onClick={() => setOpen("OT")} disabled={adjLocked} title="Overtime" className={btn(otHours > 0 || ot > 0, "bg-emerald-50 text-emerald-700")}>
           {otHours > 0 ? `OT +${hoursLabel(otHours)}` : "OT"}
         </button>
         <button
           onClick={() => setOpen("L")}
+          disabled={adjLocked}
           title="Leave / on duty / holiday"
           className={btn(["PL", "L", "OD", "H", "OH", "WO"].includes(code), ATTENDANCE_META[code as AttendanceCodeApi]?.className ?? "")}
         >
           {["PL", "L", "OD", "H", "OH", "WO"].includes(code) ? code : "L"}
+        </button>
+        <button
+          onClick={() => setOpen("AD")}
+          disabled={!adj && !canStartAd}
+          title={
+            adj
+              ? adj.leaveDate === target.date
+                ? `Adjusted against ${dayLabel(adj.workedDate)}${adj.status === "PENDING" ? " (waiting for approval)" : ""}`
+                : `Weekly off worked, adjusted for ${dayLabel(adj.leaveDate)}${adj.status === "PENDING" ? " (waiting for approval)" : ""}`
+              : canStartAd
+                ? "Adjust this leave with a weekly off worked in the same month"
+                : "Only an Absent, Unpaid Leave or unmarked weekday can be adjusted"
+          }
+          className={`${btn(!!adj, adj?.status === "PENDING" ? "bg-amber-50 text-amber-700" : ATTENDANCE_META.AD.className)} disabled:cursor-not-allowed disabled:opacity-40`}
+        >
+          {adj ? (adj.leaveDate === target.date ? "AD" : "AD→") + (adj.status === "PENDING" ? "?" : "") : "AD"}
         </button>
       </div>
       <button
@@ -130,6 +154,17 @@ export function DayActions({
       {open === "L" && <LeaveDialog target={target} leaveTypes={leaveTypes} onClose={() => setOpen(null)} onSaved={onSaved} />}
       {open === "NOTE" && <NoteDialog target={target} onClose={() => setOpen(null)} onSaved={onSaved} />}
       {open === "LOGS" && <LogsDialog target={target} onClose={() => setOpen(null)} />}
+      {open === "AD" && (adj ? (
+        <AdjustmentInfoDialog a={adj} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void onSaved(); }} />
+      ) : (
+        <AdjustLeaveDialog
+          userId={target.userId}
+          name={target.name}
+          leaveDate={target.date}
+          onClose={() => setOpen(null)}
+          onDone={() => { setOpen(null); void onSaved(); }}
+        />
+      ))}
     </div>
   );
 }

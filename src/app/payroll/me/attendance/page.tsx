@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PayrollShell, PayrollEmpty, StatCard } from "@/components/payroll/PayrollShell";
 import { Spinner } from "@/components/Spinner";
 import { useAuthStore } from "@/lib/authStore";
@@ -9,9 +9,17 @@ import { ATTENDANCE_META } from "@/lib/payrollConfig";
 import { Camera, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Plane, UserRound } from "lucide-react";
 import { DayPunchDetails, punchShots } from "@/components/payroll/PunchPhotos";
 import { formatDateIST, todayIST } from "@/lib/datetime";
-import { getPayrollProfile } from "@/lib/api";
-import type { HolidayResponse } from "@/lib/api";
-import { useHolidayPolicies } from "@/lib/usePayrollSetup";
+import { getMyAdjustments, getPayrollProfile } from "@/lib/api";
+import type { DayAdjustment, HolidayResponse } from "@/lib/api";
+import { useHolidayPolicies, useShifts } from "@/lib/usePayrollSetup";
+import {
+  AdjustmentRow,
+  RequestAdjustmentDialog,
+  adjustmentOn,
+  canAdjustFrom,
+  dayLabel,
+  leaveOptions,
+} from "@/components/payroll/DayAdjustments";
 import { bookDate } from "@/lib/format";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -41,18 +49,30 @@ export default function MyAttendancePage() {
   const last = new Date(year, month + 1, 0).getDate();
   const to = `${year}-${pad(month + 1)}-${pad(last)}`;
 
-  const { rows, loading, error } = useMemberAttendance(user?.id ?? null, from, to);
+  const { rows, loading, error, refresh } = useMemberAttendance(user?.id ?? null, from, to);
 
   // KAN-120: the member's own holidays — their assigned holiday policy, as HR sees it on their
   // attendance. No payroll profile simply means no holidays to show.
   const [holidayPolicyId, setHolidayPolicyId] = useState<number | null>(null);
+  const [shiftId, setShiftId] = useState<number | null>(null);
   const { holidayPolicies } = useHolidayPolicies();
+  const { shifts } = useShifts();
+  const shift = shifts.find((s) => s.id === shiftId) ?? null;
   useEffect(() => {
     if (!user?.id) return;
     getPayrollProfile(user.id)
-      .then((p) => setHolidayPolicyId(p.holidayPolicyId))
+      .then((p) => { setHolidayPolicyId(p.holidayPolicyId); setShiftId(p.shiftId ?? null); })
       .catch(() => setHolidayPolicyId(null));
   }, [user?.id]);
+
+  // Day adjustments: a worked weekly off covering a weekday leave in the same month (shown as AD).
+  const [adjustments, setAdjustments] = useState<DayAdjustment[]>([]);
+  const [adjustFor, setAdjustFor] = useState<string | null>(null);
+  const loadAdjustments = useCallback(() => {
+    getMyAdjustments().then(setAdjustments).catch(() => setAdjustments([]));
+  }, []);
+  useEffect(() => { if (user?.id) loadAdjustments(); }, [user?.id, loadAdjustments]);
+  const [adjError, setAdjError] = useState("");
   const holidayByDate = useMemo(() => {
     const m = new Map<string, HolidayResponse>();
     const assigned = holidayPolicies.find((p) => p.id === holidayPolicyId);
@@ -92,12 +112,19 @@ export default function MyAttendancePage() {
         case "HD": s.halfDay++; s.payableDays += 0.5; break;
         case "PL": s.paidLeave++; s.payableDays += 1; break;
         case "A": s.absent++; break;
-        case "WO": s.weekOff++; s.payableDays += 1; break;
+        case "WO": s.weekOff++; break; // weekly offs are not payable
+        case "AD": break; // covered by a worked weekly off, which carries the day
         case "NM": s.unmarked++; break;
       }
     }
     return s;
   }, [dates, byDate]);
+
+  const holidaySet = useMemo(() => new Set(holidayByDate.keys()), [holidayByDate]);
+  const monthAdjustments = useMemo(
+    () => adjustments.filter((a) => a.workedDate.startsWith(from.slice(0, 7)) || a.leaveDate.startsWith(from.slice(0, 7))),
+    [adjustments, from],
+  );
 
   const firstDow = new Date(year, month, 1).getDay();
   const leadingBlanks = Array.from({ length: firstDow });
@@ -199,7 +226,58 @@ export default function MyAttendancePage() {
             <h3 className="text-sm font-semibold text-gray-800">Day details</h3>
             <p className="mb-3 text-xs text-gray-500">{formatDateIST(day0)}</p>
             <DayPunchDetails row={byDate.get(day0)} />
+            {(() => {
+              const linked = adjustmentOn(adjustments, day0);
+              if (linked) {
+                const worked = linked.workedDate === day0;
+                return (
+                  <p className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                    {worked
+                      ? `Weekly off worked: adjusted for ${dayLabel(linked.leaveDate)}`
+                      : `Leave covered by working ${dayLabel(linked.workedDate)}`}{" "}
+                    · {linked.status === "PENDING" ? "waiting for approval" : "approved"}
+                  </p>
+                );
+              }
+              if (!canAdjustFrom(day0, byDate.get(day0), shift, holidaySet, adjustments, true)) return null;
+              return (
+                <button
+                  onClick={() => setAdjustFor(day0)}
+                  className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                >
+                  Request adjustment: use this weekly off for a weekday leave
+                </button>
+              );
+            })()}
           </div>
+        )}
+
+        {monthAdjustments.length > 0 && (
+          <div className="rounded-xl border border-gray-200 bg-white">
+            <h3 className="border-b border-gray-100 px-4 py-2.5 text-sm font-semibold text-gray-800">My adjustments</h3>
+            {adjError && <div className="px-4 pt-2 text-xs text-rose-600">{adjError}</div>}
+            <div className="divide-y divide-gray-100">
+              {monthAdjustments.map((a) => (
+                <AdjustmentRow
+                  key={a.id}
+                  a={a}
+                  onError={setAdjError}
+                  onChanged={() => { loadAdjustments(); refresh(); }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {adjustFor && (
+          <RequestAdjustmentDialog
+            workedDate={adjustFor}
+            workedRow={byDate.get(adjustFor)}
+            options={leaveOptions(adjustFor, byDate, shift, holidaySet, adjustments)}
+            byDate={byDate}
+            onClose={() => setAdjustFor(null)}
+            onDone={() => { setAdjustFor(null); loadAdjustments(); }}
+          />
         )}
 
         <div className="rounded-lg bg-gray-50/70 px-4 py-2.5 text-sm text-gray-500">

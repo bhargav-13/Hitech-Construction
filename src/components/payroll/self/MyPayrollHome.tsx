@@ -43,7 +43,7 @@ export function MyPayrollHome() {
         case "HD": s.halfDay++; s.payableDays += 0.5; break;
         case "PL": s.paidLeave++; s.payableDays += 1; break;
         case "A": s.absent++; break;
-        case "WO": s.payableDays += 1; break;
+        case "WO": break; // weekly offs are not payable
       }
     }
     return s;

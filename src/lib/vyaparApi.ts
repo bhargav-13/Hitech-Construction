@@ -251,6 +251,10 @@ export interface Payment {
   /** amount − linkedAmount: an advance sitting against the party, shown as "Unused". */
   unusedAmount: number;
   links: PaymentLink[];
+  /** Who recorded it, and when: "entry by …" on the transaction detail panel. */
+  createdBy?: number | null;
+  createdByName?: string | null;
+  createdAt?: string | null;
 }
 
 export interface DashboardSummary {

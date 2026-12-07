@@ -20,7 +20,7 @@ import type { GeoPointApi, LiveLocationApi, LocationSettingsApi, TrackingPersonA
 import { formatDateTimeIST, formatTimeIST, msIST, todayIST } from "@/lib/datetime";
 import { useCan } from "@/lib/permissions";
 import {
-  ArrowLeft, BatteryLow, BatteryMedium, Crosshair, LocateFixed, Map as MapIcon, RefreshCw, Route, Search,
+  ArrowLeft, BatteryLow, BatteryMedium, ChevronDown, ChevronUp, Crosshair, LocateFixed, Map as MapIcon, RefreshCw, Route, Search,
   Settings2, Smartphone, Unlink, Users,
 } from "lucide-react";
 
@@ -213,6 +213,7 @@ function MapTab({ onManage }: { onManage: () => void }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<"all" | StatusKey>("all");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [showOffShift, setShowOffShift] = useState(false);
 
   const load = useCallback(
     () =>
@@ -262,8 +263,14 @@ function MapTab({ onManage }: { onManage: () => void }) {
   const selected = withStatus.find((x) => x.r.userId === selectedId) ?? null;
   const [route, setRoute] = useState<LiveRoute | null>(null);
 
+  // On shift first; people who have punched out (or not punched in) sit in a collapsed group below.
+  const onShift = useMemo(() => shown.filter(({ s }) => s.key !== "offshift"), [shown]);
+  const offShift = useMemo(() => shown.filter(({ s }) => s.key === "offshift"), [shown]);
+
+  // Tracking runs from punch-in to punch-out, so only people on shift get a marker: someone who
+  // punches out drops off the map on the next refresh.
   const markers: LivePerson[] = useMemo(
-    () => shown
+    () => onShift
       .filter(({ r }) => r.lat != null && r.lng != null)
       .map(({ r, s }) => ({
         id: r.userId,
@@ -273,7 +280,7 @@ function MapTab({ onManage }: { onManage: () => void }) {
         tone: s.tone,
         detail: `${s.label} · ${ago(r.recordedAt, now)}${r.battery != null ? ` · ${r.battery}%` : ""}`,
       })),
-    [shown, now],
+    [onShift, now],
   );
 
   if (loading) {
@@ -309,7 +316,8 @@ function MapTab({ onManage }: { onManage: () => void }) {
               <span className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${DOT.green}`} /> On shift, inside a site</span>
               <span className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${DOT.red}`} /> On shift, outside every site</span>
               <span className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${DOT.amber}`} /> On shift, not updating</span>
-              <span className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${DOT.grey}`} /> Off shift or tracking off</span>
+              <span className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-full ${DOT.grey}`} /> Tracking off</span>
+              <span className="text-gray-400">Punched-out staff are not tracked or shown</span>
               <span className="ml-auto flex items-center gap-2">
                 Updated {loadedAt ? ago(new Date(loadedAt).toISOString(), now) : "—"}
                 <button onClick={() => void load()} title="Refresh now" className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-brand-accent">
@@ -350,7 +358,7 @@ function MapTab({ onManage }: { onManage: () => void }) {
                 </div>
                 <ul className="flex-1 divide-y divide-gray-100 overflow-y-auto">
                   {shown.length === 0 && <li className="px-4 py-8 text-center text-sm text-gray-400">No one matches.</li>}
-                  {shown.map(({ r, s }) => (
+                  {onShift.map(({ r, s }) => (
                     <li key={r.userId}>
                       <button onClick={() => { setSelectedId(r.userId); setRoute(null); }} className="flex w-full items-start gap-2.5 px-4 py-2.5 text-left hover:bg-cyan-50/50">
                         <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${DOT[s.tone]}`} />
@@ -370,6 +378,30 @@ function MapTab({ onManage }: { onManage: () => void }) {
                       </button>
                     </li>
                   ))}
+                  {offShift.length > 0 && (
+                    <li>
+                      <button
+                        onClick={() => setShowOffShift((v) => !v)}
+                        aria-expanded={showOffShift || filter === "offshift"}
+                        className="flex w-full items-center justify-between bg-gray-50 px-4 py-2 text-left text-xs font-medium text-gray-500 hover:bg-gray-100"
+                      >
+                        <span>Punched out / not punched in ({offShift.length}) · not tracked</span>
+                        {showOffShift || filter === "offshift" ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      </button>
+                    </li>
+                  )}
+                  {(showOffShift || filter === "offshift") &&
+                    offShift.map(({ r, s }) => (
+                      <li key={r.userId}>
+                        <button onClick={() => { setSelectedId(r.userId); setRoute(null); }} className="flex w-full items-start gap-2.5 px-4 py-2.5 text-left hover:bg-cyan-50/50">
+                          <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${DOT.grey}`} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium text-gray-600">{r.name}</span>
+                            <span className="block truncate text-xs text-gray-400">{s.label}</span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
                 </ul>
               </>
             )}

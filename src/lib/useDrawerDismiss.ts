@@ -5,6 +5,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /** Keep in sync with the slide-out/overlay-out animation durations in globals.css. */
 export const DRAWER_EXIT_MS = 220;
 
+/** Open drawers in the order they opened; Escape goes to the last one only. */
+const escapeStack: (() => void)[] = [];
+let escapeListening = false;
+function ensureEscapeListener() {
+  if (escapeListening || typeof window === "undefined") return;
+  escapeListening = true;
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && escapeStack.length) escapeStack[escapeStack.length - 1]();
+  });
+}
+
 /**
  * Gives a drawer/slide-over a real close animation. Instead of unmounting immediately, callers
  * render the exit classes while `closing` is true and the actual `onClose` fires once the
@@ -36,14 +47,20 @@ export function useDrawerDismiss(
     timerRef.current = window.setTimeout(onClose, exitMs);
   }, [onClose, exitMs, canClose]);
 
+  // Escape closes only the top-most open panel: a detail panel opened over a ledger closes alone,
+  // instead of every stacked drawer closing at once.
+  const closeRef = useRef(requestClose);
+  closeRef.current = requestClose;
   useEffect(() => {
     if (!escapeEnabled) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") requestClose();
+    const entry = () => closeRef.current();
+    escapeStack.push(entry);
+    ensureEscapeListener();
+    return () => {
+      const i = escapeStack.lastIndexOf(entry);
+      if (i >= 0) escapeStack.splice(i, 1);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [requestClose, escapeEnabled]);
+  }, [escapeEnabled]);
 
   useEffect(() => {
     return () => {

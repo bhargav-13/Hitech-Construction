@@ -4,7 +4,7 @@ import Link from "next/link";
 import { PayrollShell } from "@/components/payroll/PayrollShell";
 import { usePayrollStore } from "@/lib/payrollApi";
 import { useShifts, useHolidayPolicies, useLeavePolicies } from "@/lib/usePayrollSetup";
-import { CalendarDays, Clock, Coins, MapPin, Landmark, Palmtree, ChevronRight, FileText, ListPlus, FolderOpen } from "lucide-react";
+import { CalendarDays, Clock, Coins, MapPin, Landmark, Palmtree, ChevronRight, FileText, ListPlus, FolderOpen, Tags } from "lucide-react";
 import { usePayrollSetting } from "@/lib/payrollSettings";
 
 /**
@@ -19,6 +19,8 @@ export default function PayrollSetupPage() {
   const locations = usePayrollStore((s) => s.locations);
   const { value: taxProfiles } = usePayrollSetting("TAX_PROFILES");
   const { value: customFields } = usePayrollSetting("CUSTOM_FIELDS");
+  const { value: staffCategories } = usePayrollSetting("STAFF_CATEGORIES");
+  const assigned = staffCategories.reduce((n, c) => n + c.memberIds.length, 0);
 
   const cards = [
     {
@@ -68,6 +70,14 @@ export default function PayrollSetupPage() {
       desc: "Extra details recorded on every staff profile.",
       count: `${customFields.length} field${customFields.length === 1 ? "" : "s"}`,
       ready: true,
+    },
+    {
+      href: "/payroll/setup/categories",
+      icon: Tags,
+      title: "Staff Categories",
+      desc: "Group staff as Office, Site … — each group gets its own tab on Staff, Attendance and Payroll.",
+      count: `${staffCategories.length} ${staffCategories.length === 1 ? "category" : "categories"} · ${assigned} staff`,
+      ready: assigned > 0,
     },
     {
       href: "/payroll/setup/documents",

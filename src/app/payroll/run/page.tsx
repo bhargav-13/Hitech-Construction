@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { useOwnRecordLock } from "@/lib/permissions";
 import { isBackgroundRefresh, useAutoRefresh } from "@/lib/autoRefresh";
+import { StaffCategoryTabs, useStaffCategoryFilter } from "@/components/payroll/StaffCategoryTabs";
 
 /** Payable days to two places at most — a short day makes 1.3333, which reads better as 1.33. */
 const days = (n: number | string) => String(Math.round(Number(n) * 100) / 100);
@@ -65,6 +66,7 @@ export default function PayrollRunPage() {
   const [actionError, setActionError] = useState("");
   const [editing, setEditing] = useState<PayslipApi | null>(null);
   const [query, setQuery] = useState("");
+  const category = useStaffCategoryFilter();
   const [payType, setPayType] = useState("all");
   const [slipStatus, setSlipStatus] = useState("all");
   const [sub, setSub] = useState<SubTab>("summary");
@@ -101,7 +103,8 @@ export default function PayrollRunPage() {
   const [payAllOpen, setPayAllOpen] = useState(false);
   const doPay = () => setPayAllOpen(true);
 
-  const slips = useMemo(() => {
+  // Everything but the category tab — the tabs count from this, then the tab narrows it.
+  const baseSlips = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (run?.payslips ?? []).filter((p) => {
       if (q && !p.memberName.toLowerCase().includes(q)) return false;
@@ -110,6 +113,9 @@ export default function PayrollRunPage() {
       return true;
     });
   }, [run, query, payType, slipStatus, profiles]);
+  const { matches: inCategory } = category;
+  const slips = useMemo(() => baseSlips.filter((p) => inCategory(p.userId)), [baseSlips, inCategory]);
+  const baseSlipUserIds = useMemo(() => baseSlips.map((p) => p.userId), [baseSlips]);
   const grouped = useMemo(() => {
     const map = new Map<string, PayslipApi[]>();
     for (const p of slips) {
@@ -169,7 +175,7 @@ export default function PayrollRunPage() {
             <span>
               {run?.cutoffDate
                 ? <>Projecting payroll with actual attendance up to <b>{formatDateIST(run.cutoffDate)}</b>. Remaining days assumed as <b>{(run.assumption ?? "PRESENT").toLowerCase()}</b>.</>
-                : <>Unmarked days: <b>{unmarked === "PRESENT" ? "paid" : unmarked === "ABSENT_PAY_OFFS" ? "unpaid, weekly offs paid" : "unpaid"}</b>. Set an attendance cut-off to preview the month before it ends.</>}
+                : <>Unmarked days: <b>{unmarked === "PRESENT" ? "paid" : "unpaid (weekly offs & holidays not paid)"}</b>. Set an attendance cut-off to preview the month before it ends.</>}
             </span>
             {editable || !run ? (
               <button onClick={() => setConditionsOpen(true)} className="rounded-lg border border-brand-accent px-3 py-1 text-xs font-semibold text-brand-accent hover:bg-white">
@@ -287,6 +293,7 @@ export default function PayrollRunPage() {
                   <button key={k} onClick={() => setSub(k)} className={`px-3.5 py-2 text-sm font-medium transition-colors ${sub === k ? "bg-brand-accent text-white" : "text-gray-600 hover:bg-gray-50"}`}>{label}</button>
                 ))}
               </div>
+              <StaffCategoryTabs categories={category.categories} selected={category.selected} onChange={category.setSelected} userIds={baseSlipUserIds} index={category.index} />
               <div className="w-44"><Select value={payType} onChange={setPayType} options={[{ value: "all", label: "All salary types" }, ...PAY_GROUP_ORDER.map((g) => ({ value: g, label: g }))]} /></div>
               <div className="w-40"><Select value={slipStatus} onChange={setSlipStatus} options={SLIP_STATUS_OPTIONS} /></div>
               {(payType !== "all" || slipStatus !== "all") && (
@@ -899,9 +906,8 @@ function ConditionsDialog({ monthKey, unmarked, cutoff, assumption, onClose, onC
       <div className="space-y-4 px-5 py-4">
         <label className="block text-xs text-gray-500">Unmarked days (up to the cut-off)
           <Select value={u} onChange={(v) => setU(v as UnmarkedDayPolicy)} options={[
-            { value: "ABSENT_PAY_OFFS", label: "Unpaid, but pay weekly offs & holidays (default)" },
-            { value: "ABSENT", label: "Count as unpaid (offs and holidays too)" },
-            { value: "PRESENT", label: "Count as paid" },
+            { value: "ABSENT_PAY_OFFS", label: "Count as unpaid (default)" },
+            { value: "PRESENT", label: "Count as paid (working days only)" },
           ]} />
         </label>
         <label className="block text-xs text-gray-500">Attendance Cut-off Date (optional)

@@ -24,6 +24,7 @@ import { useOwnRecordLock } from "@/lib/permissions";
 import { useRefreshTick } from "@/lib/autoRefresh";
 import { getHomeSites } from "@/lib/api";
 import type { HomeSite } from "@/lib/api";
+import { StaffCategoryTabs, useStaffCategoryFilter } from "@/components/payroll/StaffCategoryTabs";
 
 type PostingFilter = "all" | "OFFICE" | "SITE";
 type GroupBy = "SALARY" | "SHIFT" | "MANAGER" | "NONE";
@@ -44,6 +45,7 @@ export default function PayrollPeoplePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const category = useStaffCategoryFilter();
   const [posting, setPosting] = useState<PostingFilter>("all");
   const [dept, setDept] = useState("all");
   const [payType, setPayType] = useState("all");
@@ -92,7 +94,8 @@ export default function PayrollPeoplePage() {
     return () => { cancelled = true; };
   }, [reload, tick]);
 
-  const rows = useMemo(() => {
+  // Everything but the category tab — the tabs count from this, then the tab narrows it.
+  const baseRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return members.filter((m) => {
       const p = profiles[m.id];
@@ -106,6 +109,9 @@ export default function PayrollPeoplePage() {
       return [m.fullName, m.email ?? "", m.phoneNumber ?? "", p?.details?.staffCode ?? ""].some((f) => f.toLowerCase().includes(q));
     });
   }, [members, profiles, search, posting, dept, payType, status, manager, setup, meId]);
+  const { matches: inCategory } = category;
+  const rows = useMemo(() => baseRows.filter((m) => inCategory(m.id)), [baseRows, inCategory]);
+  const baseRowIds = useMemo(() => baseRows.map((m) => m.id), [baseRows]);
 
   const userNames = useMemo(() => Object.fromEntries(allUsers.map((u) => [u.id, u.fullName])) as Record<number, string>, [allUsers]);
   const managers = useMemo(() => {
@@ -256,6 +262,7 @@ export default function PayrollPeoplePage() {
         {/* Search · Filter · count · Bulk actions */}
         <div className="rounded-xl border border-gray-200 bg-white">
           <div className="flex flex-wrap items-center gap-2 p-3">
+            <StaffCategoryTabs categories={category.categories} selected={category.selected} onChange={category.setSelected} userIds={baseRowIds} index={category.index} />
             <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 transition-colors duration-150 focus-within:border-cyan-500">
               <Search size={15} className="text-gray-400" />
               <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search staff, ID, email, phone…" className="w-full bg-transparent text-sm outline-none" />
