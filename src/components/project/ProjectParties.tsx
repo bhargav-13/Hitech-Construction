@@ -252,7 +252,13 @@ export function ProjectParties({ projectId, projectName }: { projectId: number; 
       </div>
 
       {opened && (
-        <ProjectPartyDrawer party={opened} projectId={projectId} projectName={projectName} onClose={() => setOpened(null)} />
+        <ProjectPartyDrawer
+          party={opened}
+          projectId={projectId}
+          projectName={projectName}
+          onClose={() => setOpened(null)}
+          onChanged={() => setReloadKey((k) => k + 1)}
+        />
       )}
 
       {adding && (

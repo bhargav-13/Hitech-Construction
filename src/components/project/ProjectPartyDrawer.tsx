@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Building2, ChevronRight, Download, FileText, MapPin, Phone } from "lucide-react";
+import { ChevronDown, Download, FileText, MapPin, Minus, Phone, Plus } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
 import { Spinner } from "@/components/Spinner";
 import { bookDate, inr } from "@/lib/format";
 import { projectInitials } from "@/lib/projectHelpers";
 import * as vyapar from "@/lib/vyaparApi";
 import { DOC_LABEL, fullInvoiceNo } from "@/lib/vyaparApi";
-import type { Invoice, Party, Payment } from "@/lib/vyaparApi";
+import type { DocType, Invoice, Item, Party, Payment } from "@/lib/vyaparApi";
 import { downloadPdf } from "@/lib/vyaparExport";
+import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
+import { PaymentForm } from "@/components/vyapar/PaymentWorkspace";
 import { PartyTxnDetail } from "@/components/project/PartyTxnDetail";
 import type { LedgerSource } from "@/components/project/PartyTxnDetail";
 
@@ -22,6 +24,10 @@ import type { LedgerSource } from "@/components/project/PartyTxnDetail";
  * same scope the Party tab's own balance column uses, so the closing figure here is that number.
  *
  * No opening balance: that is a company-level carry-forward and belongs to no one site.
+ *
+ * Laid out the way Onsite shows a party: the balance on top, totals you can filter by, one line per
+ * entry reading "who › whom", and the two buttons at the bottom — pay / receive, and Create
+ * Transaction — so a payment or a bill for this party is entered without leaving the project.
  */
 
 /** Documents that add to what the party owes us; the other posted ones add to what we owe. */
@@ -38,6 +44,8 @@ interface Row {
   order: number;
   label: string;
   number: string;
+  /** The description typed on the entry — Onsite's second line. */
+  note: string;
   /** Adds to what the party owes us. */
   debit: number;
   /** Adds to what we owe the party. */
@@ -47,7 +55,7 @@ interface Row {
   source: LedgerSource;
 }
 
-function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): Row[] {
+function buildRows(partyId: number, partyName: string, invoices: Invoice[], payments: Payment[]): Row[] {
   const rows: Omit<Row, "balance">[] = [];
   const label = (t: string) => (DOC_LABEL as Record<string, string>)[t] ?? t;
 
@@ -70,6 +78,7 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
         order: inv.id * 2,
         label: incoming ? `Transfer in · from ${inv.partyName ?? "—"}` : `Transfer out · to ${inv.transferToPartyName ?? "—"}`,
         number: fullInvoiceNo(inv),
+        note: inv.description?.trim() || inv.notes?.trim() || "",
         debit: incoming ? inv.total : 0,
         credit: incoming ? 0 : inv.total,
         source: { invoice: inv },
@@ -87,6 +96,7 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
       order: inv.id * 2,
       label: label(type),
       number: fullInvoiceNo(inv),
+      note: inv.description?.trim() || inv.notes?.trim() || "",
       debit: debitSide ? inv.total : 0,
       credit: debitSide ? 0 : inv.total,
       source: { invoice: inv },
@@ -100,6 +110,7 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
         order: inv.id * 2 + 1,
         label: `${debitSide ? "Received" : "Paid"} with ${label(type).toLowerCase()}${inv.paymentType ? ` · ${inv.paymentType}` : ""}`,
         number: fullInvoiceNo(inv),
+        note: "",
         debit: debitSide ? 0 : direct,
         credit: debitSide ? direct : 0,
         source: { invoice: inv },
@@ -114,8 +125,10 @@ function buildRows(partyId: number, invoices: Invoice[], payments: Payment[]): R
       kind: "PAYMENT",
       date: p.paymentDate,
       order: 1e12 + p.id,
-      label: `${isIn ? "Payment-In" : "Payment-Out"}${p.mode ? ` · ${p.mode}` : ""}`,
-      number: p.reference?.trim() || `${isIn ? "PI" : "PO"}-${p.id}`,
+      // Who paid whom, as Onsite writes it: "Cash › Jayant Steel Co".
+      label: isIn ? `${partyName} › ${p.mode || "Cash"}` : `${p.mode || "Cash"} › ${partyName}`,
+      number: `${isIn ? "Payment-In" : "Payment-Out"} · ${isIn ? "PI" : "PO"}-${p.id}`,
+      note: p.notes?.trim() || p.reference?.trim() || "",
       debit: isIn ? 0 : p.amount,
       credit: isIn ? p.amount : 0,
       source: { payment: p },
@@ -142,10 +155,42 @@ function balanceWords(b: number): string {
   return b > 0 ? "to collect" : "to pay";
 }
 
-const TABS: { key: "ALL" | RowKind; label: string }[] = [
-  { key: "ALL", label: "All entries" },
-  { key: "BILL", label: "Bills" },
-  { key: "PAYMENT", label: "Payments" },
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The date block down the left of each line: day, month, year stacked. */
+function DateBlock({ iso }: { iso: string | null }) {
+  const ok = iso && /^\d{4}-\d{2}-\d{2}/.test(iso);
+  const [y, m, d] = ok ? iso.slice(0, 10).split("-") : ["", "", ""];
+  return (
+    <div className="w-12 shrink-0 border-r border-slate-200 pr-3 text-center leading-tight">
+      {ok ? (
+        <>
+          <div className="text-sm font-semibold text-slate-800">{d}</div>
+          <div className="text-[11px] text-slate-500">{MONTHS[Number(m) - 1]}</div>
+          <div className="text-[11px] text-slate-400">{y}</div>
+        </>
+      ) : (
+        <div className="text-xs text-slate-400">—</div>
+      )}
+    </div>
+  );
+}
+
+/** What "Create Transaction" can start for a party, by which side of the books it sits on. */
+type NewEntry = { kind: "PAYMENT"; direction: "IN" | "OUT" } | { kind: "DOC"; docType: DocType };
+
+const SUPPLIER_ENTRIES: { label: string; entry: NewEntry }[] = [
+  { label: "Payment Out", entry: { kind: "PAYMENT", direction: "OUT" } },
+  { label: "Purchase Bill", entry: { kind: "DOC", docType: "PURCHASE" } },
+  { label: "Purchase Order", entry: { kind: "DOC", docType: "PURCHASE_ORDER" } },
+  { label: "Purchase Return", entry: { kind: "DOC", docType: "PURCHASE_RETURN" } },
+  { label: "Payment In (refund)", entry: { kind: "PAYMENT", direction: "IN" } },
+];
+const CUSTOMER_ENTRIES: { label: string; entry: NewEntry }[] = [
+  { label: "Payment In", entry: { kind: "PAYMENT", direction: "IN" } },
+  { label: "Sale Invoice", entry: { kind: "DOC", docType: "SALE" } },
+  { label: "Sale Return", entry: { kind: "DOC", docType: "SALE_RETURN" } },
+  { label: "Payment Out (refund)", entry: { kind: "PAYMENT", direction: "OUT" } },
 ];
 
 export function ProjectPartyDrawer({
@@ -153,11 +198,14 @@ export function ProjectPartyDrawer({
   projectId,
   projectName,
   onClose,
+  onChanged,
 }: {
   party: Party;
   projectId: number;
   projectName?: string;
   onClose: () => void;
+  /** An entry was added, edited or deleted here: the Party tab's balances are stale. */
+  onChanged?: () => void;
 }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
@@ -165,10 +213,14 @@ export function ProjectPartyDrawer({
   const [exporting, setExporting] = useState(false);
   // The ledger line opened in the transaction side panel.
   const [opened, setOpened] = useState<Row | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  // A new entry being written for this party, and the lists its form needs.
+  const [creating, setCreating] = useState<NewEntry | null>(null);
+  const [masters, setMasters] = useState<{ parties: Party[]; items: Item[] } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     let off = false;
-    setRows(null);
     setError("");
     Promise.all([vyapar.getInvoices(undefined, projectId), vyapar.getPayments(undefined, projectId)])
       .then(async ([inv, pay]) => {
@@ -187,6 +239,7 @@ export function ProjectPartyDrawer({
         setRows(
           buildRows(
             party.id,
+            party.name,
             inv.filter((i) => i.partyId === party.id || i.transferToPartyId === party.id),
             mine,
           ),
@@ -198,7 +251,24 @@ export function ProjectPartyDrawer({
     return () => {
       off = true;
     };
-  }, [party.id, projectId]);
+  }, [party.id, party.name, projectId, reloadKey]);
+
+  // The forms need the party and item lists; fetched the first time one is opened.
+  useEffect(() => {
+    if (!creating || masters) return;
+    let off = false;
+    Promise.all([vyapar.getParties(), vyapar.getItems()])
+      .then(([parties, items]) => !off && setMasters({ parties, items }))
+      .catch(() => !off && setMasters({ parties: [party], items: [] }));
+    return () => {
+      off = true;
+    };
+  }, [creating, masters, party]);
+
+  function changed() {
+    setReloadKey((k) => k + 1);
+    onChanged?.();
+  }
 
   const totals = useMemo(() => {
     const all = rows ?? [];
@@ -222,6 +292,14 @@ export function ProjectPartyDrawer({
 
   const isCustomer = party.partyType === "CUSTOMER";
   const address = [party.billingAddress, party.city, party.state].filter(Boolean).join(", ");
+  const entries = isCustomer ? CUSTOMER_ENTRIES : SUPPLIER_ENTRIES;
+  const quick = entries[0];
+
+  const tabs: { key: "ALL" | RowKind; label: string; amount: number | null }[] = [
+    { key: "ALL", label: "All entries", amount: null },
+    { key: "PAYMENT", label: isCustomer ? "Received" : "Party Received", amount: totals.paid },
+    { key: "BILL", label: isCustomer ? "Billed" : "Material Purchase", amount: totals.billed },
+  ];
 
   async function download() {
     if (!rows) return;
@@ -230,7 +308,7 @@ export function ProjectPartyDrawer({
       const head = ["Date", "Particulars", "Ref. No.", "Debit", "Credit", "Balance"];
       const body = rows.map((r) => [
         bookDate(r.date),
-        r.label,
+        r.note ? `${r.label}\n${r.note}` : r.label,
         r.number,
         r.debit ? inr(r.debit) : "",
         r.credit ? inr(r.credit) : "",
@@ -254,8 +332,51 @@ export function ProjectPartyDrawer({
     }
   }
 
+  const footer = (
+    <>
+      <button
+        onClick={() => setCreating(quick.entry)}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 ${
+          isCustomer ? "bg-emerald-600" : "bg-rose-600"
+        }`}
+      >
+        {isCustomer ? <Plus size={15} /> : <Minus size={15} />} {quick.label}
+      </button>
+      <div className="relative">
+        <button
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+        >
+          <Plus size={15} /> Create Transaction <ChevronDown size={14} />
+        </button>
+        {menuOpen && (
+          <>
+            <button aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuOpen(false)} />
+            <div role="menu" className="absolute right-0 bottom-full z-20 mb-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+              {entries.map((e) => (
+                <button
+                  key={e.label}
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCreating(e.entry);
+                  }}
+                  className="block w-full px-3.5 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  {e.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </>
+  );
+
   return (
-    <Drawer title="Party on this project" onClose={onClose} guardOnClose={false} width="max-w-2xl">
+    <Drawer title="Party on this project" onClose={onClose} guardOnClose={false} width="max-w-2xl" footer={footer}>
       <div className="space-y-5">
         {/* Who */}
         <div className="flex items-start gap-3">
@@ -265,8 +386,8 @@ export function ProjectPartyDrawer({
           <div className="min-w-0 flex-1">
             <h3 className="truncate text-base font-semibold text-slate-900">{party.name}</h3>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
-                <Building2 size={12} /> {isCustomer ? "Customer" : "Supplier"}
+              <span className={`rounded-md px-2 py-0.5 font-medium ${isCustomer ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                {party.partyGroup?.trim() || (isCustomer ? "Customer" : "Supplier")}
               </span>
               {party.phone && party.phone !== "0" && (
                 <span className="inline-flex items-center gap-1">
@@ -289,9 +410,10 @@ export function ProjectPartyDrawer({
             onClick={() => void download()}
             disabled={!rows || rows.length === 0 || exporting}
             title="Download this statement as a PDF"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+            aria-label="Download statement as PDF"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
           >
-            {exporting ? <Spinner size={14} /> : <Download size={14} />} PDF
+            {exporting ? <Spinner size={14} /> : <Download size={16} />}
           </button>
         </div>
 
@@ -304,51 +426,44 @@ export function ProjectPartyDrawer({
         ) : (
           <>
             {/* Where it stands */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
-              <div className="text-xs text-slate-500">Balance on this project</div>
+            <div className="text-center">
               <div
-                className={`mt-0.5 text-2xl font-semibold tracking-tight ${
-                  totals.closing > 0.005 ? "text-emerald-600" : totals.closing < -0.005 ? "text-rose-600" : "text-slate-700"
+                className={`text-2xl font-semibold tracking-tight ${
+                  totals.closing > 0.005 ? "text-emerald-600" : totals.closing < -0.005 ? "text-rose-600" : "text-slate-800"
                 }`}
               >
                 {inr(Math.abs(totals.closing))}
-                <span className="ml-2 text-sm font-normal text-slate-400">{balanceWords(totals.closing)}</span>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-200 pt-3 text-sm">
-                <div>
-                  <div className="text-xs text-slate-500">{isCustomer ? "Billed" : "Purchased"}</div>
-                  <div className="mt-0.5 font-semibold text-slate-800">{inr(totals.billed)}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-slate-500">{isCustomer ? "Received" : "Paid"}</div>
-                  <div className="mt-0.5 font-semibold text-slate-800">{inr(totals.paid)}</div>
-                </div>
+              <div className="text-xs text-slate-500">
+                {Math.abs(totals.closing) < 0.005 ? "Settled on this project" : `${balanceWords(totals.closing)} on this project`}
               </div>
+            </div>
+
+            {/* Totals that double as the filter */}
+            <div className="flex gap-1 rounded-xl border border-slate-200 bg-white px-2 shadow-sm">
+              {tabs.map((t) => (
+                <button
+                  key={t.key}
+                  onClick={() => setTab(t.key)}
+                  aria-pressed={tab === t.key}
+                  className={`-mb-px flex-1 border-b-[3px] px-2 py-2.5 text-left transition-colors ${
+                    tab === t.key ? "border-brand-accent" : "border-transparent hover:border-slate-200"
+                  }`}
+                >
+                  <div className={`text-xs ${tab === t.key ? "font-medium text-brand-accent" : "text-slate-500"}`}>{t.label}</div>
+                  <div className={`mt-0.5 text-sm font-semibold ${tab === t.key ? "text-brand-accent" : "text-slate-800"}`}>
+                    {t.amount == null ? `${(rows ?? []).length} ${(rows ?? []).length === 1 ? "entry" : "entries"}` : inr(t.amount)}
+                  </div>
+                </button>
+              ))}
             </div>
 
             {/* What makes it up */}
             <div>
-              <div className="mb-2 flex gap-1 border-b border-slate-200">
-                {TABS.map((t) => (
-                  <button
-                    key={t.key}
-                    onClick={() => setTab(t.key)}
-                    className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-                      tab === t.key ? "border-brand-accent text-brand-accent" : "border-transparent text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    {t.label}
-                    <span className="ml-1.5 text-xs text-slate-400">
-                      {(rows ?? []).filter((r) => t.key === "ALL" || r.kind === t.key).length}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
               {shown.length === 0 ? (
                 <div className="py-10 text-center text-sm text-slate-400">Nothing booked for this party on this project yet.</div>
               ) : (
-                <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                <ul className="space-y-2">
                   {shown.map((r) => {
                     const amount = r.debit || r.credit;
                     return (
@@ -359,38 +474,79 @@ export function ProjectPartyDrawer({
                         onClick={() => setOpened(r)}
                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpened(r); } }}
                         title="View details"
-                        className="group flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"
+                        className="flex cursor-pointer items-center gap-3 rounded-xl bg-slate-50 px-3 py-2.5 transition-colors hover:bg-slate-100 focus:bg-slate-100 focus:outline-none"
                       >
-                        <div className="w-[4.5rem] shrink-0 text-xs text-slate-500">{bookDate(r.date)}</div>
+                        <DateBlock iso={r.date} />
                         <div className="min-w-0 flex-1">
                           <div className="truncate text-sm font-medium text-slate-800">{r.label}</div>
-                          {r.number && <div className="truncate text-xs text-slate-400">{r.number}</div>}
+                          <div className="truncate text-xs text-slate-500">{r.note || r.number}</div>
                         </div>
                         <div className="shrink-0 text-right">
-                          <div className={`text-sm font-semibold ${r.debit ? "text-emerald-600" : "text-rose-600"}`}>
-                            {r.debit ? "+" : "−"} {inr(amount)}
-                          </div>
+                          <div className="text-sm font-semibold text-slate-900">{inr(amount)}</div>
                           {tab === "ALL" && (
                             <div className="text-[11px] text-slate-400">
                               Bal. {inr(Math.abs(r.balance))} {Math.abs(r.balance) < 0.005 ? "" : r.balance > 0 ? "Dr" : "Cr"}
                             </div>
                           )}
                         </div>
-                        <ChevronRight size={15} className="shrink-0 text-slate-300 transition-colors group-hover:text-brand-accent" />
                       </li>
                     );
                   })}
                 </ul>
               )}
               <p className="mt-2 text-[11px] text-slate-400">
-                Only entries booked on this project. Click an entry to see its full details. Dr — the party owes us; Cr — we owe the party.
+                Only entries booked on this project. Click an entry to see it, edit it or delete it. Dr — the party owes us; Cr — we owe the party.
               </p>
             </div>
           </>
         )}
       </div>
+
       {opened && (
-        <PartyTxnDetail source={opened.source} party={party} projectName={projectName} onClose={() => setOpened(null)} />
+        <PartyTxnDetail
+          source={opened.source}
+          party={party}
+          projectName={projectName}
+          onClose={() => setOpened(null)}
+          onChanged={changed}
+        />
+      )}
+
+      {creating && !masters && (
+        <Drawer title="Opening…" onClose={() => setCreating(null)} guardOnClose={false} width="max-w-lg">
+          <div className="flex justify-center py-16">
+            <Spinner />
+          </div>
+        </Drawer>
+      )}
+      {creating && masters && creating.kind === "PAYMENT" && (
+        <PaymentForm
+          direction={creating.direction}
+          title={creating.direction === "IN" ? "Payment-In" : "Payment-Out"}
+          parties={masters.parties}
+          initialPartyId={party.id}
+          initialProjectId={projectId}
+          onClose={() => setCreating(null)}
+          onSaved={() => {
+            setCreating(null);
+            changed();
+          }}
+        />
+      )}
+      {creating && masters && creating.kind === "DOC" && (
+        <InvoiceBuilder
+          docType={creating.docType}
+          parties={masters.parties}
+          items={masters.items}
+          projectId={projectId}
+          initialParty={{ id: party.id, name: party.name }}
+          hideSaveAndNew
+          onClose={() => setCreating(null)}
+          onSaved={() => {
+            setCreating(null);
+            changed();
+          }}
+        />
       )}
     </Drawer>
   );

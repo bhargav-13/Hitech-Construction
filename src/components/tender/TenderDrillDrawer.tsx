@@ -4,10 +4,10 @@ import Link from "next/link";
 import { FolderKanban } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
 import { useProjects } from "@/lib/useProjects";
-import { bucketOf, isEmdBlocked, isEmdRecoverable } from "@/lib/tenderMetrics";
+import { bucketOf, isEmdBlocked } from "@/lib/tenderMetrics";
 import { BUCKET_META } from "@/lib/tenderTypes";
 import type { EmdMode, SecurityType, Tender, TenderBucket } from "@/lib/tenderTypes";
-import { SECURITY_DUE_TONE_CLASS, dueHint, securityDueTone, tdate } from "@/lib/tenderHelpers";
+import { SECURITY_DUE_TONE_CLASS, additionalSecuritiesOf, additionalTypeLabel, dueHint, securityDueTone, tdate } from "@/lib/tenderHelpers";
 import { inr } from "@/lib/format";
 
 /** One tender behind a dashboard figure, with the part of that figure it accounts for. */
@@ -111,10 +111,10 @@ const isPipeline = (t: Tender) => {
   return b === "SHORTLISTED" || b === "UNDER_RESEARCH";
 };
 
-/** EMD paid and not yet released, on live or won bids (refundable losses are counted elsewhere). */
+/** EMD paid and not yet released — on any bid, a lost one included until its refund is recorded. */
 export function emdBlockedRows(tenders: Tender[], mode?: EmdMode): DrillRow[] {
   return tenders
-    .filter((t) => isEmdBlocked(t) && !isEmdRecoverable(t) && (!mode || t.emdMode === mode))
+    .filter((t) => isEmdBlocked(t) && (!mode || t.emdMode === mode))
     .map((t) => ({ tender: t, amount: t.emd ?? 0, note: t.emdMode ?? null }));
 }
 
@@ -124,21 +124,25 @@ export function emdRequiredRows(tenders: Tender[]): DrillRow[] {
 }
 
 /**
- * Security and additional security still held. `kind` narrows to one instrument and one of the two;
- * with neither, a tender holding both shows once with the sum.
+ * Security and additional security still held. `kind` narrows to one instrument and one of the two
+ * (for "additional", `type` is the display name the dashboard groups by); with neither, a tender
+ * holding both shows once with the sum.
  */
-export function securityRows(tenders: Tender[], type?: SecurityType, kind?: "security" | "additional"): DrillRow[] {
+export function securityRows(tenders: Tender[], type?: SecurityType | string, kind?: "security" | "additional"): DrillRow[] {
   const out: DrillRow[] = [];
   for (const t of tenders) {
     if (t.securityReleasedOn) continue;
     const main = t.securityType && t.securityAmount ? t.securityAmount : 0;
-    const extra = t.additionalSecurityType && t.additionalSecurityAmount ? t.additionalSecurityAmount : 0;
+    const extras = additionalSecuritiesOf(t).filter((x) => x.amount);
+    const extra = extras.reduce((s, x) => s + (x.amount ?? 0), 0);
     if (kind === "security") {
       if (main && t.securityType === type) out.push({ tender: t, amount: main, due: t.securityDueDate ?? null });
     } else if (kind === "additional") {
-      if (extra && t.additionalSecurityType === type) out.push({ tender: t, amount: extra, due: t.additionalSecurityDueDate ?? null });
+      for (const x of extras) {
+        if (additionalTypeLabel(x.type) === type) out.push({ tender: t, amount: x.amount ?? 0, due: x.dueDate ?? null });
+      }
     } else if (main + extra > 0) {
-      const due = [t.securityDueDate, t.additionalSecurityDueDate].filter(Boolean).sort()[0] ?? null;
+      const due = [t.securityDueDate, ...extras.map((x) => x.dueDate)].filter(Boolean).sort()[0] ?? null;
       out.push({ tender: t, amount: main + extra, due, note: extra && main ? "security + additional" : extra ? "additional" : null });
     }
   }

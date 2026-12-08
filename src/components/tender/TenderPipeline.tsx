@@ -341,7 +341,14 @@ export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
   const [cls, setCls] = useState("ALL");
   // Applied-only outcome filter — this is where Won and Lost tenders are isolated.
   // Sorting and Research: the client hides lapsed tenders in the sheet rather than closing them.
-  const [lapsed, setLapsed] = useState<"ALL" | "LIVE" | "LAPSED">("ALL");
+  // Sorting opens on the live ones: a shortlisted tender past its deadline is noise until asked for.
+  const defaultLapsed: "ALL" | "LIVE" = variant === "sorting" ? "LIVE" : "ALL";
+  const [lapsed, setLapsed] = useState<"ALL" | "LIVE" | "LAPSED">(() => {
+    const asked = params?.get("lapsed");
+    if (asked === "ALL" || asked === "LIVE" || asked === "LAPSED") return asked;
+    // A deep link to one tender must find its row, lapsed or not.
+    return params?.get("open") ? "ALL" : defaultLapsed;
+  });
   const [outcome, setOutcome] = useState<AppliedOutcome>((params?.get("outcome") as AppliedOutcome | null) ?? "ALL");
   // The open drawer is tracked by id and resolved against the live store, so a transition made
   // inside the drawer is reflected immediately. `deepLinkDismissed` lets ?open=<id> be closed
@@ -413,15 +420,15 @@ export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
   const lapsedCount = useMemo(() => inScope.filter(isLapsed).length, [inScope]);
 
   const filtersActive =
-    source !== "ALL" || dept !== "ALL" || cls !== "ALL" || outcome !== "ALL" || lapsed !== "ALL" || search.trim() !== "";
+    source !== "ALL" || dept !== "ALL" || cls !== "ALL" || outcome !== "ALL" || lapsed !== defaultLapsed || search.trim() !== "";
   const clearFilters = useCallback(() => {
     setSource("ALL");
     setDept("ALL");
     setCls("ALL");
     setOutcome("ALL");
-    setLapsed("ALL");
+    setLapsed(defaultLapsed);
     setSearch("");
-  }, []);
+  }, [defaultLapsed]);
 
   const accessors = useMemo(() => Object.fromEntries(cols.map((c) => [c.key, c.sort])), [cols]);
   const { sorted, sortKey, sortDir, toggle } = useTableSort<Tender>(filtered, accessors, DEFAULT_SORT[variant]);

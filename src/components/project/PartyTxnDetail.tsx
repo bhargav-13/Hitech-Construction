@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { TransactionDetailDrawer } from "@/components/vyapar/TransactionDetailDrawer";
+import { DocumentEditDrawer, PaymentEditDrawer } from "@/components/vyapar/TxnEditDrawer";
 import type { TxnDetailRow, TxnParty } from "@/components/vyapar/TransactionDetailDrawer";
 import { ApprovalPanel } from "@/components/approval/ApprovalBadge";
 import { ModuleAttachments } from "@/components/files/ModuleAttachments";
 import { DOC_APPROVAL_TYPE, PAYMENT_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
 import { useCompanyScope } from "@/lib/companyScope";
 import { inr } from "@/lib/format";
-import { docTypeHref, txnHref } from "@/lib/vyaparLinks";
+import { docTypeHref } from "@/lib/vyaparLinks";
 import * as vyapar from "@/lib/vyaparApi";
 import { DOC_LABEL, fullInvoiceNo } from "@/lib/vyaparApi";
 import type { Invoice, Party, Payment } from "@/lib/vyaparApi";
@@ -21,6 +21,9 @@ import { downloadInvoicePdf, downloadPdf } from "@/lib/vyaparExport";
  * the same wherever it is opened. Every kind a party ledger holds is covered: Payment-In/Out,
  * Purchase, Expense, Sale, the two returns and party transfers. A "paid with the bill" line opens
  * its bill.
+ *
+ * As on Onsite, the pencil edits the entry right here — the payment form or the bill form opens
+ * over the panel — and the ledger behind it refreshes when it is saved or deleted.
  */
 export type LedgerSource = { invoice: Invoice } | { payment: Payment };
 
@@ -56,16 +59,23 @@ export function PartyTxnDetail({
   party,
   projectName,
   onClose,
+  onChanged,
 }: {
   source: LedgerSource;
   party: Party;
   projectName?: string;
   onClose: () => void;
+  /** The entry was edited or deleted: reload whatever list it was opened from. */
+  onChanged?: () => void;
 }) {
+  const changed = () => {
+    onChanged?.();
+    onClose();
+  };
   return "payment" in source ? (
-    <PaymentPanel payment={source.payment} projectName={projectName} onClose={onClose} />
+    <PaymentPanel payment={source.payment} projectName={projectName} onClose={onClose} onChanged={changed} />
   ) : (
-    <InvoicePanel invoice={source.invoice} party={party} projectName={projectName} onClose={onClose} />
+    <InvoicePanel invoice={source.invoice} party={party} projectName={projectName} onClose={onClose} onChanged={changed} />
   );
 }
 
@@ -76,8 +86,18 @@ function useCompanyName(): string {
 // ---------------------------------------------------------------------------------------------
 // Payments
 
-function PaymentPanel({ payment: p, projectName, onClose }: { payment: Payment; projectName?: string; onClose: () => void }) {
-  const router = useRouter();
+function PaymentPanel({
+  payment: p,
+  projectName,
+  onClose,
+  onChanged,
+}: {
+  payment: Payment;
+  projectName?: string;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
   const { states, reload } = useApprovalStates(PAYMENT_APPROVAL_TYPE, [p.id]);
   const approval = states[p.id];
   const isIn = p.direction === "IN";
@@ -107,8 +127,10 @@ function PaymentPanel({ payment: p, projectName, onClose }: { payment: Payment; 
     { label: "Unused / advance", value: p.unusedAmount > 0 ? inr(p.unusedAmount) : "—" },
     { label: "Notes", value: p.notes?.trim() || p.reference?.trim() || "—" },
   ];
-  const editHref = txnHref(isIn ? "Payment-In" : "Payment-Out", p.id);
 
+  if (editing) {
+    return <PaymentEditDrawer paymentId={p.id} direction={p.direction} onClose={() => setEditing(false)} onSaved={onChanged} />;
+  }
   return (
     <TransactionDetailDrawer
       title={isIn ? "Payment In" : "Payment Out"}
@@ -146,8 +168,11 @@ function PaymentPanel({ payment: p, projectName, onClose }: { payment: Payment; 
         />
       }
       onClose={onClose}
-      onEdit={editHref ? () => router.push(editHref) : undefined}
-      editLabel="Open in Vyapar to edit"
+      onEdit={() => setEditing(true)}
+      onDelete={() => {
+        if (!window.confirm(`Delete this payment of ${inr(p.amount)}? Any bills it settled go back to unpaid.`)) return;
+        vyapar.deletePayment(p.id).then(onChanged).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't delete it."));
+      }}
       onDownload={() =>
         void downloadPdf(
           `${isIn ? "Payment In" : "Payment Out"} · ${p.partyName ?? "—"}`,
@@ -168,13 +193,15 @@ function InvoicePanel({
   party,
   projectName,
   onClose,
+  onChanged,
 }: {
   invoice: Invoice;
   party: Party;
   projectName?: string;
   onClose: () => void;
+  onChanged: () => void;
 }) {
-  const router = useRouter();
+  const [editing, setEditing] = useState(false);
   const company = useCompanyName();
   // The list may leave out heavy fields (lines, attached photos); read the full document.
   const [inv, setInv] = useState<Invoice>(listed);
@@ -242,8 +269,10 @@ function InvoicePanel({
     ...(inv.imageDataUrl ? [{ name: "Bill image", dataUrl: inv.imageDataUrl }] : []),
     ...(inv.documentDataUrl ? [{ name: inv.documentName || "Document", dataUrl: inv.documentDataUrl }] : []),
   ];
-  const editHref = docTypeHref(type, inv.id);
 
+  if (editing) {
+    return <DocumentEditDrawer invoiceId={inv.id} label={label} onClose={() => setEditing(false)} onSaved={onChanged} />;
+  }
   return (
     <TransactionDetailDrawer
       title={isTransfer ? "Party Transfer" : label}
@@ -282,8 +311,15 @@ function InvoicePanel({
         />
       }
       onClose={onClose}
-      onEdit={editHref ? () => router.push(editHref) : undefined}
-      editLabel="Open in Vyapar to edit"
+      onEdit={isTransfer ? undefined : () => setEditing(true)}
+      onDelete={
+        isTransfer
+          ? undefined
+          : () => {
+              if (!window.confirm(`Delete this ${label.toLowerCase()} of ${inr(inv.total)}?`)) return;
+              vyapar.deleteInvoice(inv.id).then(onChanged).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't delete it."));
+            }
+      }
       onDownload={isTransfer ? undefined : () => void downloadInvoicePdf(inv, party)}
     />
   );

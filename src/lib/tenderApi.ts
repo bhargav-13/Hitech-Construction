@@ -6,6 +6,7 @@
 // re-serialise on the way out. Enum-like fields already share the same string values on both sides.
 import { apiRequest } from "./api";
 import type {
+  AdditionalSecurity,
   DocPair,
   HardcopyDispatch,
   MaterialParty,
@@ -62,11 +63,24 @@ function tenderToApi(t: Partial<Tender>): Record<string, unknown> {
   for (const k of LOCAL_ONLY) delete body[k];
   // Custom fields ride as a JSON string on the wire.
   body.customFields = JSON.stringify(t.customFields ?? []);
+  // So does the list of additional securities. Left out (not sent as "[]") when the tender has no
+  // list yet, so a save from a screen that never touched it cannot wipe the single legacy fields.
+  if (Array.isArray(t.additionalSecurities)) body.additionalSecurities = JSON.stringify(t.additionalSecurities);
+  else delete body.additionalSecurities;
   return body;
 }
 
 function tenderFromApi(dto: TenderApiResponse): Tender {
-  const { id, customFields, ...rest } = dto;
+  const { id, customFields, additionalSecurities, ...rest } = dto;
+  let extras: AdditionalSecurity[] | null = null;
+  if (typeof additionalSecurities === "string" && additionalSecurities) {
+    try {
+      const list = JSON.parse(additionalSecurities) as unknown;
+      if (Array.isArray(list)) extras = list as AdditionalSecurity[];
+    } catch {
+      extras = null;
+    }
+  }
   let parsed: TenderCustomField[] = [];
   if (customFields) {
     try {
@@ -75,7 +89,7 @@ function tenderFromApi(dto: TenderApiResponse): Tender {
       parsed = [];
     }
   }
-  return { ...(rest as unknown as Tender), id: String(id), customFields: parsed };
+  return { ...(rest as unknown as Tender), id: String(id), customFields: parsed, additionalSecurities: extras };
 }
 
 /** Numeric backend id from a frontend string id (backend ids are stringified numbers). */

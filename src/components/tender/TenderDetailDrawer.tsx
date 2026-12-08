@@ -17,6 +17,8 @@ import {
 } from "@/lib/tenderTypes";
 import { transitionsFor, stateOf } from "@/lib/tenderStateMachine";
 import { useTenderStore } from "@/lib/tenderStore";
+import { isEmdRecoverable } from "@/lib/tenderMetrics";
+import { SHEET_SECTIONS, SheetField, SheetNav, SheetSection, TenderSheet, daysBetween, instrumentNoLabel } from "@/components/tender/TenderSheet";
 import { useCompanyProfile, bidFlags, FLAG_TONE_CLASS } from "@/lib/tenderProfile";
 import { TenderFlow } from "@/components/tender/TenderFlow";
 import { TenderHealthLink } from "@/components/tender/TenderHealthChip";
@@ -29,6 +31,11 @@ import {
   FOLLOWUP_TONE_CLASS,
   followUpLabel,
   followUpTone,
+  SECURITY_DUE_TONE_CLASS,
+  securityDueTone,
+  dueHint,
+  additionalSecuritiesOf,
+  additionalTypeLabel,
   tdate,
   tiso,
   contractCalc,
@@ -75,6 +82,7 @@ export function TenderDetailDrawer({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const transitions = transitionsFor(t.stage);
+  const extras = additionalSecuritiesOf(t);
   const flags = t.stage === "SORTING" || t.stage === "RESEARCH" ? bidFlags(t, profile) : [];
 
   async function attach(files: FileList) {
@@ -134,7 +142,8 @@ export function TenderDetailDrawer({
 
   return (
     <Drawer title={`Tender ${t.tenderId || ""}`.trim()} onClose={onClose} width="max-w-2xl">
-      <div className="space-y-5">
+      <TenderSheet>
+        <SheetNav sections={SHEET_SECTIONS.filter((x) => x.id !== "extra" || (t.customFields ?? []).length > 0)} />
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <Chip className={SOURCE_META[t.source].chip}>{SOURCE_META[t.source].label}</Chip>
@@ -295,20 +304,20 @@ export function TenderDetailDrawer({
         </div>
         {msg && <div className="rounded-lg bg-cyan-50 px-3 py-2 text-sm text-brand-accent ring-1 ring-inset ring-cyan-600/20">{msg}</div>}
 
-        <Section title="Commercials">
-          <Field label="Estimated Cost">{tmoney(t.estimatedCost)}</Field>
-          <Field label="Contract Value"><ContractBreakup t={t} /></Field>
-          <Field label="Variance %">{t.variancePct == null ? "—" : `${t.variancePct.toFixed(2)}%`}</Field>
-          <Field label="Fee">{tmoney(t.fee)}</Field>
-          <Field label="GST">{tval(t.gst)}</Field>
-          <Field label="Deposit Details">{tval(t.depositDetails)}</Field>
-        </Section>
+        <SheetSection id="commercials" title="Commercials">
+          <SheetField label="Estimated Cost">{tmoney(t.estimatedCost)}</SheetField>
+          <SheetField label="Contract Value"><ContractBreakup t={t} /></SheetField>
+          <SheetField label="Variance %">{t.variancePct == null ? "—" : `${t.variancePct.toFixed(2)}%`}</SheetField>
+          <SheetField label="Fee">{tmoney(t.fee)}</SheetField>
+          <SheetField label="GST">{tval(t.gst)}</SheetField>
+          <SheetField label="Deposit Details">{tval(t.depositDetails)}</SheetField>
+        </SheetSection>
 
         {/* EMD gets its own block: it is the money actually at stake. */}
-        <Section title="EMD">
-          <Field label="Amount">{tmoney(t.emd)}</Field>
-          <Field label="Instrument">{t.emdMode ? EMD_MODE_META[t.emdMode].label : tval(t.emdType)}</Field>
-          <Field label="State">
+        <SheetSection id="emd" title="EMD">
+          <SheetField label="Amount">{tmoney(t.emd)}</SheetField>
+          <SheetField label="Instrument">{t.emdMode ? EMD_MODE_META[t.emdMode].label : tval(t.emdType)}</SheetField>
+          <SheetField label="State">
             {t.emdState ? (
               <span className={`rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${EMD_STATE_META[t.emdState].chip}`}>
                 {EMD_STATE_META[t.emdState].label}
@@ -316,13 +325,14 @@ export function TenderDetailDrawer({
             ) : (
               "—"
             )}
-          </Field>
-          <Field label="Instrument No.">{tval(t.emdInstrumentNo)}</Field>
-          <Field label="Paid On">{tdate(t.emdPaidOn)}</Field>
-          <Field label="Released On">{tdate(t.emdReleasedOn)}</Field>
-          <Field label="Expiry / Maturity">{tdate(t.emdExpiry)}</Field>
+          </SheetField>
+          <SheetField label={instrumentNoLabel(t.emdMode)}>{tval(t.emdInstrumentNo)}</SheetField>
+          <SheetField label="Paid On">{tdate(t.emdPaidOn)}</SheetField>
+          <SheetField label="Released On">{tdate(t.emdReleasedOn)}</SheetField>
+          <SheetField label="Validity (days)">{tval(daysBetween(t.emdPaidOn, t.emdExpiry))}</SheetField>
+          <SheetField label="Expiry / Maturity">{tdate(t.emdExpiry)}</SheetField>
           {t.emdState === "PAID" && !t.emdReleasedOn && (
-            <div className="col-span-2">
+            <div className="col-span-full">
               <button
                 onClick={releaseEmd}
                 className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors duration-150 hover:bg-emerald-100"
@@ -330,116 +340,133 @@ export function TenderDetailDrawer({
                 Mark EMD released
               </button>
               <p className="mt-1 text-[11px] text-gray-400">
-                Until this is set the amount keeps counting as blocked capital on the dashboard.
+                {isEmdRecoverable(t)
+                  ? "This bid is lost, so the EMD is due back. Until this is set it keeps counting as blocked capital."
+                  : "Until this is set the amount keeps counting as blocked capital on the dashboard."}
               </p>
             </div>
           )}
-        </Section>
+        </SheetSection>
 
-        <Section title="Security Deposit">
-          <Field label="Type">{t.securityType ? SECURITY_TYPE_META[t.securityType].label : "—"}</Field>
-          <Field label="Amount">{tmoney(t.securityAmount)}</Field>
-          {/* Free text since the client asked to add their own — show the label when it happens to
-              be one of ours, otherwise whatever they typed. */}
-          <Field label="Additional Type">
-            {t.additionalSecurityType
-              ? ((SECURITY_TYPE_META as Record<string, { label: string } | undefined>)[t.additionalSecurityType]?.label ??
-                 t.additionalSecurityType)
-              : "—"}
-          </Field>
-          <Field label="Additional Amount">{tmoney(t.additionalSecurityAmount)}</Field>
-          <Field label="BG Charges">{tmoney(t.bgCharges)}</Field>
-          <Field label="Security Due">{tdate(t.securityDueDate)}</Field>
-          {t.additionalSecurityDueDate && <Field label="Additional Due">{tdate(t.additionalSecurityDueDate)}</Field>}
-          <Field label="Released On">{tdate(t.securityReleasedOn)}</Field>
+        <SheetSection id="security" title="Security Deposit">
+          <SheetField label="Type">{t.securityType ? SECURITY_TYPE_META[t.securityType].label : "—"}</SheetField>
+          <SheetField label="Amount">{tmoney(t.securityAmount)}</SheetField>
+          <SheetField label="Due Date">
+            <SecurityDue value={t.securityDueDate} released={!!t.securityReleasedOn} />
+          </SheetField>
+          <SheetField label="Released On">{tdate(t.securityReleasedOn)}</SheetField>
+          <SheetField label="BG Charges">{tmoney(t.bgCharges)}</SheetField>
+          {/* A tender can carry several additional securities, each with its own due date. */}
+          <SheetField label="Additional Security" wide>
+            {extras.length === 0 ? (
+              "—"
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-gray-100">
+                <div className="grid grid-cols-3 gap-3 bg-gray-50 px-3 py-1.5 text-[11px] text-gray-400">
+                  <span>Type</span>
+                  <span>Amount</span>
+                  <span>Due Date</span>
+                </div>
+                {extras.map((x) => (
+                  <div key={x.id} className="grid grid-cols-3 items-center gap-3 border-t border-gray-100 px-3 py-2">
+                    <span className="min-w-0 truncate" title={additionalTypeLabel(x.type)}>{x.type ? additionalTypeLabel(x.type) : "—"}</span>
+                    <span className="tabular-nums">{tmoney(x.amount)}</span>
+                    <span>
+                      <SecurityDue value={x.dueDate} released={!!t.securityReleasedOn} />
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SheetField>
           {t.securityDetails && (
-            <Field label="As recorded in the sheet" wide>
+            <SheetField label="As recorded in the sheet" wide>
               {t.securityDetails}
-            </Field>
+            </SheetField>
           )}
-        </Section>
+        </SheetSection>
 
-        <Section title="Schedule">
-          <Field label="Deadline">{tdate(t.deadline)}</Field>
-          <Field label="Next Follow Up">
+        <SheetSection id="schedule" title="Schedule">
+          <SheetField label="Deadline">{tdate(t.deadline)}</SheetField>
+          <SheetField label="Next Follow Up">
             <FollowUpBadge value={t.nextFollowUp} />
-          </Field>
+          </SheetField>
           {t.nextFollowUpNote && (
-            <Field label="Follow Up Remarks" wide>
+            <SheetField label="Follow Up Remarks" wide>
               {t.nextFollowUpNote}
-            </Field>
+            </SheetField>
           )}
-          <Field label="Duration">
+          <SheetField label="Duration">
             {tval(t.duration)}
             {t.durationMonths != null && <span className="text-gray-400"> ({t.durationMonths} mo)</span>}
-          </Field>
-          <Field label="Validity">
+          </SheetField>
+          <SheetField label="Validity">
             {tval(t.validity)}
             {t.validityDays != null && <span className="text-gray-400"> ({t.validityDays} d)</span>}
-          </Field>
-          <Field label="Pre-bid Info">{tval(t.preBidInfo)}</Field>
-          <Field label="Pre-bid Date">
+          </SheetField>
+          <SheetField label="Pre-bid Info">{tval(t.preBidInfo)}</SheetField>
+          <SheetField label="Pre-bid Date">
             <DateWithBadge value={t.preBidDate} />
-          </Field>
-          <Field label="Hardcopy Due">
+          </SheetField>
+          <SheetField label="Hardcopy Due">
             <DateWithBadge value={t.hardcopyDue} />
-          </Field>
-          <Field label="Tech Open">{tval(t.techOpen)}</Field>
-          <Field label="Price Open">{tval(t.priceOpen)}</Field>
-          <Field label="Bid Opening">{tdate(t.openingDate)}</Field>
-          <Field label="Submission Date">{tdate(t.submissionDate)}</Field>
-          <Field label="Due Date">{tdate(t.dueDate)}</Field>
-          <Field label="Date Received">{tdate(t.dateOfReceived)}</Field>
-          <Field label="Received Status">{tval(t.receivedStatus)}</Field>
-          <Field label="DLP">{tval(t.dlp)}</Field>
-        </Section>
+          </SheetField>
+          <SheetField label="Tech Open">{tdate(t.techOpen)}</SheetField>
+          <SheetField label="Price Open">{tdate(t.priceOpen)}</SheetField>
+          <SheetField label="Bid Opening">{tdate(t.openingDate)}</SheetField>
+          <SheetField label="Submission Date">{tdate(t.submissionDate)}</SheetField>
+          <SheetField label="Due Date">{tdate(t.dueDate)}</SheetField>
+          <SheetField label="Date Received">{tdate(t.dateOfReceived)}</SheetField>
+          <SheetField label="Received Status">{tval(t.receivedStatus)}</SheetField>
+          <SheetField label="DLP">{tval(t.dlp)}</SheetField>
+        </SheetSection>
 
-        <Section title="Eligibility">
-          <Field label="PQ Criteria">{tval(t.pqCriteria)}</Field>
-          <Field label="Class">{tval(t.classReq)}</Field>
-          <Field label="Lab Test">{tval(t.labTest)}</Field>
-          <Field label="Price Escalation">{tval(t.priceEscalation)}</Field>
+        <SheetSection id="eligibility" title="Eligibility">
+          <SheetField label="PQ Criteria">{tval(t.pqCriteria)}</SheetField>
+          <SheetField label="Class">{tval(t.classReq)}</SheetField>
+          <SheetField label="Lab Test">{tval(t.labTest)}</SheetField>
+          <SheetField label="Price Escalation">{tval(t.priceEscalation)}</SheetField>
           {t.source === "GEM" && (
             <>
-              <Field label="GeM Category">{tval(t.gemCategory)}</Field>
-              <Field label="MSME Relaxation">{tval(t.msmeRelaxation)}</Field>
-              <Field label="Experience & Turnover">{tval(t.experienceTurnover)}</Field>
-              <Field label="Eligibility Status">{tval(t.eligibilityStatus)}</Field>
+              <SheetField label="GeM Category">{tval(t.gemCategory)}</SheetField>
+              <SheetField label="MSME Relaxation">{tval(t.msmeRelaxation)}</SheetField>
+              <SheetField label="Experience & Turnover">{tval(t.experienceTurnover)}</SheetField>
+              <SheetField label="Eligibility Status">{tval(t.eligibilityStatus)}</SheetField>
             </>
           )}
-        </Section>
+        </SheetSection>
 
-        <Section title="Bid / Award">
-          <Field label="Firm">{tval(t.firm)}</Field>
-          <Field label="Price Bid Stage">{tval(t.priceBidStage)}</Field>
-        </Section>
+        <SheetSection id="bid" title="Bid / Award">
+          <SheetField label="Firm">{tval(t.firm)}</SheetField>
+          <SheetField label="Price Bid Stage">{tval(t.priceBidStage)}</SheetField>
+        </SheetSection>
 
         {/* Outcome intelligence — the part the spreadsheet has no answer for. */}
         {(t.lossReason || t.lossReasonLabel || t.l1Bidder || t.ourRank != null) && (
-          <Section title="Outcome">
-            <Field label="Loss Reason">
+          <SheetSection id="outcome" title="Outcome">
+            <SheetField label="Loss Reason">
               {t.lossReasonLabel ?? (t.lossReason ? LOSS_REASON_META[t.lossReason].label : "—")}
-            </Field>
-            <Field label="Our Rank">{t.ourRank == null ? "—" : `L${t.ourRank}`}</Field>
-            <Field label="L1 Bidder">{tval(t.l1Bidder)}</Field>
-            <Field label="L1 Value">{tmoney(t.l1Value)}</Field>
+            </SheetField>
+            <SheetField label="Our Rank">{t.ourRank == null ? "—" : `L${t.ourRank}`}</SheetField>
+            <SheetField label="L1 Bidder">{tval(t.l1Bidder)}</SheetField>
+            <SheetField label="L1 Value">{tmoney(t.l1Value)}</SheetField>
             {t.lossNote && (
-              <Field label="Note" wide>
+              <SheetField label="Note" wide>
                 {t.lossNote}
-              </Field>
+              </SheetField>
             )}
-          </Section>
+          </SheetSection>
         )}
 
-        <Section title="Location">
-          <Field label="Location" wide>{tval(t.location)}</Field>
-          <Field label="Office Address" wide>{tval(t.officeAddress)}</Field>
-        </Section>
+        <SheetSection id="location" title="Location">
+          <SheetField label="Location" wide>{tval(t.location)}</SheetField>
+          <SheetField label="Office Address" wide>{tval(t.officeAddress)}</SheetField>
+        </SheetSection>
 
         {/* Attachments */}
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <h4 className="text-[11px] font-semibold tracking-wide text-gray-400 uppercase">Attachments</h4>
+        <div className="border-t border-gray-100 pt-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h4 className="text-xs font-semibold tracking-wide text-gray-500 uppercase">Attachments</h4>
             <button
               onClick={() => fileRef.current?.click()}
               className="flex items-center gap-1 text-xs font-medium text-brand-accent hover:underline"
@@ -487,19 +514,19 @@ export function TenderDetailDrawer({
         </div>
 
         {(t.customFields ?? []).length > 0 && (
-          <Section title="Additional Fields">
+          <SheetSection id="extra" title="Additional Fields">
             {(t.customFields ?? []).map((cf) => (
-              <Field key={cf.id} label={cf.label || "—"}>
+              <SheetField key={cf.id} label={cf.label || "—"}>
                 {tval(cf.value)}
-              </Field>
+              </SheetField>
             ))}
-          </Section>
+          </SheetSection>
         )}
 
-        <Section title="Documents & Notes">
-          <Field label="Stage Documents" wide>{tval(t.stageDocuments)}</Field>
-          <Field label="Uploaded Documents" wide>{tval(t.uploadedDocuments)}</Field>
-          <Field label="View Documents" wide>
+        <SheetSection id="documents" title="Documents & Notes">
+          <SheetField label="Stage Documents" wide>{tval(t.stageDocuments)}</SheetField>
+          <SheetField label="Uploaded Documents" wide>{tval(t.uploadedDocuments)}</SheetField>
+          <SheetField label="View Documents" wide>
             {t.viewDocumentsUrl ? (
               <a
                 href={t.viewDocumentsUrl}
@@ -525,9 +552,9 @@ export function TenderDetailDrawer({
             ) : (
               "—"
             )}
-          </Field>
-          <Field label="Remarks" wide>{tval(t.remarks)}</Field>
-        </Section>
+          </SheetField>
+          <SheetField label="Remarks" wide>{tval(t.remarks)}</SheetField>
+        </SheetSection>
 
         {/* Last activity — the same feed Taskopad renders on a task, over this tender's own trail. */}
         <div className="rounded-xl border border-gray-100 bg-white p-3">
@@ -537,7 +564,7 @@ export function TenderDetailDrawer({
           </div>
           <TenderActivity tenderId={t.id} approval={t.approval} />
         </div>
-      </div>
+      </TenderSheet>
     </Drawer>
   );
 }
@@ -552,6 +579,17 @@ function DateWithBadge({ value }: { value?: string | null }) {
           {deadlineLabel(value)}
         </span>
       )}
+    </span>
+  );
+}
+
+/** A security deposit's due date, coloured by how close it is while the deposit is still held. */
+function SecurityDue({ value, released }: { value?: string | null; released: boolean }) {
+  if (!value) return <>—</>;
+  if (released) return <>{tdate(value)}</>;
+  return (
+    <span className={`text-xs ${SECURITY_DUE_TONE_CLASS[securityDueTone(value)]}`} title={dueHint(value)}>
+      {tdate(value)}
     </span>
   );
 }
@@ -571,29 +609,11 @@ function FollowUpBadge({ value }: { value?: string | null }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <h4 className="mb-2 text-[11px] font-semibold tracking-wide text-gray-400 uppercase">{title}</h4>
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3">{children}</div>
-    </div>
-  );
-}
-
-function Field({ label, children, wide }: { label: string; children: React.ReactNode; wide?: boolean }) {
-  return (
-    <div className={wide ? "col-span-2" : ""}>
-      <div className="text-[11px] text-gray-400">{label}</div>
-      <div className="mt-0.5 text-sm whitespace-pre-wrap text-gray-700">{children}</div>
-    </div>
-  );
-}
-
 /**
  * Variation / Tender Value / GST / TOTAL, with the total picked out: the sheet's own text for a
  * migrated tender, otherwise worked out with the client's formula. Neither gives the plain figure.
  */
-function ContractBreakup({ t }: { t: Tender }) {
+export function ContractBreakup({ t }: { t: Tender }) {
   const calc = contractCalc(t.estimatedCost, t.variancePct);
   const lines: [string, string][] = t.contractBreakup
     ? t.contractBreakup.split(/\n+/).flatMap((l) => {

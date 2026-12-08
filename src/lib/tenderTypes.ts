@@ -178,6 +178,13 @@ export interface Tender {
   contractBreakup?: string | null;
   securityDueDate?: string | null;
   additionalSecurityDueDate?: string | null;
+  /**
+   * Every additional security on the tender — a job can carry a performance guarantee *and* a
+   * retention, each with its own amount and due date. When this is set it is the truth; the three
+   * single `additionalSecurity*` fields only mirror the first entry for older readers. Read through
+   * `additionalSecuritiesOf`, which falls back to those fields on a tender saved before this existed.
+   */
+  additionalSecurities?: AdditionalSecurity[] | null;
   /** Files attached in-app (data URLs — UI-only until there is a backend to store them). */
   attachments?: TenderAttachment[];
   /** User-defined extra fields — the sheet has one-off columns per tender that no fixed schema covers. */
@@ -186,6 +193,14 @@ export interface Tender {
 
   /** Set when a WON tender has been promoted into the Project module. */
   projectId?: number | null;
+}
+
+/** One additional security lodged on a tender. `type` is free text — every department names it differently. */
+export interface AdditionalSecurity {
+  id: string;
+  type?: string | null;
+  amount?: number | null;
+  dueDate?: string | null;
 }
 
 /**

@@ -4,6 +4,7 @@ import { type ChangeEvent, type ComponentType, useEffect, useMemo, useState } fr
 import { AppShell } from "@/components/AppShell";
 import { MultiLevelApproval } from "@/components/settings/MultiLevelApproval";
 import { CompanySettings } from "@/components/settings/CompanySettings";
+import { ProjectTransfer } from "@/components/settings/ProjectTransfer";
 import { RoleEditor } from "@/components/settings/RoleEditor";
 import { Drawer, DrawerField } from "@/components/Drawer";
 import { Spinner } from "@/components/Spinner";
@@ -96,7 +97,10 @@ export default function SettingsPage() {
           {section === "Roles & Access" ? (
             <RolesAndAccess />
           ) : section === "Companies" ? (
-            <CompanySettings />
+            <>
+              <CompanySettings />
+              {isSuperAdmin && <ProjectTransfer />}
+            </>
           ) : section === "Recycle Bin" ? (
             isSuperAdmin ? <RecycleBin /> : null
           ) : (

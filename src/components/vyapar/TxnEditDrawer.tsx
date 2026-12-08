@@ -29,8 +29,10 @@ export function isCashBankEntry(t: CashBankTxn) {
  */
 export function TxnEditDrawer({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () => void; onSaved: () => void }) {
   if (isCashBankEntry(txn)) return <EditCashBankEntryDialog txn={txn} onClose={onClose} onDone={onSaved} />;
-  if (txn.source === "PAYMENT" || /^payment/i.test(txn.type)) return <PaymentEdit txn={txn} onClose={onClose} onSaved={onSaved} />;
-  return <DocumentEdit txn={txn} onClose={onClose} onSaved={onSaved} />;
+  if (txn.source === "PAYMENT" || /^payment/i.test(txn.type)) {
+    return <PaymentEditDrawer paymentId={txn.id} direction={txn.direction === "in" ? "IN" : "OUT"} onClose={onClose} onSaved={onSaved} />;
+  }
+  return <DocumentEditDrawer invoiceId={txn.id} label={txn.type} onClose={onClose} onSaved={onSaved} />;
 }
 
 function Loading({ title, error, onClose }: { title: string; error: string; onClose: () => void }) {
@@ -47,8 +49,18 @@ function Loading({ title, error, onClose }: { title: string; error: string; onCl
   );
 }
 
-function PaymentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () => void; onSaved: () => void }) {
-  const direction: "IN" | "OUT" = txn.direction === "in" ? "IN" : "OUT";
+/** Edit one saved payment in a drawer, wherever it was opened from. */
+export function PaymentEditDrawer({
+  paymentId,
+  direction,
+  onClose,
+  onSaved,
+}: {
+  paymentId: number;
+  direction: "IN" | "OUT";
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [data, setData] = useState<{ payment: Payment; parties: Party[] } | null>(null);
   const [error, setError] = useState("");
 
@@ -58,7 +70,7 @@ function PaymentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () 
     Promise.all([vyapar.getPayments(direction), vyapar.getParties()])
       .then(([payments, parties]) => {
         if (off) return;
-        const payment = payments.find((p) => p.id === txn.id);
+        const payment = payments.find((p) => p.id === paymentId);
         if (!payment) setError("This payment couldn't be found — it may have been deleted.");
         else setData({ payment, parties });
       })
@@ -66,7 +78,7 @@ function PaymentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () 
     return () => {
       off = true;
     };
-  }, [direction, txn.id]);
+  }, [direction, paymentId]);
 
   const title = direction === "IN" ? "Payment-In" : "Payment-Out";
   if (!data) return <Loading title={`Edit ${title}`} error={error} onClose={onClose} />;
@@ -82,24 +94,36 @@ function PaymentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () 
   );
 }
 
-function DocumentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: () => void; onSaved: () => void }) {
+/** Edit one saved bill / invoice / order in a drawer, wherever it was opened from. */
+export function DocumentEditDrawer({
+  invoiceId,
+  label,
+  onClose,
+  onSaved,
+}: {
+  invoiceId: number;
+  /** What to call it while loading — "Purchase", "Expense". */
+  label: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const [data, setData] = useState<{ doc: Invoice; parties: Party[]; items: Item[] } | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let off = false;
-    Promise.all([vyapar.getInvoice(txn.id), vyapar.getParties(), vyapar.getItems()])
+    Promise.all([vyapar.getInvoice(invoiceId), vyapar.getParties(), vyapar.getItems()])
       .then(([doc, parties, items]) => !off && setData({ doc, parties, items }))
-      .catch((e: unknown) => !off && setError(e instanceof Error ? e.message : `Couldn't open this ${txn.type}.`));
+      .catch((e: unknown) => !off && setError(e instanceof Error ? e.message : `Couldn't open this ${label}.`));
     return () => {
       off = true;
     };
-  }, [txn.id, txn.type]);
+  }, [invoiceId, label]);
 
   const approvalType = data ? (DOC_APPROVAL_TYPE[data.doc.docType] ?? null) : null;
   const { states: approvals } = useApprovalStates(approvalType, data ? [data.doc.id] : []);
 
-  if (!data) return <Loading title={`Edit ${txn.type}`} error={error} onClose={onClose} />;
+  if (!data) return <Loading title={`Edit ${label}`} error={error} onClose={onClose} />;
   // An expense is edited in the Expenses screen's own form. The sale/bill form called it a "Sale"
   // and, treating a part-paid expense with no party as a credit bill, refused to save it.
   if (data.doc.docType === "EXPENSE") {

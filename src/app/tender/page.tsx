@@ -20,12 +20,12 @@ import {
   DEADLINE_KIND_LABEL,
   bucketRows,
   competitorRows,
+  currentTenders,
   departmentRows,
   exposure,
   isEmdRecoverable,
   lossBreakdown,
   monthlySubmissions,
-  staleCount,
   successRate,
   upcomingDeadlines,
 } from "@/lib/tenderMetrics";
@@ -72,14 +72,16 @@ const BUCKET_ROUTE: Record<TenderBucket, string> = {
 };
 
 export default function TenderDashboard() {
-  const tenders = useTenderStore((s) => s.tenders);
+  const allTenders = useTenderStore((s) => s.tenders);
+  // Shortlisted tenders past their deadline leave every figure and list below on their own.
+  const tenders = useMemo(() => currentTenders(allTenders), [allTenders]);
+  const lapsed = allTenders.length - tenders.length;
 
   const rows = useMemo(() => bucketRows(tenders), [tenders]);
   const rate = useMemo(() => successRate(tenders), [tenders]);
   const money = useMemo(() => exposure(tenders), [tenders]);
   const months = useMemo(() => monthlySubmissions(tenders), [tenders]);
   const upcoming = useMemo(() => upcomingDeadlines(tenders, 14), [tenders]);
-  const stale = useMemo(() => staleCount(tenders), [tenders]);
   const losses = useMemo(() => lossBreakdown(tenders), [tenders]);
   const competitors = useMemo(() => competitorRows(tenders), [tenders]);
   const departments = useMemo(() => departmentRows(tenders), [tenders]);
@@ -105,7 +107,7 @@ export default function TenderDashboard() {
     [rows],
   );
 
-  const overdue = upcoming.filter((u) => u.days < 0).length;
+  const dueToday = upcoming.filter((u) => u.days === 0).length;
 
   /** KAN-165: every figure opens the tenders behind it. */
   const [drill, setDrill] = useState<Drill | null>(null);
@@ -120,6 +122,14 @@ export default function TenderDashboard() {
           <p className="text-sm text-gray-500">
             {totals.count} tenders · {inr(totals.estimated)} estimated · {inr(totals.contract)} contracted
           </p>
+          {lapsed > 0 && (
+            <p className="mt-0.5 text-xs text-gray-400">
+              {lapsed} shortlisted tender{lapsed === 1 ? "" : "s"} past the bid deadline {lapsed === 1 ? "is" : "are"} left out.{" "}
+              <Link href="/tender/sorting?lapsed=LAPSED" className="font-medium text-brand-accent hover:underline">
+                See them
+              </Link>
+            </p>
+          )}
         </div>
 
         {/* KPI row */}
@@ -150,8 +160,8 @@ export default function TenderDashboard() {
           <StatCard
             label="Due in 14 days"
             value={upcoming.length}
-            hint={overdue ? `${overdue} already overdue` : "Nothing overdue"}
-            accent={overdue ? "rose" : "gray"}
+            hint={dueToday ? `${dueToday} due today` : "Upcoming only"}
+            accent={dueToday ? "rose" : "gray"}
             icon={CalendarClock}
             onClick={() =>
               show({
@@ -289,8 +299,8 @@ export default function TenderDashboard() {
               value={money.emdBlocked}
               icon={Landmark}
               tone="amber"
-              hint="Paid, not yet released, on live or won bids."
-              onClick={() => show({ title: "EMD blocked", subtitle: "Paid and not yet released, by tender and project.", rows: emdBlockedRows(tenders), amountLabel: "EMD" })}
+              hint="Paid and not yet released — lost bids included until their refund is recorded."
+              onClick={() => show({ title: "EMD blocked", subtitle: "Paid and not yet released, by tender and project. A lost bid stays here until its EMD is marked released.", rows: emdBlockedRows(tenders), amountLabel: "EMD" })}
             />
             <MoneyCard
               label="Security deposits"
@@ -332,24 +342,25 @@ export default function TenderDashboard() {
             />
             <Breakdown
               title="Security by instrument"
-              rows={(Object.keys(SECURITY_TYPE_META) as SecurityType[])
-                .flatMap((t) => [
-                  {
-                    label: `${SECURITY_TYPE_META[t].label} — security`,
-                    value: money.securityByType[t],
-                    due: money.securityDueByType[t],
+              rows={[
+                ...(Object.keys(SECURITY_TYPE_META) as SecurityType[]).map((t) => ({
+                  label: `${SECURITY_TYPE_META[t].label} — security`,
+                  value: money.securityByType[t],
+                  due: money.securityDueByType[t] as string | undefined,
+                  onClick: () =>
+                    show({ title: `${SECURITY_TYPE_META[t].label} — security`, subtitle: "Which project each deposit is blocked in.", rows: securityRows(tenders, t, "security"), amountLabel: "Held" }),
+                })),
+                // Additional securities are free text, so the rows come from whatever the tenders hold.
+                ...Object.keys(money.additionalByType)
+                  .sort((a, b) => a.localeCompare(b))
+                  .map((name) => ({
+                    label: `${name} — additional`,
+                    value: money.additionalByType[name],
+                    due: money.additionalDueByType[name] as string | undefined,
                     onClick: () =>
-                      show({ title: `${SECURITY_TYPE_META[t].label} — security`, subtitle: "Which project each deposit is blocked in.", rows: securityRows(tenders, t, "security"), amountLabel: "Held" }),
-                  },
-                  {
-                    label: `${SECURITY_TYPE_META[t].label} — additional`,
-                    value: money.additionalByType[t],
-                    due: money.additionalDueByType[t],
-                    onClick: () =>
-                      show({ title: `${SECURITY_TYPE_META[t].label} — additional security`, subtitle: "Which project each deposit is blocked in.", rows: securityRows(tenders, t, "additional"), amountLabel: "Held" }),
-                  },
-                ])
-                .filter((r) => r.value > 0)}
+                      show({ title: `${name} — additional security`, subtitle: "Which project each deposit is blocked in.", rows: securityRows(tenders, name, "additional"), amountLabel: "Held" }),
+                  })),
+              ].filter((r) => r.value > 0)}
               total={money.securityBlocked}
             />
             <Breakdown
@@ -370,7 +381,7 @@ export default function TenderDashboard() {
         {recoverable.length > 0 && (
           <Panel
             title="EMD to recover"
-            subtitle="Paid on tenders that are already lost or cancelled, with no refund recorded. The workbook never tracked releases at all."
+            subtitle="The part of the blocked EMD that sits on tenders already lost or cancelled, with no refund recorded. Mark it released once the money is back."
             accent="rose"
           >
             <div className="mb-3 flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-inset ring-rose-600/20">
@@ -433,11 +444,7 @@ export default function TenderDashboard() {
         <div className="grid gap-4 xl:grid-cols-2">
           <Panel
             title="Next 14 days"
-            subtitle={
-              stale > 0
-                ? `Deadlines, hardcopy dispatch, pre-bid meetings and openings on live tenders. ${stale} tender${stale === 1 ? "" : "s"} went past their deadline over a month ago and are hidden — close them.`
-                : "Bid deadlines, hardcopy dispatch, pre-bid meetings and openings on live tenders."
-            }
+            subtitle="Bid deadlines, hardcopy dispatch, pre-bid meetings and openings on live tenders. A date drops off the list once it has passed."
           >
             {upcoming.length === 0 ? (
               <p className="text-sm text-gray-400">Nothing due in the next fortnight.</p>

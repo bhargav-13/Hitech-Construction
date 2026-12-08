@@ -10,18 +10,21 @@ import { tenderImportConfig } from "@/lib/tenderImportConfigs";
 import { useTableSort } from "@/lib/useTableSort";
 import { useTenderStore } from "@/lib/tenderStore";
 import { EMD_MODE_META, EMD_STATE_META, type Tender } from "@/lib/tenderTypes";
-import { bucketOf, exposure, isEmdBlocked, isEmdRecoverable } from "@/lib/tenderMetrics";
+import { bucketOf, currentTenders, exposure, isEmdBlocked, isEmdRecoverable } from "@/lib/tenderMetrics";
 import { BUCKET_META } from "@/lib/tenderTypes";
 import { tdate, tiso, tmoney, tval } from "@/lib/tenderHelpers";
 import { exportTenders } from "@/lib/tenderExcel";
 import { inr } from "@/lib/format";
 import { Download, Landmark, Pencil, Plus, Search, Undo2, Upload } from "lucide-react";
 
+/** Still being bid on — "not yet paid" means nothing on a tender that is already decided. */
+const isLive = (t: Tender) => t.stage === "SORTING" || t.stage === "RESEARCH" || t.stage === "APPLIED";
+
 type Filter = "BLOCKED" | "RECOVERABLE" | "RELEASED" | "PENDING" | "ALL";
 
 const FILTERS: { key: Filter; label: string; hint: string }[] = [
-  { key: "BLOCKED", label: "Blocked", hint: "Paid on live or won tenders" },
-  { key: "RECOVERABLE", label: "To recover", hint: "Decided against us, no refund recorded" },
+  { key: "BLOCKED", label: "Blocked", hint: "Every EMD paid and not yet released, lost bids included" },
+  { key: "RECOVERABLE", label: "To recover", hint: "The blocked EMDs on lost or cancelled tenders — refund due" },
   { key: "PENDING", label: "Not yet paid", hint: "Still in the pipeline" },
   { key: "RELEASED", label: "Released", hint: "Refund recorded" },
   { key: "ALL", label: "All", hint: "" },
@@ -35,7 +38,9 @@ const FILTERS: { key: Filter; label: string; hint: string }[] = [
  * releasing an EMD here is what removes it from the dashboard's blocked figure.
  */
 export default function TenderEmdPage() {
-  const tenders = useTenderStore((s) => s.tenders);
+  const allTenders = useTenderStore((s) => s.tenders);
+  // Same rule as the dashboard: a shortlisted tender past its deadline is not money we will furnish.
+  const tenders = useMemo(() => currentTenders(allTenders), [allTenders]);
   const updateTender = useTenderStore((s) => s.updateTender);
   const addTender = useTenderStore((s) => s.addTender);
   const [filter, setFilter] = useState<Filter>("BLOCKED");
@@ -53,10 +58,10 @@ export default function TenderEmdPage() {
       if (t.emd == null) return false;
       const match =
         filter === "ALL" ||
-        (filter === "BLOCKED" && isEmdBlocked(t) && !isEmdRecoverable(t)) ||
+        (filter === "BLOCKED" && isEmdBlocked(t)) ||
         (filter === "RECOVERABLE" && isEmdRecoverable(t)) ||
         (filter === "RELEASED" && (t.emdState === "RELEASED" || !!t.emdReleasedOn)) ||
-        (filter === "PENDING" && t.emdState === "PENDING");
+        (filter === "PENDING" && t.emdState === "PENDING" && isLive(t));
       if (!match) return false;
       if (!q) return true;
       return (
@@ -122,8 +127,8 @@ export default function TenderEmdPage() {
         </div>
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Card label="Blocked" value={money.emdBlocked} tone="amber" hint="Live and won bids" />
-          <Card label="To recover" value={money.emdRecoverable} tone="rose" hint="Lost or cancelled, unrefunded" />
+          <Card label="Blocked" value={money.emdBlocked} tone="amber" hint="All paid, not yet released" />
+          <Card label="To recover" value={money.emdRecoverable} tone="rose" hint="Of the blocked: lost or cancelled" />
           <Card label="Locked in live bids" value={money.emdLocked} tone="gray" hint="Awaiting an outcome" />
           <Card label="Required ahead" value={money.emdRequired} tone="gray" hint="Pipeline tenders not yet paid" />
         </div>

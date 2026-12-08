@@ -7,7 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { useUiStore } from "@/lib/uiStore";
 import { useTenderStore } from "@/lib/tenderStore";
 import { getAccessToken } from "@/lib/api";
-import { dueSoonCount, exposure } from "@/lib/tenderMetrics";
+import { dueSoonCount, isEmdRecoverable } from "@/lib/tenderMetrics";
 import { TENDER_NAV } from "@/lib/tenderConfig";
 import { filterNav, useCan } from "@/lib/permissions";
 import type { TenderNavNode } from "@/lib/tenderConfig";
@@ -71,13 +71,12 @@ export function TenderShell({ children }: { children: React.ReactNode }) {
   }, [backend, hydrateFromBackend]);
 
   const badges = useMemo(() => {
-    const recoverable = exposure(tenders).emdRecoverable;
     return {
       "due:SORTING": dueSoonCount(tenders, "SORTING"),
       "due:RESEARCH": dueSoonCount(tenders, "RESEARCH"),
       "due:APPLIED": dueSoonCount(tenders, "APPLIED"),
       "due:PIPELINE": dueSoonCount(tenders, "SORTING") + dueSoonCount(tenders, "RESEARCH"),
-      emd: recoverable > 0 ? tenders.filter((t) => t.emdState === "PAID" && !t.emdReleasedOn && (t.stage === "LOST")).length : 0,
+      emd: tenders.filter(isEmdRecoverable).length,
       approvals: tenders.filter((t) => t.pendingStage && t.canActNow).length,
     };
   }, [tenders]);

@@ -29,6 +29,7 @@ import {
   parseSecurityDetails,
   parseValidityDays,
   tdate,
+  additionalSecuritiesOf,
 } from "./tenderHelpers";
 import { bucketOf } from "./tenderMetrics";
 import { BUCKET_META, EMD_MODE_META } from "./tenderTypes";
@@ -333,7 +334,7 @@ function tenderRow(t: Tender, index: number) {
     "EMD EXPIRY": t.emdExpiry ?? "",
     "SECURITY TYPE": t.securityType ?? "",
     "SECURITY AMOUNT": t.securityAmount ?? "",
-    "ADDITIONAL SECURITY": t.additionalSecurityAmount ?? "",
+    "ADDITIONAL SECURITY": additionalSecuritiesOf(t).reduce((s, x) => s + (x.amount ?? 0), 0) || "",
     "BG CHARGES": t.bgCharges ?? "",
     "NEXT FOLLOW UP": t.nextFollowUp ?? "",
     "DATE OF SUBMISSION": t.submissionDate ?? "",

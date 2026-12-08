@@ -185,6 +185,7 @@ export function InvoiceBuilder({
   initialAttachment,
   autoScan = false,
   prefill,
+  initialParty,
   approvalType,
   approval,
   lock,
@@ -227,6 +228,8 @@ export function InvoiceBuilder({
    * Only meaningful on a new document: an `existing` one already has its own values, and they win.
    */
   prefill?: PoDraft;
+  /** Opened from a party's own panel: a new document starts on that party. */
+  initialParty?: { id: number; name: string } | null;
   /** Approval chain this document type runs on, and where this document stands on it. */
   approvalType?: string | null;
   approval?: ApprovalState;
@@ -350,13 +353,13 @@ export function InvoiceBuilder({
   // Sales default to cash (fully received); purchases default to unpaid until a Paid amount is entered.
   const [isCash, setIsCash] = useState(existing?.isCash ?? docType !== "PURCHASE");
   const [partyId, setPartyId] = useState(
-    existing?.partyId ? String(existing.partyId) : prefill?.partyId ? String(prefill.partyId) : ""
+    existing?.partyId ? String(existing.partyId) : prefill?.partyId ? String(prefill.partyId) : initialParty ? String(initialParty.id) : ""
   );
   /** What's typed in the party box — kept apart from `partyId` so free text can be searched. */
   // A walk-in cash document has no party, only the name typed at the counter (billingName). Start
   // the box with it, or re-saving the document would quietly wipe that name.
   const [partyText, setPartyText] = useState(
-    existing?.partyName ?? existing?.billingName ?? prefill?.partyName ?? ""
+    existing?.partyName ?? existing?.billingName ?? prefill?.partyName ?? initialParty?.name ?? ""
   );
   // Inline creation, so an unknown item or party doesn't force the document to be abandoned.
   const [creatingItem, setCreatingItem] = useState<{ idx: number; name: string } | null>(null);

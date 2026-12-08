@@ -529,6 +529,8 @@ export function PaymentForm({
   title,
   parties,
   initialMode,
+  initialPartyId,
+  initialProjectId,
   existing,
   onClose,
   onSaved,
@@ -536,6 +538,9 @@ export function PaymentForm({
   direction: "IN" | "OUT";
   title: string;
   parties: Party[];
+  /** Opened from a party's own panel: the party (and the project it was opened on) come filled in. */
+  initialPartyId?: number | null;
+  initialProjectId?: number | null;
   /** Payment Type to open on — the bank account a "Bank to Party" shortcut came from. */
   initialMode?: string | null;
   /** Given = edit this saved payment (KAN-116). Party and bill links stay as they are. */
@@ -543,7 +548,9 @@ export function PaymentForm({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [partyId, setPartyId] = useState(existing?.partyId != null ? String(existing.partyId) : "");
+  const [partyId, setPartyId] = useState(
+    existing?.partyId != null ? String(existing.partyId) : initialPartyId != null ? String(initialPartyId) : ""
+  );
   const [amount, setAmount] = useState(existing?.amount ?? 0);
   const [mode, setMode] = useState(existing?.mode || initialMode || "Cash");
   // Vyapar-21: a free-text Description replaces Reference No. on payments (saved as `notes`).
@@ -554,7 +561,9 @@ export function PaymentForm({
   const projectId = useVyaparProjectId();
   const { projects } = useProjects();
   const [selectedProjectId, setSelectedProjectId] = useState(
-    existing ? (existing.projectId != null ? String(existing.projectId) : "") : projectId != null ? String(projectId) : ""
+    existing
+      ? existing.projectId != null ? String(existing.projectId) : ""
+      : initialProjectId != null ? String(initialProjectId) : projectId != null ? String(projectId) : ""
   );
   const paymentTypeOptions = usePaymentTypeOptions();
   const bankAccountFor = useBankAccountResolver();

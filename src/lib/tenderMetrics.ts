@@ -8,7 +8,7 @@
  */
 import type { EmdMode, SecurityType, Tender, TenderBucket, LossReason } from "./tenderTypes";
 import { BUCKET_ORDER } from "./tenderTypes";
-import { tmonthKey, tmonthLabel, tdays } from "./tenderHelpers";
+import { additionalSecuritiesOf, additionalTypeLabel, tmonthKey, tmonthLabel, tdays } from "./tenderHelpers";
 
 /**
  * Map a tender onto one of the client's eight reporting buckets. Their sheet separates
@@ -19,11 +19,32 @@ export function bucketOf(t: Tender): TenderBucket {
   if (t.stage === "SORTING") return "SHORTLISTED";
   if (t.stage === "RESEARCH") return "UNDER_RESEARCH";
   if (t.status === "RETENDERED" || t.status === "CANCELLED") return "CANCELLED_RETENDERED";
+  // Lost by stage *or* by status. A tender whose status was set to Lost / Disqualified while its
+  // stage still read Applied used to fall through to "Applied", and its EMD counted as blocked.
+  if (t.stage === "LOST" || t.status === "LOST" || t.status === "TECH_DISQUALIFIED") return "LOST";
   if (t.status === "COMPLETED") return "COMPLETED";
   if (t.stage === "WON") return "WON";
-  if (t.stage === "LOST") return "LOST";
   if (t.status === "SUBMITTED" || t.status === "TECH_OPENED" || t.status === "TECH_QUALIFIED") return "UNDER_REVIEW";
   return "APPLIED";
+}
+
+/**
+ * A shortlisted tender whose bid deadline has already gone by. Nobody closes these by hand — the
+ * client's sheet simply hides them — so they drop out of every count, total and list on their own
+ * the day after the deadline. A tender with no (or an unreadable) deadline stays: we cannot tell.
+ * The Sorting list still has them under its "Lapsed" filter.
+ */
+export function isLapsedShortlist(t: Tender): boolean {
+  if (t.stage !== "SORTING") return false;
+  // Money already paid out never disappears from view, whatever the date says.
+  if (t.emdState === "PAID" && !t.emdReleasedOn) return false;
+  const n = tdays(t.deadline);
+  return n != null && n < 0;
+}
+
+/** The tenders the dashboard, the EMD register and the rail badges work from. */
+export function currentTenders(tenders: Tender[]): Tender[] {
+  return tenders.filter((t) => !isLapsedShortlist(t));
 }
 
 export interface BucketRow {
@@ -96,9 +117,10 @@ export function successRate(tenders: Tender[]): SuccessRate {
 
 export interface Exposure {
   /**
-   * EMD paid, not released, on a tender that is still live or won — the headline "money blocked"
-   * figure, matching the client's "Total block EMD". Money sitting against a *lost* bid is
-   * refundable and is reported as `emdRecoverable` instead, so the two never get confused.
+   * Every EMD that is paid and not yet released — the headline "money blocked" figure. That
+   * includes a bid we lost: until the refund is recorded the money is still out, and the client
+   * asked for it to count. The lost / cancelled part of it is also reported on its own as
+   * `emdRecoverable`, which is therefore a *part of* this figure, not an addition to it.
    */
   emdBlocked: number;
   emdByMode: Record<EmdMode, number>;
@@ -107,14 +129,14 @@ export interface Exposure {
   /** EMD we will have to furnish on tenders still in the pipeline (the sheet's "Required EMD"). */
   emdRequired: number;
   /**
-   * Paid EMD on a decided (lost / cancelled) tender with no recorded release. The workbook never
-   * tracked refunds at all, so this is money nobody is chasing — the list is worth real cash.
+   * The part of {@link emdBlocked} sitting on a decided (lost / cancelled) tender with no recorded
+   * release. The workbook never tracked refunds at all, so this is money nobody is chasing.
    */
   emdRecoverable: number;
   securityByType: Record<SecurityType, number>;
   /**
-   * Keyed by whatever the tender calls its additional security — free text, so this map is open
-   * rather than one entry per {@link SecurityType}.
+   * Keyed by the display name of whatever the tender calls its additional security — free text,
+   * so this map is open rather than one entry per {@link SecurityType}.
    */
   additionalByType: Record<string, number>;
   /** Earliest due date (ISO) of the security still held, per instrument — the next one to act on. */
@@ -176,13 +198,10 @@ export function exposure(tenders: Tender[]): Exposure {
     const pipeline = bucket === "SHORTLISTED" || bucket === "UNDER_RESEARCH";
 
     if (isEmdBlocked(t)) {
-      if (isEmdRecoverable(t)) {
-        e.emdRecoverable += amount;
-      } else {
-        e.emdBlocked += amount;
-        if (t.emdMode) e.emdByMode[t.emdMode] += amount;
-        if (bucket === "UNDER_REVIEW" || bucket === "APPLIED") e.emdLocked += amount;
-      }
+      e.emdBlocked += amount;
+      if (t.emdMode) e.emdByMode[t.emdMode] += amount;
+      if (isEmdRecoverable(t)) e.emdRecoverable += amount;
+      else if (bucket === "UNDER_REVIEW" || bucket === "APPLIED") e.emdLocked += amount;
     } else if (pipeline) {
       e.emdRequired += amount;
     }
@@ -193,12 +212,13 @@ export function exposure(tenders: Tender[]): Exposure {
         e.securityBlocked += t.securityAmount;
         e.securityDueByType[t.securityType] = earlierIso(e.securityDueByType[t.securityType], t.securityDueDate);
       }
-      if (t.additionalSecurityType && t.additionalSecurityAmount) {
-        e.additionalByType[t.additionalSecurityType] =
-          (e.additionalByType[t.additionalSecurityType] ?? 0) + t.additionalSecurityAmount;
-        e.securityBlocked += t.additionalSecurityAmount;
-        const due = earlierIso(e.additionalDueByType[t.additionalSecurityType], t.additionalSecurityDueDate);
-        if (due) e.additionalDueByType[t.additionalSecurityType] = due;
+      for (const extra of additionalSecuritiesOf(t)) {
+        if (!extra.amount) continue;
+        const key = additionalTypeLabel(extra.type);
+        e.additionalByType[key] = (e.additionalByType[key] ?? 0) + extra.amount;
+        e.securityBlocked += extra.amount;
+        const due = earlierIso(e.additionalDueByType[key], extra.dueDate);
+        if (due) e.additionalDueByType[key] = due;
       }
     }
     e.bgCharges += t.bgCharges ?? 0;
@@ -296,32 +316,19 @@ export function deadlineItems(tenders: Tender[]): DeadlineItem[] {
 }
 
 /**
- * How far back an overdue item is still worth showing. Anything older than this is a stale row
- * somebody forgot to close, not a deadline — without the floor a long-lived sheet buries the next
- * fortnight under a year of expired tenders.
+ * Items due from today up to `days` ahead. Anything whose date has passed drops off on its own —
+ * the list is for what still needs doing, and a year of expired rows used to bury the next fortnight.
  */
-const OVERDUE_GRACE_DAYS = 30;
-
-/** Items due within the next `days` days, plus anything that went overdue in the last month. */
 export function upcomingDeadlines(tenders: Tender[], days = 14): DeadlineItem[] {
-  return deadlineItems(tenders).filter((i) => i.days <= days && i.days >= -OVERDUE_GRACE_DAYS);
+  return deadlineItems(tenders).filter((i) => i.days <= days && i.days >= 0);
 }
 
-/** Count of live tenders closing within `days` (or recently overdue) — drives the nav badge. */
+/** Count of live tenders closing within `days` — drives the nav badge. */
 export function dueSoonCount(tenders: Tender[], stage: Tender["stage"], days = 7): number {
   return tenders.filter((t) => {
     if (t.stage !== stage) return false;
     const n = tdays(t.deadline);
-    return n != null && n <= days && n >= -OVERDUE_GRACE_DAYS;
-  }).length;
-}
-
-/** Live tenders whose deadline passed more than a month ago — they should have been closed. */
-export function staleCount(tenders: Tender[]): number {
-  return tenders.filter((t) => {
-    if (!LIVE_STAGES.has(t.stage)) return false;
-    const n = tdays(t.deadline);
-    return n != null && n < -OVERDUE_GRACE_DAYS;
+    return n != null && n <= days && n >= 0;
   }).length;
 }
 

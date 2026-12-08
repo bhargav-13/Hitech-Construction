@@ -1,5 +1,6 @@
 import { inr } from "./format";
-import type { EmdMode, EmdState, SecurityType, TenderMilestones, TenderPriority, TrackerStep } from "./tenderTypes";
+import type { AdditionalSecurity, EmdMode, EmdState, SecurityType, Tender, TenderMilestones, TenderPriority, TrackerStep } from "./tenderTypes";
+import { SECURITY_TYPE_META } from "./tenderTypes";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -26,6 +27,29 @@ export function contractCalc(estimated?: number | null, variancePct?: number | n
   if (!estimated || !variancePct) return null;
   const tenderValue = estimated * (1 + variancePct / 100);
   return { variation: (estimated * variancePct) / 100, tenderValue, gst: tenderValue * 0.18, total: tenderValue * 1.18 };
+}
+
+/**
+ * The additional securities on a tender. The list when the tender has one; otherwise the single
+ * legacy type / amount / due date as a one-item list, so every reader handles both shapes the same.
+ */
+export function additionalSecuritiesOf(t: Partial<Tender>): AdditionalSecurity[] {
+  if (Array.isArray(t.additionalSecurities)) return t.additionalSecurities;
+  if (!t.additionalSecurityType && t.additionalSecurityAmount == null && !t.additionalSecurityDueDate) return [];
+  return [
+    {
+      id: "legacy",
+      type: t.additionalSecurityType ?? null,
+      amount: t.additionalSecurityAmount ?? null,
+      dueDate: t.additionalSecurityDueDate ?? null,
+    },
+  ];
+}
+
+/** "FDR" and "F.D.R." are the same instrument: the workbook stored codes, the form stores names. */
+export function additionalTypeLabel(type?: string | null): string {
+  if (!type) return "Additional security";
+  return (SECURITY_TYPE_META as Record<string, { label: string } | undefined>)[type]?.label ?? type;
 }
 
 /** Plain text with an em-dash fallback. */
