@@ -99,7 +99,8 @@ export default function PartiesPage() {
     try {
       const [list, users, loanList, reimbList] = await Promise.all([
         vyapar.getParties(undefined, projectId, true),
-        api.getUsers(0, 500).then((r) => r.content).catch(() => [] as UserResponse[]),
+        // An inactive member is hidden everywhere until made Active again.
+        api.getUsers(0, 500).then((r) => r.content.filter((u) => !u.isInactive)).catch(() => [] as UserResponse[]),
         getAllLoans().catch(() => [] as PayrollLoan[]),
         getAllReimbursements().catch(() => [] as PayrollReimbursement[]),
       ]);
