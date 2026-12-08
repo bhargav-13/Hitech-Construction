@@ -87,7 +87,8 @@ export function useLibraryParties(projectId?: number) {
               vyapar.getProjectPartyMembers(projectId).catch(() => [] as number[]),
             ]),
       ]);
-      let users = usersRes.content;
+      // Settings ▸ Members still lists an inactive member (to make them Active); here they are hidden.
+      let users = usersRes.content.filter((u) => !u.isInactive);
       let vyaparParties = vyaparRes;
       if (scope) {
         const [memberIds, own, directory] = scope;
