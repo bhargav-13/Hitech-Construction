@@ -16,7 +16,9 @@ import type { LeaveChoice } from "@/components/payroll/AttendanceActions";
 import { AttendanceImportDialog } from "@/components/payroll/AttendanceImportDialog";
 import { PendingPunches } from "@/components/payroll/PendingPunches";
 import { DayAdjustmentsPanel } from "@/components/payroll/DayAdjustments";
-import { useLeavePolicies, usePayrollProfiles, useShifts } from "@/lib/usePayrollSetup";
+import { useHolidayPolicies, useLeavePolicies, usePayrollProfiles, useShifts } from "@/lib/usePayrollSetup";
+import { isMonthlySalaried, paidRestDays } from "@/lib/paidRestDays";
+import { todayIST } from "@/lib/datetime";
 import { payGroupOf, PAY_GROUP_ORDER } from "@/lib/payrollGroups";
 import { inr } from "@/lib/format";
 import { AlertTriangle,
@@ -206,6 +208,7 @@ export default function AttendancePage() {
             rows={rows}
             totalDays={range.totalDays}
             monthKey={`${year}-${pad(monthIdx + 1)}`}
+            profiles={profiles}
             onOpenCalendar={openCalendar}
           />
         )}
@@ -629,11 +632,17 @@ function summarize(rows: AttendanceApiResponse[]): MusterSummary {
     s.overtime += Number(r.overtimeHours ?? 0);
     s.fine += Number(r.fineHours ?? 0);
     switch (r.code) {
-      case "P": s.present++; s.payableDays += 1; break;
-      case "HD": s.halfDay++; s.payableDays += 0.5; break;
-      case "PL": s.paidLeave++; s.payableDays += 1; break;
-      case "A": s.absent++; break;
-      case "WO": s.weekOff++; break; // weekly offs are not payable
+      // Paid days per row are the server's figure (same as the payroll run): short days, half days
+      // paid by hours and On Duty included. The plain code value is only a fallback.
+      case "P": s.present++; s.payableDays += Number(r.payableDays ?? 1); break;
+      case "OD": s.payableDays += Number(r.payableDays ?? 1); break;
+      case "HD": s.halfDay++; s.payableDays += Number(r.payableDays ?? 0.5); break;
+      case "PL": s.paidLeave++; s.payableDays += Number(r.payableDays ?? 1); break;
+      // An Absent day with hours worked (a short day) still pays those hours, as in the run.
+      case "A": s.absent++; s.payableDays += Number(r.payableDays ?? 0); break;
+      // Paid or not per the member's shift / holiday calendar — the server's figure, as the run.
+      case "WO": s.weekOff++; s.payableDays += Number(r.payableDays ?? 0); break;
+      case "H": s.payableDays += Number(r.payableDays ?? 0); break;
       case "NM": s.unmarked++; break;
     }
   }
@@ -646,22 +655,48 @@ function MonthView({
   rows,
   totalDays,
   monthKey,
+  profiles,
   onOpenCalendar,
 }: {
   members: UserResponse[];
   rows: AttendanceApiResponse[];
   totalDays: number;
   monthKey: string;
+  profiles: Record<number, PayrollProfileResponse>;
   onOpenCalendar: (m: UserResponse) => void;
 }) {
+  const { shifts } = useShifts();
+  const { holidayPolicies } = useHolidayPolicies();
   const byMember = useMemo(() => {
     const map = new Map<number, AttendanceApiResponse[]>();
     for (const r of rows) {
       if (!map.has(r.userId)) map.set(r.userId, []);
       map.get(r.userId)!.push(r);
     }
-    return members.map((m) => ({ member: m, s: summarize(map.get(m.id) ?? []) }));
-  }, [rows, members]);
+    const [y, mo] = monthKey.split("-").map(Number);
+    const from = `${monthKey}-01`;
+    const to = `${monthKey}-${pad(new Date(y, mo, 0).getDate())}`;
+    const today = todayIST();
+    return members.map((m) => {
+      const mine = map.get(m.id) ?? [];
+      const s = summarize(mine);
+      // Sundays / weekly offs and festival holidays the payroll run pays, unmarked ones included.
+      const prof = profiles[m.id];
+      const assigned = holidayPolicies.find((h) => h.id === prof?.holidayPolicyId);
+      const policy = !assigned ? null : assigned.year === y ? assigned
+        : holidayPolicies.find((h) => h.year === y && h.name === assigned.name) ?? null;
+      const rest = paidRestDays({
+        from, to, today,
+        monthly: isMonthlySalaried(prof),
+        shift: shifts.find((x) => x.id === prof?.shiftId) ?? null,
+        holidays: (policy?.holidays ?? []).filter((h) => h.date.startsWith(monthKey)),
+        holidaysPaid: policy?.holidaysPaid ?? true,
+        byDate: new Map(mine.map((r) => [r.date, r])),
+      });
+      s.payableDays += rest.weekOffs + rest.holidays;
+      return { member: m, s, rest };
+    });
+  }, [rows, members, monthKey, profiles, shifts, holidayPolicies]);
 
   const { sorted: musterRows, sortKey, sortDir, toggle: sortBy } = useTableSort(byMember, MUSTER_SORT, { key: "name" });
   const exportHead = ["Member", "Present", "Absent", "Half Day", "Paid Leave", "Week Off", "Unmarked", "Overtime", "Fine", "Payable Days"];
@@ -691,7 +726,7 @@ function MonthView({
             </tr>
           </thead>
           <tbody>
-            {musterRows.map(({ member, s }) => (
+            {musterRows.map(({ member, s, rest }) => (
               <tr
                 key={member.id}
                 onClick={() => onOpenCalendar(member)}
@@ -718,7 +753,12 @@ function MonthView({
                 <MusterCell code="NM" value={s.unmarked} />
                 <td className="px-3 py-2.5 text-right text-gray-700">{s.overtime.toFixed(1)}</td>
                 <td className="px-3 py-2.5 text-right text-gray-500">{s.fine.toFixed(1)}</td>
-                <td className="px-3 py-2.5 text-right font-semibold text-gray-900">{s.payableDays} / {totalDays}</td>
+                <td
+                  className="px-3 py-2.5 text-right font-semibold text-gray-900"
+                  title={rest.weekOffs + rest.holidays > 0 ? `Includes ${rest.weekOffs} paid week off(s) and ${rest.holidays} paid holiday(s)` : undefined}
+                >
+                  {Math.round(s.payableDays * 10) / 10} / {totalDays}
+                </td>
               </tr>
             ))}
           </tbody>

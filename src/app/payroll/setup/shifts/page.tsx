@@ -120,6 +120,7 @@ export default function ShiftsPage() {
                   {Object.entries(parseAlt(s.alternateOffs)).map(([d, w]) => (
                     <span key={`alt-${d}`} className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-600">{w.map(ordinal).join(" & ")} {DAYS[Number(d)]} off</span>
                   ))}
+                  {s.weeklyOffs.length > 0 && (s.weeklyOffPaid ?? true) && <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">Paid week off</span>}
                   <span className="rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-500">{s.graceMinutes}m grace</span>
                   {s.lateFineMode && s.lateFineMode !== "NONE" && <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">Late fine</span>}
                   {s.earlyFineMode && s.earlyFineMode !== "NONE" && <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">Early-exit fine</span>}
@@ -193,6 +194,7 @@ function ShiftDrawer({
   const [earlyMode, setEarlyMode] = useState<FineMode>(existing?.earlyFineMode ?? "NONE");
   const [earlyValue, setEarlyValue] = useState(Number(existing?.earlyFineValue ?? 0));
   const [otMultiplier, setOtMultiplier] = useState(Number(existing?.otMultiplier ?? 0));
+  const [weeklyOffPaid, setWeeklyOffPaid] = useState(existing?.weeklyOffPaid ?? true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -218,6 +220,7 @@ function ShiftDrawer({
       earlyFineMode: earlyMode,
       earlyFineValue: Number(earlyValue) || 0,
       otMultiplier: overtimeEnabled ? Number(otMultiplier) || 0 : 0,
+      weeklyOffPaid,
     };
     try {
       if (existing) await onUpdate(existing.id, body);
@@ -260,6 +263,26 @@ function ShiftDrawer({
             })}
           </div>
         </DrawerField>
+
+        <label className="flex items-start gap-2 text-sm text-gray-600">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={weeklyOffPaid}
+            onClick={() => setWeeklyOffPaid((v) => !v)}
+            className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ${weeklyOffPaid ? "bg-brand-accent" : "bg-gray-300"}`}
+          >
+            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 ${weeklyOffPaid ? "left-[18px]" : "left-0.5"}`} />
+          </button>
+          <span>
+            Weekly offs are paid
+            <span className="block text-[11px] text-gray-400">
+              {weeklyOffPaid
+                ? "Monthly salary ÷ all days in the month, and each weekly off counts as a paid day."
+                : "Weekly offs are unpaid, and monthly salary ÷ working days only."}
+            </span>
+          </span>
+        </label>
 
         <div className="grid grid-cols-3 gap-3">
           <DrawerField label="Grace (min)"><input type="number" value={graceMinutes} onChange={(e) => setGraceMinutes(Number(e.target.value))} className="input" /></DrawerField>

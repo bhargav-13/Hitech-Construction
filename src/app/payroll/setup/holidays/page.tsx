@@ -64,7 +64,7 @@ export default function HolidaysPage() {
                     <div className="flex h-9 w-9 items-center justify-center rounded-full bg-cyan-50 text-brand-accent"><Palmtree size={16} /></div>
                     <div>
                       <div className="font-medium text-gray-800">{p.name}</div>
-                      <div className="text-xs text-gray-400">{p.year} · {p.holidays.length} holiday{p.holidays.length === 1 ? "" : "s"}</div>
+                      <div className="text-xs text-gray-400">{p.year} · {p.holidays.length} holiday{p.holidays.length === 1 ? "" : "s"} · {(p.holidaysPaid ?? true) ? "paid" : "unpaid"}</div>
                     </div>
                   </div>
                   <div onClick={(e) => e.stopPropagation()}>
@@ -135,6 +135,7 @@ function HolidayPolicyDrawer({
   const [name, setName] = useState(existing?.name ?? "");
   const [year, setYear] = useState(existing?.year ?? new Date().getFullYear());
   const [holidays, setHolidays] = useState<HolidayResponse[]>(existing?.holidays ?? []);
+  const [holidaysPaid, setHolidaysPaid] = useState(existing?.holidaysPaid ?? true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -148,7 +149,7 @@ function HolidayPolicyDrawer({
     const clean = holidays.filter((h) => h.name.trim() && h.date).sort((a, b) => a.date.localeCompare(b.date));
     setSaving(true);
     setError("");
-    const body = { name: name.trim(), year: Number(year), holidays: clean };
+    const body = { name: name.trim(), year: Number(year), holidays: clean, holidaysPaid };
     try {
       if (existing) await onUpdate(existing.id, body);
       else await onCreate(body);
@@ -169,6 +170,26 @@ function HolidayPolicyDrawer({
           </DrawerField>
           <DrawerField label="Year"><input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} className="input" /></DrawerField>
         </div>
+
+        <label className="flex items-start gap-2 text-sm text-gray-600">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={holidaysPaid}
+            onClick={() => setHolidaysPaid((v) => !v)}
+            className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ${holidaysPaid ? "bg-brand-accent" : "bg-gray-300"}`}
+          >
+            <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 ${holidaysPaid ? "left-[18px]" : "left-0.5"}`} />
+          </button>
+          <span>
+            Holidays are paid
+            <span className="block text-[11px] text-gray-400">
+              {holidaysPaid
+                ? "Each public holiday counts as a paid day for monthly-salaried staff. Optional holidays are not included."
+                : "Holidays are unpaid: a holiday not worked costs a day's pay."}
+            </span>
+          </span>
+        </label>
 
         <div className="rounded-xl border border-gray-200 p-3">
           <div className="mb-2 flex items-center justify-between">

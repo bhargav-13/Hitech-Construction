@@ -21,6 +21,7 @@ import {
   leaveOptions,
 } from "@/components/payroll/DayAdjustments";
 import { bookDate } from "@/lib/format";
+import { isMonthlySalaried, paidRestDays } from "@/lib/paidRestDays";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -55,13 +56,14 @@ export default function MyAttendancePage() {
   // attendance. No payroll profile simply means no holidays to show.
   const [holidayPolicyId, setHolidayPolicyId] = useState<number | null>(null);
   const [shiftId, setShiftId] = useState<number | null>(null);
+  const [monthly, setMonthly] = useState(false);
   const { holidayPolicies } = useHolidayPolicies();
   const { shifts } = useShifts();
   const shift = shifts.find((s) => s.id === shiftId) ?? null;
   useEffect(() => {
     if (!user?.id) return;
     getPayrollProfile(user.id)
-      .then((p) => { setHolidayPolicyId(p.holidayPolicyId); setShiftId(p.shiftId ?? null); })
+      .then((p) => { setHolidayPolicyId(p.holidayPolicyId); setShiftId(p.shiftId ?? null); setMonthly(isMonthlySalaried(p)); })
       .catch(() => setHolidayPolicyId(null));
   }, [user?.id]);
 
@@ -112,13 +114,25 @@ export default function MyAttendancePage() {
         case "HD": s.halfDay++; s.payableDays += 0.5; break;
         case "PL": s.paidLeave++; s.payableDays += 1; break;
         case "A": s.absent++; break;
-        case "WO": s.weekOff++; break; // weekly offs are not payable
+        // Paid or not per the shift / holiday calendar — the server's figure, as the run.
+        case "WO": s.weekOff++; s.payableDays += Number(r?.payableDays ?? 0); break;
+        case "H": s.payableDays += Number(r?.payableDays ?? 0); break;
         case "AD": break; // covered by a worked weekly off, which carries the day
         case "NM": s.unmarked++; break;
       }
     }
     return s;
   }, [dates, byDate]);
+  // Sundays / weekly offs and festival holidays the payroll run pays (unmarked ones included).
+  const restDays = useMemo(() => {
+    const assigned = holidayPolicies.find((x) => x.id === holidayPolicyId);
+    const r = paidRestDays({
+      from, to, today: todayIST(), monthly, shift,
+      holidays: monthHolidays, holidaysPaid: assigned?.holidaysPaid ?? true, byDate,
+    });
+    return r.weekOffs + r.holidays;
+  }, [from, to, monthly, shift, monthHolidays, holidayPolicies, holidayPolicyId, byDate]);
+  const payableDays = summary.payableDays + restDays;
 
   const holidaySet = useMemo(() => new Set(holidayByDate.keys()), [holidayByDate]);
   const monthAdjustments = useMemo(
@@ -281,7 +295,8 @@ export default function MyAttendancePage() {
         )}
 
         <div className="rounded-lg bg-gray-50/70 px-4 py-2.5 text-sm text-gray-500">
-          Payable days this month: <span className="font-semibold text-gray-800">{summary.payableDays}</span> · Overtime{" "}
+          Payable days this month: <span className="font-semibold text-gray-800">{payableDays}</span>
+          {restDays > 0 && <span className="text-gray-400"> (incl. {restDays} paid Sunday{restDays === 1 ? "" : "s"} / holiday{restDays === 1 ? "" : "s"})</span>} · Overtime{" "}
           <span className="font-medium text-emerald-600">{summary.overtime.toFixed(1)} hrs</span> · Fine{" "}
           <span className="font-medium text-rose-600">{summary.fine.toFixed(1)} hrs</span>
         </div>

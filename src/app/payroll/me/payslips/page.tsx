@@ -10,7 +10,7 @@ import { myPaymentsApi } from "@/lib/api";
 import type { PaymentApi, PayslipApi } from "@/lib/api";
 import { formatDateIST } from "@/lib/datetime";
 import { inr } from "@/lib/format";
-import { downloadPayslip, leaveSummary } from "@/lib/payslipExport";
+import { downloadPayslip, leaveSummary, restDaySummary } from "@/lib/payslipExport";
 import { Download, Wallet } from "lucide-react";
 
 /**
@@ -79,9 +79,10 @@ export default function MyPayslipsPage() {
                   <span>Ded {inr(Number(p.gross) - Number(p.net) + Number(p.reimbursements))}</span>
                   <span className={p.payStatus === "PAID" ? "font-medium text-emerald-600" : ""}>{p.payStatus === "PAID" ? "Paid" : p.holdStatus ? "On hold" : "Pending"}</span>
                 </div>
-                {(leaveSummary(p) || p.claimDetail) && (
+                {(leaveSummary(p) || restDaySummary(p) || p.claimDetail) && (
                   <div className="mt-2 space-y-0.5 text-[11px] text-gray-500">
                     {leaveSummary(p) && <div>Leave: <span className="text-gray-700">{leaveSummary(p)}</span></div>}
+                    {restDaySummary(p) && <div>Rest days paid: <span className="text-gray-700">{restDaySummary(p)?.replace(/Paid /g, "")}</span></div>}
                     {p.claimDetail && <div>Claims reimbursed: <span className="text-gray-700">{p.claimDetail}</span></div>}
                   </div>
                 )}
