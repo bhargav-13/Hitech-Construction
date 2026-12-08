@@ -96,15 +96,34 @@ export function payslipColumns(s: PayslipApi, breakdown: boolean) {
  * The leave a slip covers, in one line — "2 paid · 1 unpaid (Casual Leave 2 · Sick Leave 1)".
  * Null when the month had none, so callers can skip the row.
  */
+/**
+ * The run appends "Paid week offs N" / "Paid holidays N" to the slip's leave detail. Those are rest
+ * days, not leave, so they are split out and shown on their own line ({@link restDaySummary}).
+ */
+const REST_PART = /^Paid (week offs|holidays) \d+$/;
+function splitLeaveDetail(detail: string | null | undefined): { leave: string | null; rest: string | null } {
+  if (!detail) return { leave: null, rest: null };
+  const parts = detail.split(" · ").map((x) => x.trim()).filter(Boolean);
+  const rest = parts.filter((x) => REST_PART.test(x));
+  const leave = parts.filter((x) => !REST_PART.test(x));
+  return { leave: leave.length ? leave.join(" · ") : null, rest: rest.length ? rest.join(" · ") : null };
+}
+
 export function leaveSummary(s: PayslipApi): string | null {
   const paid = Number(s.paidLeaveDays ?? 0);
   const unpaid = Number(s.unpaidLeaveDays ?? 0);
-  if (!paid && !unpaid && !s.leaveDetail) return null;
+  const { leave: detail } = splitLeaveDetail(s.leaveDetail);
+  if (!paid && !unpaid && !detail) return null;
   const parts: string[] = [];
   if (paid) parts.push(`${paid} paid`);
   if (unpaid) parts.push(`${unpaid} unpaid`);
   const head = parts.join(" · ") || "Approved";
-  return s.leaveDetail ? `${head} (${s.leaveDetail})` : head;
+  return detail ? `${head} (${detail})` : head;
+}
+
+/** Sundays / weekly offs and festival holidays paid on this slip, e.g. "Paid week offs 5 · Paid holidays 1". */
+export function restDaySummary(s: PayslipApi): string | null {
+  return splitLeaveDetail(s.leaveDetail).rest;
 }
 
 /** Every deduction on this slip, by name. Falls back to the flat columns on an older record. */
@@ -222,6 +241,8 @@ export async function downloadPayslip(s: PayslipApi, memberName: string, ctx: Pa
   if (f.payableDays) details.push(["Payable days", `${s.payableDays} of ${s.totalDays}`]);
   const leave = leaveSummary(s);
   if (leave) details.push(["Leave", leave]);
+  const rest = restDaySummary(s);
+  if (rest) details.push(["Rest days paid", rest.replace(/Paid /g, "")]);
   if (s.claimDetail) details.push(["Claims paid", s.claimDetail]);
   if (f.pan) details.push(["PAN", profile?.pan || "—"]);
   if (f.uan) details.push(["UAN", profile?.details?.uan || "—"]);

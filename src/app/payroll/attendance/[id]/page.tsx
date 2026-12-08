@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { DayPunchDetails, punchShots } from "@/components/payroll/PunchPhotos";
 import { formatDateIST, todayIST } from "@/lib/datetime";
+import { isMonthlySalaried, paidRestDays } from "@/lib/paidRestDays";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -42,7 +43,7 @@ const isShortDay = (r: AttendanceApiResponse) => r.code === "A" && Number(r.work
 /** What a row pays: the server's figure (same as the payroll run), else the plain code value. */
 function rowPayable(r: AttendanceApiResponse): number {
   if (r.payableDays != null) return Number(r.payableDays);
-  // Weekly offs and holidays are not payable days.
+  // Weekly offs and holidays: paid per the shift / holiday calendar, which only the server knows.
   return ["P", "PL", "OD"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
 }
 
@@ -84,6 +85,7 @@ export default function MemberAttendancePage() {
   const [holidayPolicyId, setHolidayPolicyId] = useState<number | null>(null);
   const [leavePolicyId, setLeavePolicyId] = useState<number | null>(null);
   const [shiftId, setShiftId] = useState<number | null>(null);
+  const [monthly, setMonthly] = useState(false);
   const { shifts } = useShifts();
   const shift = shifts.find((s) => s.id === shiftId) ?? null;
   const [adjustments, setAdjustments] = useState<DayAdjustment[]>([]);
@@ -107,7 +109,7 @@ export default function MemberAttendancePage() {
     // Nobody has a payroll profile until one is filled in; no profile simply means no holidays to
     // show, which is the truth rather than an error worth surfacing on an attendance screen.
     getPayrollProfile(userId)
-      .then((p) => { setHolidayPolicyId(p.holidayPolicyId); setLeavePolicyId(p.leavePolicyId); setShiftId(p.shiftId ?? null); })
+      .then((p) => { setHolidayPolicyId(p.holidayPolicyId); setLeavePolicyId(p.leavePolicyId); setShiftId(p.shiftId ?? null); setMonthly(isMonthlySalaried(p)); })
       .catch(() => setHolidayPolicyId(null));
   }, [userId]);
 
@@ -161,6 +163,18 @@ export default function MemberAttendancePage() {
   );
 
   const stats = useMemo(() => summarize([...byDate.values()]), [byDate]);
+  // Sundays / weekly offs and festival holidays the payroll run pays (unmarked ones included).
+  const rest = useMemo(
+    () => paidRestDays({
+      from, to, today: todayIST(), monthly, shift,
+      holidays: monthHolidays, holidaysPaid: policy?.holidaysPaid ?? true, byDate,
+    }),
+    [from, to, monthly, shift, monthHolidays, policy, byDate],
+  );
+  const payableDays = stats.payableDays + rest.weekOffs + rest.holidays;
+  const restHint = rest.weekOffs + rest.holidays > 0
+    ? `incl. ${[rest.weekOffs ? `${rest.weekOffs} week off${rest.weekOffs === 1 ? "" : "s"}` : "", rest.holidays ? `${rest.holidays} holiday${rest.holidays === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ")}`
+    : undefined;
   const workingDays = stats.present + stats.absent + stats.halfDay + stats.paidLeave;
   const rate = workingDays > 0 ? Math.round(((stats.present + stats.halfDay * 0.5 + stats.paidLeave) / workingDays) * 100) : 0;
 
@@ -245,7 +259,7 @@ export default function MemberAttendancePage() {
           <StatCard label="Absent" value={stats.absent} accent="rose" icon={CircleX} />
           <StatCard label="Half Day" value={stats.halfDay} accent="amber" icon={Clock} />
           <StatCard label="Paid Leave" value={stats.paidLeave} accent="blue" icon={Plane} />
-          <StatCard label="Payable Days" value={stats.payableDays} accent="green" />
+          <StatCard label="Payable Days" value={payableDays} accent="green" hint={restHint} />
           <StatCard label="Overtime ₹" value={inr(monthMoney.ot)} accent="green" />
           <StatCard label="Fine ₹" value={inr(monthMoney.fine)} accent="rose" />
         </div>

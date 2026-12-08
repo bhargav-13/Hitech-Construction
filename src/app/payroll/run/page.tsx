@@ -22,12 +22,12 @@ import { payGroupOf, staffStatusOf, PAY_GROUP_ORDER } from "@/lib/payrollGroups"
 import { inr } from "@/lib/format";
 import { formatDateIST, todayIST } from "@/lib/datetime";
 import { exportRowsToCsv, exportRowsToXlsx } from "@/lib/vyaparExport";
-import { downloadPayslip, leaveSummary } from "@/lib/payslipExport";
+import { downloadPayslip, leaveSummary, restDaySummary } from "@/lib/payslipExport";
 import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
 import {
   ChevronLeft, ChevronRight, CircleCheck, ClipboardCheck, Download, FileSpreadsheet, Lock, Pause, Pencil, Play, Plus,
-  RefreshCw, Search, ShieldCheck, Trash2, Undo2, Unlock, Users, Wallet, X,
+  RefreshCw, Search, ShieldCheck, SlidersHorizontal, Trash2, Undo2, Unlock, Users, Wallet, X,
 } from "lucide-react";
 import { useOwnRecordLock } from "@/lib/permissions";
 import { isBackgroundRefresh, useAutoRefresh } from "@/lib/autoRefresh";
@@ -169,19 +169,18 @@ export default function PayrollRunPage() {
         {actionError && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{actionError}</div>}
         {error && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</div>}
 
-        {/* Conditions banner */}
-        {run?.status !== "PAID" && (
+        {/* Conditions banner: only while a cut-off preview is active, since the figures are then
+            partly projected. The settings themselves open from "Payroll Conditions" below. */}
+        {run?.status !== "PAID" && run?.cutoffDate && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-100 bg-cyan-50/50 px-4 py-2.5 text-sm text-gray-700">
             <span>
-              {run?.cutoffDate
-                ? <>Projecting payroll with actual attendance up to <b>{formatDateIST(run.cutoffDate)}</b>. Remaining days assumed as <b>{(run.assumption ?? "PRESENT").toLowerCase()}</b>.</>
-                : <>Unmarked days: <b>{unmarked === "PRESENT" ? "paid" : "unpaid (weekly offs & holidays not paid)"}</b>. Set an attendance cut-off to preview the month before it ends.</>}
+              Projecting payroll with actual attendance up to <b>{formatDateIST(run.cutoffDate)}</b>. Remaining days assumed as <b>{(run.assumption ?? "PRESENT").toLowerCase()}</b>.
             </span>
-            {editable || !run ? (
+            {editable && (
               <button onClick={() => setConditionsOpen(true)} className="rounded-lg border border-brand-accent px-3 py-1 text-xs font-semibold text-brand-accent hover:bg-white">
-                {run?.cutoffDate ? "Edit Payroll Conditions" : "Set Up"}
+                Edit Payroll Conditions
               </button>
-            ) : null}
+            )}
           </div>
         )}
         {run?.status === "DRAFT" && (
@@ -215,6 +214,15 @@ export default function PayrollRunPage() {
             {run?.status !== "PAID" && (
               <button onClick={doGenerate} disabled={busy || run?.status === "LOCKED"} className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
                 <Play size={14} /> {busy ? "Working…" : run ? "Regenerate" : "Process Payroll"}
+              </button>
+            )}
+            {(editable || !run) && (
+              <button
+                onClick={() => setConditionsOpen(true)}
+                title="Unmarked working days (paid or unpaid) and an optional attendance cut-off to preview the month before it ends"
+                className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm text-gray-600 hover:bg-gray-50"
+              >
+                <SlidersHorizontal size={14} /> Payroll Conditions
               </button>
             )}
             {run?.status === "DRAFT" && (
@@ -452,10 +460,12 @@ function slipStatusOf(p: PayslipApi) {
 /** Leave taken and claims reimbursed — the two things a payslip pays for that aren't in its columns. */
 function SlipExtras({ p }: { p: PayslipApi }) {
   const leave = leaveSummary(p);
-  if (!leave && !p.claimDetail) return null;
+  const rest = restDaySummary(p);
+  if (!leave && !rest && !p.claimDetail) return null;
   return (
     <div className="mt-0.5 flex flex-wrap gap-1">
       {leave && <span title={leave} className="max-w-[260px] truncate rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] text-indigo-700">Leave: {leave}</span>}
+      {rest && <span title={rest} className="max-w-[260px] truncate rounded bg-sky-50 px-1.5 py-0.5 text-[10px] text-sky-700">{rest}</span>}
       {p.claimDetail && (
         <span title={p.claimDetail} className="max-w-[260px] truncate rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-700">
           Claims +{inr(n(p.reimbursements))}: {p.claimDetail}
@@ -522,11 +532,12 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
       </label>
     </div>
     <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-      <table className={`w-full ${hourView ? "min-w-[1400px]" : "min-w-[1060px]"} border-collapse text-sm`}>
+      <table className={`w-full ${hourView ? "min-w-[1520px]" : "min-w-[1180px]"} border-collapse text-sm`}>
         <thead>
           <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
             {th("Name", "name", "left")}
             {th("Net Payable Days", "days")}
+            <th className="px-3 py-2 text-right text-xs font-medium" title="Monthly salary ÷ total days of the month, or the day / hour rate">Per Day Salary</th>
             {th("Earnings", "earnings")}
             {th("Deductions", "deductions")}
             {th("Adjustments", "adjustments")}
@@ -541,7 +552,7 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
         </thead>
         <tbody>
           {groups.map(({ group, list }) => [
-            <tr key={`g-${group}`} className="bg-gray-50/70"><td colSpan={hourView ? 12 : 9} className="px-4 py-1.5 text-xs font-semibold text-gray-600">{group} <span className="ml-1 text-gray-400">{list.length}</span></td></tr>,
+            <tr key={`g-${group}`} className="bg-gray-50/70"><td colSpan={hourView ? 13 : 10} className="px-4 py-1.5 text-xs font-semibold text-gray-600">{group} <span className="ml-1 text-gray-400">{list.length}</span></td></tr>,
             ...list.map((p) => {
               const adj = n(p.reimbursements) - n(p.variableDeductions);
               return (
@@ -556,6 +567,10 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
                     <SlipExtras p={p} />
                   </td>
                   <td className="px-3 py-2.5 text-right text-gray-600">{days(p.payableDays)} Days{p.lopOverride != null && <span title={p.lopReason ?? "LOP overridden"} className="ml-1 rounded bg-amber-50 px-1 text-[10px] text-amber-700">edited</span>}</td>
+                  {(() => {
+                    const pd = perDayOf(p, profiles[p.userId]);
+                    return <td className="px-3 py-2.5 text-right text-gray-600" title={pd?.title}>{pd ? pd.text : "—"}</td>;
+                  })()}
                   <td className="px-3 py-2.5 text-right text-gray-700">{inr(p.gross)}</td>
                   <td className="px-3 py-2.5 text-right text-rose-600" title={`PF ${inr(p.pf)} · ESIC ${inr(p.esic)} · PT ${inr(p.pt)} · fines ${inr(n(p.fineAmount))} · advance ${inr(n(p.advanceDeduction))} · loan ${inr(p.loanEmi)}`}>
                     {deductionsExTax(p) > 0 ? `−${inr(deductionsExTax(p))}` : "—"}
@@ -596,6 +611,7 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
             <tr className="border-t border-gray-200 bg-gray-50 text-sm font-semibold text-gray-800">
               <td className="px-4 py-2">{flat.length} staff</td>
               <td />
+              <td />
               <td className="px-3 py-2 text-right">{inr(total((p) => n(p.gross)))}</td>
               <td className="px-3 py-2 text-right text-rose-600">−{inr(total(deductionsExTax))}</td>
               <td className="px-3 py-2 text-right">{inr(total(adjustmentOf))}</td>
@@ -612,6 +628,24 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
     </div>
     </div>
   );
+}
+
+/**
+ * One day's salary, for the run table. Monthly staff: salary ÷ the slip's total days (every day
+ * of the month when weekly offs are paid, else working days). Daily staff: their day rate. Hourly
+ * staff: their hour rate. Piece-rate and members without a salary have none.
+ */
+function perDayOf(p: PayslipApi, profile: import("@/lib/api").PayrollProfileResponse | undefined): { text: string; title: string } | null {
+  const sal = profile?.salary;
+  if (!sal) return null;
+  const rate = Number(sal.workRate ?? 0);
+  if (sal.workType === "PIECE") return null;
+  if (sal.workType === "DAILY") return rate > 0 ? { text: inr(rate), title: "Day rate on the salary profile" } : null;
+  if (sal.workType === "HOURLY") return rate > 0 ? { text: `${inr(rate)}/h`, title: "Hourly rate on the salary profile" } : null;
+  const ctc = Number(sal.monthlyCtc ?? 0);
+  const div = Number(p.totalDays ?? 0);
+  if (ctc <= 0 || div <= 0) return null;
+  return { text: inr(Math.round((ctc / div) * 100) / 100), title: `${inr(ctc)} monthly salary ÷ ${div} days` };
 }
 
 function SlipStatus({ p }: { p: PayslipApi }) {
@@ -910,6 +944,9 @@ function ConditionsDialog({ monthKey, unmarked, cutoff, assumption, onClose, onC
             { value: "PRESENT", label: "Count as paid (working days only)" },
           ]} />
         </label>
+        <p className="-mt-2 text-[11px] text-gray-400">
+          Weekly offs and holidays are paid for monthly-salaried staff when their shift and holiday calendar say so (Payroll Setup).
+        </p>
         <label className="block text-xs text-gray-500">Attendance Cut-off Date (optional)
           <DatePicker value={c} onChange={setC} min={`${monthKey}-01`} max={`${monthKey}-${String(last - 1).padStart(2, "0")}`} placeholder="Whole month" />
         </label>

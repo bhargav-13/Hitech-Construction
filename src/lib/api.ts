@@ -747,6 +747,8 @@ export interface ShiftResponse {
   earlyFineValue?: number;
   /** OT pay = hours × hourly rate × this. 0 = OT converts into extra days (legacy). */
   otMultiplier?: number;
+  /** Weekly offs are paid days for monthly-salaried members (salary ÷ every day of the month). */
+  weeklyOffPaid?: boolean;
 }
 export type ShiftRequest = Omit<ShiftResponse, "id">;
 
@@ -760,6 +762,8 @@ export interface HolidayPolicyResponse {
   name: string;
   year: number;
   holidays: HolidayResponse[];
+  /** Public holidays in this calendar are paid days for monthly-salaried members. */
+  holidaysPaid?: boolean;
 }
 export type HolidayPolicyRequest = Omit<HolidayPolicyResponse, "id">;
 
@@ -1733,7 +1737,7 @@ export function getPayrollRun(month: string) {
   return request<PayrollRunApi>(`/api/v1/payroll/runs/${month}`);
 }
 /** How days with no attendance mark are paid when a run is generated. */
-/** ABSENT / ABSENT_PAY_OFFS = pay marked days only (weekly offs and holidays are never payable). */
+/** ABSENT / ABSENT_PAY_OFFS = pay marked days only. Weekly offs / holidays are paid per the shift and holiday calendar switches. */
 export type UnmarkedDayPolicy = "PRESENT" | "ABSENT" | "ABSENT_PAY_OFFS";
 
 export function generatePayrollRun(
