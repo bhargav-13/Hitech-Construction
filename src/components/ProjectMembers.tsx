@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Search, ShieldCheck, UserRound } from "lucide-react";
 import { PeopleMultiSelect } from "@/components/task/TaskBits";
 import { useUsers } from "@/lib/useUsers";
-import { useAuthStore } from "@/lib/authStore";
+import { useCan } from "@/lib/permissions";
 import { getProjectMembers, setProjectMembers } from "@/lib/tasksApi";
 import { projectAvatarColor } from "@/lib/projectHelpers";
 
@@ -15,8 +15,7 @@ import { projectAvatarColor } from "@/lib/projectHelpers";
  */
 export function ProjectMembers({ projectId }: { projectId: string }) {
   const { users, loading: usersLoading } = useUsers();
-  const permissions = useAuthStore((s) => s.user?.permissions ?? []);
-  const canEdit = permissions.includes("PROJECT_MEMBERS:EDIT");
+  const canEdit = useCan()("PROJECT_MEMBERS:EDIT");
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [initial, setInitial] = useState<Set<string>>(new Set());

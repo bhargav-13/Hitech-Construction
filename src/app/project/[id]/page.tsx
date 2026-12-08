@@ -35,6 +35,7 @@ import * as api from "@/lib/api";
 import type { ProjectResponse, ProjectSummary } from "@/lib/api";
 import { projectInitials } from "@/lib/projectHelpers";
 import { useCan, type Need } from "@/lib/permissions";
+import { useProjectAccess } from "@/lib/projectAccess";
 import { inr, pct } from "@/lib/format";
 import { FitText } from "@/components/FitText";
 
@@ -80,16 +81,13 @@ type Tab = (typeof TABS)[number];
  * feature; Activity had no rule at all while the audit log needs Audit.
  */
 const TAB_NEEDS: Partial<Record<Tab, Need>> = {
+  Dashboard: "PROJECT_DASHBOARD",
   Site: "PROJECT_LOCATIONS",
-  BOQ: ["PROJECT_BOQ", "PROJECT_PROGRESS"],
-  Target: ["PROJECT_BOQ", "PROJECT_PROGRESS"],
-  Transaction: TRANSACTION_NEED,
-  Party: "VYAPAR:VIEW",
-  Attendance: "PAYROLL_ATTENDANCE",
+  BOQ: "PROJECT_BOQ",
+  Target: "PROJECT_TARGETS",
+  Staff: "PROJECT_TAB_STAFF",
   Members: "PROJECT_MEMBERS",
   Files: "PROJECT_FILES:VIEW",
-  Tender: "TENDER:VIEW",
-  Activity: "AUDIT:VIEW",
 };
 
 /** Tabs whose rule is more than "any one of these". */
@@ -97,6 +95,13 @@ const TAB_RULES: Partial<Record<Tab, (can: (need?: Need) => boolean) => boolean>
   // The site store is a Warehouse store: the server wants the Warehouse switch AND a feature that
   // reads stock. Either one alone opened the tab and then failed on its first request.
   Material: (can) => can("WAREHOUSE:VIEW") && can(["PROJECT_MATERIAL", "WAREHOUSE_STOCK"]),
+  // A tab that shows another module's records needs the project's own switch for the tab AND
+  // whatever that module's first request checks.
+  Transaction: (can) => can("PROJECT_TAB_TXN") && can(TRANSACTION_NEED),
+  Party: (can) => can("PROJECT_TAB_PARTY") && can("VYAPAR:VIEW"),
+  Attendance: (can) => can("PROJECT_TAB_ATTENDANCE") && can("PAYROLL_ATTENDANCE"),
+  Tender: (can) => can("PROJECT_TAB_TENDER") && can("TENDER:VIEW"),
+  Activity: (can) => can("PROJECT_TAB_ACTIVITY") && can("AUDIT:VIEW"),
 };
 
 const STATUS_DISPLAY: Record<ProjectResponse["status"], string> = {
@@ -123,9 +128,14 @@ const HEALTH_CHIP: Record<ProjectResponse["health"], string> = {
 export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
   const projectId = Number(params.id);
-  const [tab, setTab] = useState<Tab>("Dashboard");
+  const [picked, setTab] = useState<Tab>("Dashboard");
   const can = useCan();
   const tabs = TABS.filter((t) => (TAB_RULES[t] ? TAB_RULES[t]!(can) : can(TAB_NEEDS[t])));
+  // A tab the role can't see (no Dashboard, or one just lost on a live access refresh) never
+  // renders: fall back to the first one it can. Undefined when it can see none.
+  const tab: Tab | undefined = tabs.includes(picked) ? picked : tabs[0];
+  // The gear opens settings, which is only details / delete / members / locations.
+  const canSettings = can(["PROJECT_PROJECTS:EDIT", "PROJECT_PROJECTS:DELETE", "PROJECT_MEMBERS", "PROJECT_LOCATIONS"]);
   const [editing, setEditing] = useState(false);
 
   const [project, setProject] = useState<ProjectResponse | null>(null);
@@ -205,13 +215,15 @@ export default function ProjectDetailPage() {
           <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset ${HEALTH_CHIP[project.health]}`}>
             {HEALTH_DISPLAY[project.health]}
           </span>
-          <button
-            onClick={() => setEditing(true)}
-            title="Project settings"
-            className="rounded-lg border border-slate-200 bg-white p-2 text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
-          >
-            <Settings size={16} />
-          </button>
+          {canSettings && (
+            <button
+              onClick={() => setEditing(true)}
+              title="Project settings"
+              className="rounded-lg border border-slate-200 bg-white p-2 text-slate-500 transition hover:bg-slate-50 hover:text-slate-700"
+            >
+              <Settings size={16} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -230,22 +242,28 @@ export default function ProjectDetailPage() {
       </div>
 
       {/* Each tab mounts only when opened, so a project page is one request rather than fourteen. */}
-      {/* A tab the role has just lost (live access refresh) must not stay open. */}
+      {/* `tab` is always one of the visible tabs, so a hidden one can't render. */}
+      {!tab && (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+          Your role doesn&apos;t include any part of this project. Ask an admin to switch one on under Settings ›
+          Roles &amp; Access.
+        </div>
+      )}
       {tab === "Dashboard" && <ProjectDashboard project={project} />}
-      {tab === "Site" && tabs.includes("Site") && <ProjectSite project={project} />}
-      {tab === "BOQ" && tabs.includes("BOQ") && <ProjectBoq projectId={projectId} />}
-      {tab === "Transaction" && tabs.includes("Transaction") && <ProjectTransactions projectId={projectId} />}
-      {tab === "Party" && tabs.includes("Party") && <ProjectParties projectId={projectId} projectName={project.name} />}
-      {tab === "Material" && tabs.includes("Material") && <ProjectMaterials projectId={projectId} />}
-      {tab === "Target" && tabs.includes("Target") && <ProjectTargets projectId={projectId} />}
-      {tab === "Staff" && tabs.includes("Staff") && <ProjectStaff projectId={projectId} />}
-      {tab === "Attendance" && tabs.includes("Attendance") && <ProjectAttendance projectId={params.id} />}
-      {tab === "Members" && tabs.includes("Members") && <ProjectMembers projectId={params.id} />}
-      {tab === "Files" && tabs.includes("Files") && <ProjectFiles projectId={projectId} />}
-      {tab === "Tender" && tabs.includes("Tender") && <ProjectTender projectId={projectId} />}
-      {tab === "Activity" && tabs.includes("Activity") && <ProjectActivity projectId={projectId} />}
+      {tab === "Site" && <ProjectSite project={project} />}
+      {tab === "BOQ" && <ProjectBoq projectId={projectId} />}
+      {tab === "Transaction" && <ProjectTransactions projectId={projectId} />}
+      {tab === "Party" && <ProjectParties projectId={projectId} projectName={project.name} />}
+      {tab === "Material" && <ProjectMaterials projectId={projectId} />}
+      {tab === "Target" && <ProjectTargets projectId={projectId} />}
+      {tab === "Staff" && <ProjectStaff projectId={projectId} />}
+      {tab === "Attendance" && <ProjectAttendance projectId={params.id} />}
+      {tab === "Members" && <ProjectMembers projectId={params.id} />}
+      {tab === "Files" && <ProjectFiles projectId={projectId} />}
+      {tab === "Tender" && <ProjectTender projectId={projectId} />}
+      {tab === "Activity" && <ProjectActivity projectId={projectId} />}
 
-      {editing && (
+      {editing && canSettings && (
         <ProjectSettingModal project={project} onClose={() => setEditing(false)} onSaved={loadProject} />
       )}
     </AppShell>
@@ -259,10 +277,28 @@ export default function ProjectDetailPage() {
  * whatever someone last typed.
  */
 function ProjectDashboard({ project }: { project: ProjectResponse }) {
+  // Without the Target feature the BOQ and targets requests are refused, so they aren't made.
+  return useCan()("PROJECT_TARGETS") ? (
+    <DashboardWithTargets project={project} />
+  ) : (
+    <DashboardBody project={project} boqStats={undefined} />
+  );
+}
+
+type TargetTotals = ReturnType<typeof useTargetTotals>;
+
+function DashboardWithTargets({ project }: { project: ProjectResponse }) {
   // Targets are the project's own record of what is built; the summary endpoint does not know
   // about them yet, so read them from where they live.
   const { boq, targets } = useProjectTargets(project.id);
-  const boqStats = useTargetTotals(boq, targets);
+  return <DashboardBody project={project} boqStats={useTargetTotals(boq, targets)} />;
+}
+
+/** `boqStats`: undefined = the role can't read targets, null = the project has no BOQ yet. */
+function DashboardBody({ project, boqStats }: { project: ProjectResponse; boqStats: TargetTotals | undefined }) {
+  const { seesSale, seesCost } = useProjectAccess();
+  // "% built" is weighted by BOQ sale value, which arrives as 0 for a role that can't see it.
+  const measuredPct = seesSale && boqStats ? boqStats.progressPct : null;
   const [summary, setSummary] = useState<ProjectSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -324,29 +360,41 @@ function ProjectDashboard({ project }: { project: ProjectResponse }) {
           tint="bg-cyan-50 text-cyan-600"
           label="Progress (reported)"
           value={pct(project.progress)}
-          note={boq ? `${boqStats!.progressPct.toFixed(1)}% measured from targets` : undefined}
+          note={measuredPct !== null ? `${measuredPct.toFixed(1)}% measured from targets` : undefined}
         />
-        <StatCard
-          icon={<ArrowDownRight size={16} />}
-          tint="bg-emerald-50 text-emerald-600"
-          label="Billed to client"
-          value={finance ? inr(finance.billed) : "—"}
-          note={finance ? `${inr(finance.outstanding)} still to collect` : "No Vyapar access"}
-        />
-        <StatCard
-          icon={<ArrowUpRight size={16} />}
-          tint="bg-rose-50 text-rose-600"
-          label="Spent on site"
-          value={finance ? inr(finance.spent) : "—"}
-          note={finance ? `${inr(finance.payable)} still to pay` : "No Vyapar access"}
-        />
-        <StatCard
-          icon={<ListTodo size={16} />}
-          tint="bg-amber-50 text-amber-600"
-          label="Targets complete"
-          value={boq ? `${boqStats!.complete}/${boqStats!.total}` : "—"}
-          note={boq ? `${boqStats!.progressPct.toFixed(1)}% of BOQ value built` : "No BOQ on this project yet"}
-        />
+        {seesSale && (
+          <StatCard
+            icon={<ArrowDownRight size={16} />}
+            tint="bg-emerald-50 text-emerald-600"
+            label="Billed to client"
+            value={finance ? inr(finance.billed) : "—"}
+            note={finance ? `${inr(finance.outstanding)} still to collect` : "No Vyapar access"}
+          />
+        )}
+        {seesCost && (
+          <StatCard
+            icon={<ArrowUpRight size={16} />}
+            tint="bg-rose-50 text-rose-600"
+            label="Spent on site"
+            value={finance ? inr(finance.spent) : "—"}
+            note={finance ? `${inr(finance.payable)} still to pay` : "No Vyapar access"}
+          />
+        )}
+        {boqStats !== undefined && (
+          <StatCard
+            icon={<ListTodo size={16} />}
+            tint="bg-amber-50 text-amber-600"
+            label="Targets complete"
+            value={boqStats ? `${boqStats.complete}/${boqStats.total}` : "—"}
+            note={
+              !boqStats
+                ? "No BOQ on this project yet"
+                : measuredPct !== null
+                  ? `${measuredPct.toFixed(1)}% of BOQ value built`
+                  : undefined
+            }
+          />
+        )}
       </div>
 
       {manpower && (
@@ -365,14 +413,16 @@ function ProjectDashboard({ project }: { project: ProjectResponse }) {
             value={manpower.manDays.toFixed(1)}
             note={`${summary?.from} → ${summary?.to}`}
           />
-          <StatCard
-            icon={<ArrowUpRight size={16} />}
-            tint="bg-slate-100 text-slate-600"
-            label="Labour cost (allocated)"
-            value={inr(manpower.labourCost)}
-            note={manpower.costIncomplete ? "Some workers have no pay rate on file" : "From attendance × day rate"}
-            warn={manpower.costIncomplete}
-          />
+          {seesCost && (
+            <StatCard
+              icon={<ArrowUpRight size={16} />}
+              tint="bg-slate-100 text-slate-600"
+              label="Labour cost (allocated)"
+              value={inr(manpower.labourCost)}
+              note={manpower.costIncomplete ? "Some workers have no pay rate on file" : "From attendance × day rate"}
+              warn={manpower.costIncomplete}
+            />
+          )}
           <StatCard
             icon={<Activity size={16} />}
             tint="bg-amber-50 text-amber-600"
@@ -391,10 +441,10 @@ function ProjectDashboard({ project }: { project: ProjectResponse }) {
           <div className="h-full rounded-full bg-cyan-500" style={{ width: `${project.progress}%` }} />
         </div>
         {/* The same divergence check, against measured quantity rather than task ticks. */}
-        {boqStats && Math.abs(project.progress - boqStats.progressPct) > 10 && (
+        {measuredPct !== null && Math.abs(project.progress - measuredPct) > 10 && (
           <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-600">
             <TriangleAlert size={13} />
-            Targets measure {boqStats.progressPct.toFixed(1)}% built by value. Percent-complete on site is a
+            Targets measure {measuredPct.toFixed(1)}% built by value. Percent-complete on site is a
             judgement call, but a gap this wide is worth a second look.
           </p>
         )}
@@ -407,7 +457,7 @@ function ProjectDashboard({ project }: { project: ProjectResponse }) {
         <InfoRow label="Category" value={project.category || "—"} />
         <InfoRow label="Start Date" value={project.startDate || "—"} />
         <InfoRow label="End Date" value={project.endDate || "—"} />
-        <InfoRow label="Contract Value" value={inr(project.projectValue)} />
+        {seesSale && <InfoRow label="Contract Value" value={inr(project.projectValue)} />}
         <InfoRow label="Client" value={project.customerName || "—"} />
         <InfoRow label="Key Personnel" value={project.keyPersonnel || "—"} />
       </div>

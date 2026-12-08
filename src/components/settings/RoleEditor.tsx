@@ -33,7 +33,7 @@ const MODULES: { code: string; rule?: string }[] = [
   { code: "TENDER" },
   {
     code: "PROJECT",
-    rule: "Office staff see every project. Site staff see only the projects they are a member of.",
+    rule: "Office staff see every project. Site staff see only the projects they are a member of. Tabs from other modules also need that module's own access.",
   },
   {
     code: "TASKOPAD",
@@ -81,7 +81,16 @@ const ACTION_LABEL: Record<Action, string> = {
 
 /** Per action, the permissions a tick on this row sets — one for a plain row, one per sub-feature for a group. */
 type Perms = Partial<Record<Action, PermissionResponse[]>>;
-type Row = { key: string; label: string; perms: Perms; isModuleRow: boolean; depth: 0 | 1; isGroup: boolean };
+type Row = {
+  key: string;
+  label: string;
+  perms: Perms;
+  isModuleRow: boolean;
+  depth: 0 | 1;
+  isGroup: boolean;
+  /** A group's sub-feature rows — a tick on the group is applied to each of them in turn. */
+  children?: Row[];
+};
 type Section = { module: ModuleResponse; switchPerm: PermissionResponse; rows: Row[]; rule?: string };
 
 const byAction = (perms: PermissionResponse[]) =>
@@ -142,7 +151,7 @@ export function RoleEditor({
                 (groupPerms[a] ??= []).push(...list);
               }
             }
-            return [{ key: f.code, label: f.name, perms: groupPerms, isModuleRow: false, depth: 0, isGroup: true }, ...subRows];
+            return [{ key: f.code, label: f.name, perms: groupPerms, isModuleRow: false, depth: 0, isGroup: true, children: subRows }, ...subRows];
           })
         : // A module without features is one row: its own actions, View being the switch itself.
           [{ key: mod.code, label: mod.name, perms: own, isModuleRow: true, depth: 0, isGroup: false }];
@@ -193,8 +202,14 @@ export function RoleEditor({
       const list = row.perms[action];
       if (!list?.length) return;
       if (on) {
-        for (const p of list) next.add(p.id);
-        for (const p of row.perms.VIEW ?? []) next.add(p.id); // any action includes seeing it
+        // Any action includes seeing it — row by row, as the server does. On a group that means the
+        // sub-features that have this action, not every sub-feature (ticking Create on BOQ must not
+        // also tick Budget's View). A row with no View of its own (Import BOQ) just takes the action.
+        for (const r of row.children ?? [row]) {
+          if (!r.perms[action]?.length) continue;
+          for (const p of r.perms[action] ?? []) next.add(p.id);
+          for (const p of r.perms.VIEW ?? []) next.add(p.id);
+        }
       } else if (action === "VIEW" && !row.isModuleRow) {
         // Can't act on what you can't see.
         for (const l of Object.values(row.perms)) for (const p of l ?? []) next.delete(p.id);
@@ -216,7 +231,11 @@ export function RoleEditor({
     });
   }
 
-  const isFull = (row: Row) => Object.values(row.perms).every((list) => !list || allOn(list));
+  // A row with nothing to grant is never "full" — `every` on an empty list would say it is.
+  const isFull = (row: Row) => {
+    const lists = Object.values(row.perms).filter((list) => list?.length);
+    return lists.length > 0 && lists.every((list) => allOn(list));
+  };
   const isPartlyFull = (row: Row) => Object.values(row.perms).some((list) => someOn(list));
 
   const onCount = sections.filter((s) => has(s.switchPerm)).length;

@@ -9,7 +9,7 @@ import { Select } from "@/components/Select";
 import { addPartyToProject, getParties, getProjectPartyMembers, removePartyFromProject } from "@/lib/vyaparApi";
 import type { Party, PartyType } from "@/lib/vyaparApi";
 import { inr } from "@/lib/format";
-import { useAuthStore } from "@/lib/authStore";
+import { useCan } from "@/lib/permissions";
 import { FitText } from "@/components/FitText";
 
 /**
@@ -42,7 +42,7 @@ export function ProjectParties({ projectId, projectName }: { projectId: number; 
   const [members, setMembers] = useState<Set<number>>(new Set());
   const [adding, setAdding] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const canEdit = (useAuthStore((s) => s.user?.permissions) ?? []).includes("VYAPAR_PARTY:EDIT");
+  const canEdit = useCan()("VYAPAR_PARTY:EDIT");
 
   useEffect(() => {
     let cancelled = false;

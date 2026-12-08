@@ -9,6 +9,7 @@ import { getProjectStaff, ApiError } from "@/lib/api";
 import type { ProjectStaffRow } from "@/lib/api";
 import { inr } from "@/lib/format";
 import { FitText } from "@/components/FitText";
+import { useProjectAccess } from "@/lib/projectAccess";
 
 /**
  * Project → Staff tab. Who worked on this site, how much, and what that labour cost.
@@ -41,6 +42,7 @@ export function ProjectStaff({ projectId }: { projectId: number }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const { seesCost } = useProjectAccess();
 
   useEffect(() => {
     let cancelled = false;
@@ -61,8 +63,9 @@ export function ProjectStaff({ projectId }: { projectId: number }) {
     };
   }, [projectId, from, to]);
 
-  // The backend nulls money for callers without PAYROLL:VIEW — one row is enough to tell.
-  const showsMoney = rows.some((r) => r.labourCost !== null);
+  // The backend nulls money for callers who may not see it — one row is enough to tell. Labour
+  // cost and day rates are cost-side figures, so the project's own switch has to be on as well.
+  const showsMoney = seesCost && rows.some((r) => r.labourCost !== null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

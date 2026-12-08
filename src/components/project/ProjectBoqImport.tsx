@@ -9,6 +9,7 @@ import { readBoqExcel } from "@/lib/boqExcel";
 import { inr } from "@/lib/format";
 import * as api from "@/lib/projectTargetApi";
 import type { ApiBoqFamily } from "@/lib/projectTargetApi";
+import { useProjectAccess } from "@/lib/projectAccess";
 
 /** What each BOQ column holds on the server (project_boq_items / project_boq_families). */
 const MAX = { srNo: 40, unit: 40, description: 2000, title: 120 } as const;
@@ -52,6 +53,7 @@ export function ProjectBoqImport({
   const [saving, setSaving] = useState<string | null>(null);
   /** GST % for every line that has none of its own — read from the sheet's "GST 18%" total line. */
   const [gst, setGst] = useState("");
+  const { seesSale } = useProjectAccess();
 
   useEffect(() => {
     let live = true;
@@ -169,8 +171,10 @@ export function ProjectBoqImport({
             <div className="grid gap-2 sm:grid-cols-4">
               <Stat label="Items" value={String(items.length)} />
               <Stat label="Headings" value={String(headings.length)} />
-              <Stat label="Amount" value={inr(total)} />
-              <Stat label={gstTotal > 0 ? `With GST (+${inr(gstTotal)})` : "With GST"} value={inr(total + gstTotal)} />
+              {seesSale && <Stat label="Amount" value={inr(total)} />}
+              {seesSale && (
+                <Stat label={gstTotal > 0 ? `With GST (+${inr(gstTotal)})` : "With GST"} value={inr(total + gstTotal)} />
+              )}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -219,8 +223,8 @@ export function ProjectBoqImport({
                     <th className="px-2 py-1.5">Description</th>
                     <th className="px-2 py-1.5">Unit</th>
                     <th className="px-2 py-1.5 text-right">Qty</th>
-                    <th className="px-2 py-1.5 text-right">Rate</th>
-                    <th className="px-2 py-1.5 text-right">Amount</th>
+                    {seesSale && <th className="px-2 py-1.5 text-right">Rate</th>}
+                    {seesSale && <th className="px-2 py-1.5 text-right">Amount</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -228,7 +232,7 @@ export function ProjectBoqImport({
                     r.heading ? (
                       <tr key={i} className="bg-gray-50/70">
                         <td className="px-2 py-1 text-gray-400">{r.srNo}</td>
-                        <td colSpan={5} className="px-2 py-1 font-semibold text-gray-700">{r.description}</td>
+                        <td colSpan={seesSale ? 5 : 3} className="px-2 py-1 font-semibold text-gray-700">{r.description}</td>
                       </tr>
                     ) : (
                       <tr key={i}>
@@ -236,8 +240,10 @@ export function ProjectBoqImport({
                         <td className="max-w-[420px] truncate px-2 py-1 text-gray-700" title={r.description}>{r.description}</td>
                         <td className="px-2 py-1 text-gray-500">{r.unit}</td>
                         <td className="px-2 py-1 text-right tabular-nums">{r.qty || "—"}</td>
-                        <td className="px-2 py-1 text-right tabular-nums">{r.rate ? inr(r.rate) : "—"}</td>
-                        <td className="px-2 py-1 text-right tabular-nums">{inr(r.amount ?? r.qty * r.rate)}</td>
+                        {seesSale && <td className="px-2 py-1 text-right tabular-nums">{r.rate ? inr(r.rate) : "—"}</td>}
+                        {seesSale && (
+                          <td className="px-2 py-1 text-right tabular-nums">{inr(r.amount ?? r.qty * r.rate)}</td>
+                        )}
                       </tr>
                     ),
                   )}

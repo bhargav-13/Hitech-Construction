@@ -33,8 +33,11 @@ export function MaterialItemDrawer({
   item,
   movements,
   typeOf,
-  canMove,
+  canReceive,
+  canUse,
+  canEstimate,
   canRequest,
+  seesCost,
   onEntry,
   onSetEstimate,
   onClose,
@@ -44,8 +47,15 @@ export function MaterialItemDrawer({
   movements: ApiMovement[];
   /** The page's own reading of a movement: Onsite label and which way it moves stock. */
   typeOf: (m: ApiMovement) => { label: string; sign: 1 | -1; tone: string };
-  canMove: boolean;
+  /** Received entries. */
+  canReceive: boolean;
+  /** Used and issued-to-subcontractor entries. */
+  canUse: boolean;
+  /** Set or change the estimated quantity. */
+  canEstimate: boolean;
   canRequest: boolean;
+  /** Rate and Amount are cost figures — shown only to a role that may see cost. */
+  seesCost: boolean;
   onEntry: (kind: MaterialEntryKind) => void;
   onSetEstimate: () => void;
   onClose: () => void;
@@ -69,9 +79,9 @@ export function MaterialItemDrawer({
   const shown = entries.filter((e) => tab === "ALL" || (tab === "IN" ? e.signed > 0 : e.signed < 0));
 
   const actions: { kind: MaterialEntryKind; label: string; cls: string; show: boolean }[] = [
-    { kind: "RECEIVED", label: "Received", cls: "bg-emerald-600 hover:bg-emerald-700", show: canMove },
-    { kind: "SUBCON_ISSUE", label: "Issued", cls: "bg-violet-600 hover:bg-violet-700", show: canMove },
-    { kind: "USED", label: "Used", cls: "bg-rose-600 hover:bg-rose-700", show: canMove },
+    { kind: "RECEIVED", label: "Received", cls: "bg-emerald-600 hover:bg-emerald-700", show: canReceive },
+    { kind: "SUBCON_ISSUE", label: "Issued", cls: "bg-violet-600 hover:bg-violet-700", show: canUse },
+    { kind: "USED", label: "Used", cls: "bg-rose-600 hover:bg-rose-700", show: canUse },
     { kind: "REQUEST", label: "Request", cls: "bg-slate-800 hover:bg-slate-900", show: canRequest },
   ];
   const visibleActions = actions.filter((a) => a.show);
@@ -102,7 +112,7 @@ export function MaterialItemDrawer({
     >
       <div className="space-y-4">
         <div className="relative text-center">
-          {canMove && (
+          {canEstimate && (
             <div className="absolute top-0 right-0">
               <RowMenu>
                 {(close) => (
@@ -191,8 +201,8 @@ export function MaterialItemDrawer({
                         <Field label="Type" value={t.label} />
                         <Field label={m.kind === "RECEIPT" ? "Vendor" : "Party / store"} value={who} />
                         <Field label="PO / challan no." value={m.sourceDocNo} />
-                        <Field label="Rate" value={m.rate ? `${inr(m.rate)} / ${item.unit || "unit"}` : null} />
-                        <Field label="Amount" value={m.rate ? inr(m.rate * m.quantity) : null} />
+                        {seesCost && <Field label="Rate" value={m.rate ? `${inr(m.rate)} / ${item.unit || "unit"}` : null} />}
+                        {seesCost && <Field label="Amount" value={m.rate ? inr(m.rate * m.quantity) : null} />}
                         <Field label="Entered by" value={m.byUserName} />
                         {m.note && (
                           <div className="col-span-2">

@@ -9,7 +9,7 @@ import { projectAvatarColor, projectInitials } from "@/lib/projectHelpers";
 import { DatePicker } from "./DatePicker";
 import { LocationStructure } from "./LocationStructure";
 import { ProjectMembers } from "./ProjectMembers";
-import { useAuthStore } from "@/lib/authStore";
+import { useProjectAccess } from "@/lib/projectAccess";
 import { useDrawerDismiss } from "@/lib/useDrawerDismiss";
 import * as api from "@/lib/api";
 import type { ProjectResponse } from "@/lib/api";
@@ -54,12 +54,19 @@ export function ProjectSettingModal({
   onSaved?: () => void;
 }) {
   const router = useRouter();
-  const canDelete = useAuthStore((s) => s.user?.permissions.includes("PROJECT_PROJECTS:DELETE") ?? false);
+  const { can, seesSale } = useProjectAccess();
+  const canEdit = can("PROJECT_PROJECTS:EDIT");
+  const canDelete = can("PROJECT_PROJECTS:DELETE");
+  // Each tab is its own feature; Project Details stays as the read-only home of the drawer.
+  const tabs = TABS.filter(
+    (t) => t === "Project Details" || can(t === "Members" ? "PROJECT_MEMBERS" : "PROJECT_LOCATIONS"),
+  );
   // A settings form: every tab holds typed work, so the backdrop asks before discarding it.
   const { panelRef, confirmDiscard } = useDiscardGuard();
   const { closing, requestClose } = useDrawerDismiss(onClose, undefined, confirmDiscard);
 
-  const [tab, setTab] = useState<Tab>("Project Details");
+  const [picked, setTab] = useState<Tab>("Project Details");
+  const tab: Tab = tabs.includes(picked) ? picked : "Project Details";
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,7 +109,8 @@ export function ProjectSettingModal({
         address: form.address,
         companyBranch: form.companyBranch,
         attendanceRadius: Number(form.attendanceRadius) || 0,
-        projectValue: Number(form.projectValue) || 0,
+        // Hidden for a role without sale-side money; left out so the server keeps what is stored.
+        projectValue: seesSale ? Number(form.projectValue) || 0 : undefined,
         orientation: form.orientation,
         dimension: form.dimension,
         scopeOfWork: form.scopeOfWork,
@@ -168,7 +176,7 @@ export function ProjectSettingModal({
 
         {/* Tabs */}
         <div className="flex gap-5 border-b border-gray-100 px-6">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -184,7 +192,8 @@ export function ProjectSettingModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {tab === "Project Details" && (
-            <div className="animate-fade-in">
+            // Without edit the details are shown but can't be changed (and there is no Save below).
+            <fieldset disabled={!canEdit} className="animate-fade-in min-w-0 disabled:opacity-80">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Project Code">
                   <input value={form.projectCode} onChange={(e) => setForm({ ...form, projectCode: e.target.value })} placeholder="Project Code" className="input" />
@@ -248,9 +257,11 @@ export function ProjectSettingModal({
                   </Field>
                 </div>
 
-                <Field label="Project Value">
-                  <input type="number" value={form.projectValue} onChange={(e) => setForm({ ...form, projectValue: Number(e.target.value) })} className="input" />
-                </Field>
+                {seesSale && (
+                  <Field label="Project Value">
+                    <input type="number" value={form.projectValue} onChange={(e) => setForm({ ...form, projectValue: Number(e.target.value) })} className="input" />
+                  </Field>
+                )}
                 <Field label="Attendance Radius (backend)">
                   <input type="number" value={form.attendanceRadius} onChange={(e) => setForm({ ...form, attendanceRadius: Number(e.target.value) })} className="input" />
                 </Field>
@@ -276,7 +287,7 @@ export function ProjectSettingModal({
                   </Field>
                 </div>
               </div>
-            </div>
+            </fieldset>
           )}
 
           {tab === "Members" && <ProjectMembers projectId={String(project.id)} />}
@@ -289,7 +300,7 @@ export function ProjectSettingModal({
         </div>
 
         {/* Footer */}
-        {tab === "Project Details" && (
+        {tab === "Project Details" && (canEdit || canDelete) && (
           <div className="flex items-center justify-between gap-3 border-t border-gray-100 px-6 py-4">
             {canDelete ? (
               confirmingDelete ? (
@@ -323,13 +334,15 @@ export function ProjectSettingModal({
             )}
             <div className="flex items-center gap-3">
               {error && <span className="text-xs font-medium text-rose-600">{error}</span>}
-              <button
-                onClick={save}
-                disabled={saving}
-                className="rounded-lg bg-brand-accent px-6 py-2 text-sm font-medium text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-60"
-              >
-                {saving ? "Saving…" : saved ? "Saved ✓" : "Save"}
-              </button>
+              {canEdit && (
+                <button
+                  onClick={save}
+                  disabled={saving}
+                  className="rounded-lg bg-brand-accent px-6 py-2 text-sm font-medium text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-60"
+                >
+                  {saving ? "Saving…" : saved ? "Saved ✓" : "Save"}
+                </button>
+              )}
             </div>
           </div>
         )}

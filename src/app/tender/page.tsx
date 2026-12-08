@@ -315,8 +315,8 @@ export default function TenderDashboard() {
               value={money.emdRequired}
               icon={IndianRupee}
               tone="gray"
-              hint="Will have to be furnished on pipeline tenders."
-              onClick={() => show({ title: "EMD required", subtitle: "To be furnished on tenders still in the pipeline.", rows: emdRequiredRows(tenders), amountLabel: "EMD" })}
+              hint="On Sorting and Research tenders still open for bidding."
+              onClick={() => show({ title: "EMD required", subtitle: "Sorting and Research tenders whose bid deadline has not passed.", rows: emdRequiredRows(tenders), amountLabel: "EMD" })}
             />
             <MoneyCard
               label="BG charges"

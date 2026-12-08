@@ -10,6 +10,8 @@ import * as vyapar from "@/lib/vyaparApi";
 import { DOC_LABEL, fullInvoiceNo } from "@/lib/vyaparApi";
 import type { DocType, Invoice, Item, Party, Payment } from "@/lib/vyaparApi";
 import { downloadPdf } from "@/lib/vyaparExport";
+import { useCan } from "@/lib/permissions";
+import { docFeature } from "@/lib/vyaparConfig";
 import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
 import { PaymentForm } from "@/components/vyapar/PaymentWorkspace";
 import { PartyTxnDetail } from "@/components/project/PartyTxnDetail";
@@ -207,6 +209,7 @@ export function ProjectPartyDrawer({
   /** An entry was added, edited or deleted here: the Party tab's balances are stale. */
   onChanged?: () => void;
 }) {
+  const can = useCan();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"ALL" | RowKind>("ALL");
@@ -292,8 +295,13 @@ export function ProjectPartyDrawer({
 
   const isCustomer = party.partyType === "CUSTOMER";
   const address = [party.billingAddress, party.city, party.state].filter(Boolean).join(", ");
-  const entries = isCustomer ? CUSTOMER_ENTRIES : SUPPLIER_ENTRIES;
-  const quick = entries[0];
+  // Each entry is a Vyapar document or payment, so it needs that feature's Create — the server
+  // refuses the save otherwise.
+  const entries = (isCustomer ? CUSTOMER_ENTRIES : SUPPLIER_ENTRIES).filter((e) =>
+    can(`${e.entry.kind === "PAYMENT" ? "VYAPAR_PAYMENT" : docFeature(e.entry.docType)}:CREATE`),
+  );
+  // The quick button is the party's usual payment; gone when the role can't record payments.
+  const quick = entries.find((e) => e.entry.kind === "PAYMENT");
 
   const tabs: { key: "ALL" | RowKind; label: string; amount: number | null }[] = [
     { key: "ALL", label: "All entries", amount: null },
@@ -332,16 +340,18 @@ export function ProjectPartyDrawer({
     }
   }
 
-  const footer = (
+  const footer = entries.length === 0 ? undefined : (
     <>
-      <button
-        onClick={() => setCreating(quick.entry)}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 ${
-          isCustomer ? "bg-emerald-600" : "bg-rose-600"
-        }`}
-      >
-        {isCustomer ? <Plus size={15} /> : <Minus size={15} />} {quick.label}
-      </button>
+      {quick && (
+        <button
+          onClick={() => setCreating(quick.entry)}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90 ${
+            isCustomer ? "bg-emerald-600" : "bg-rose-600"
+          }`}
+        >
+          {isCustomer ? <Plus size={15} /> : <Minus size={15} />} {quick.label}
+        </button>
+      )}
       <div className="relative">
         <button
           onClick={() => setMenuOpen((o) => !o)}

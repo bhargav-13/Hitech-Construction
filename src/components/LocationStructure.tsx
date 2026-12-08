@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "@/lib/api";
 import type { ProjectLocationResponse } from "@/lib/api";
+import { useCan } from "@/lib/permissions";
 import {
   Layers3,
   Plus,
@@ -32,7 +33,20 @@ function buildTree(flat: ProjectLocationResponse[]): TreeNode[] {
   return roots;
 }
 
+/** What the role may do to a location, beyond seeing it. */
+interface LocationRights {
+  add: boolean;
+  rename: boolean;
+  remove: boolean;
+}
+
 export function LocationStructure({ projectId }: { projectId: number }) {
+  const can = useCan();
+  const rights: LocationRights = {
+    add: can("PROJECT_LOCATIONS:CREATE"),
+    rename: can("PROJECT_LOCATIONS:EDIT"),
+    remove: can("PROJECT_LOCATIONS:DELETE"),
+  };
   const [locations, setLocations] = useState<ProjectLocationResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -89,12 +103,14 @@ export function LocationStructure({ projectId }: { projectId: number }) {
           <Layers3 size={16} className="text-brand-accent" />
           Location structure
         </div>
-        <button
-          onClick={() => setAddingRoot(true)}
-          className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-accent-strong"
-        >
-          <Plus size={14} /> Location
-        </button>
+        {rights.add && (
+          <button
+            onClick={() => setAddingRoot(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-accent-strong"
+          >
+            <Plus size={14} /> Location
+          </button>
+        )}
       </div>
 
       <div className="p-2">
@@ -117,17 +133,19 @@ export function LocationStructure({ projectId }: { projectId: number }) {
                 </div>
                 <p className="text-sm font-medium text-slate-600">No locations yet</p>
                 <p className="max-w-xs text-xs text-slate-400">Break the site into blocks, floors and units to tag tasks and attendance by location.</p>
-                <button onClick={() => setAddingRoot(true)} className="mt-1 flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-brand-accent hover:text-brand-accent">
-                  <Plus size={13} /> Add first location
-                </button>
+                {rights.add && (
+                  <button onClick={() => setAddingRoot(true)} className="mt-1 flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:border-brand-accent hover:text-brand-accent">
+                    <Plus size={13} /> Add first location
+                  </button>
+                )}
               </div>
             )}
 
             {tree.map((node) => (
-              <LocationNode key={node.id} node={node} depth={0} expanded={expanded} onToggle={toggle} onAdd={addLocation} onRename={rename} onRemove={remove} />
+              <LocationNode key={node.id} node={node} depth={0} rights={rights} expanded={expanded} onToggle={toggle} onAdd={addLocation} onRename={rename} onRemove={remove} />
             ))}
 
-            {addingRoot && (
+            {addingRoot && rights.add && (
               <InlineAdd
                 placeholder="New location name"
                 onCancel={() => setAddingRoot(false)}
@@ -147,6 +165,7 @@ export function LocationStructure({ projectId }: { projectId: number }) {
 function LocationNode({
   node,
   depth,
+  rights,
   expanded,
   onToggle,
   onAdd,
@@ -155,6 +174,7 @@ function LocationNode({
 }: {
   node: TreeNode;
   depth: number;
+  rights: LocationRights;
   expanded: Set<number>;
   onToggle: (id: number) => void;
   onAdd: (name: string, parentId?: number) => Promise<void>;
@@ -190,7 +210,7 @@ function LocationNode({
           <span className="h-5 w-5" />
         )}
 
-        {editing ? (
+        {editing && rights.rename ? (
           <InlineEdit
             initial={node.name}
             onCancel={() => setEditing(false)}
@@ -204,39 +224,50 @@ function LocationNode({
             <span className={`rounded-md px-2 py-0.5 text-sm ${depth === 0 ? "bg-slate-100 font-semibold text-slate-800" : "font-medium text-slate-700"}`}>
               {node.name}
             </span>
-            <button onClick={() => setAddingChild(true)} title="Add sub location" className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-brand-accent/10 hover:text-brand-accent">
-              <Plus size={15} />
-            </button>
+            {rights.add && (
+              <button onClick={() => setAddingChild(true)} title="Add sub location" className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-brand-accent/10 hover:text-brand-accent">
+                <Plus size={15} />
+              </button>
+            )}
 
+            {/* No menu at all for a role that can only look. */}
+            {(rights.add || rights.rename || rights.remove) && (
             <div className="relative ml-auto" ref={menuRef}>
               <button onClick={() => setMenuOpen((o) => !o)} className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 opacity-0 transition group-hover:opacity-100 hover:bg-slate-200 hover:text-slate-600">
                 <MoreVertical size={16} />
               </button>
               {menuOpen && (
                 <div className="absolute right-0 top-8 z-10 w-40 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
-                  <button onClick={() => { setMenuOpen(false); setAddingChild(true); }} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
-                    <Plus size={14} /> Add sub location
-                  </button>
-                  <button onClick={() => { setMenuOpen(false); setEditing(true); }} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
-                    <Pencil size={14} /> Rename
-                  </button>
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false);
-                      if (confirm(`Delete "${node.name}"${hasChildren ? " and its sub-locations" : ""}?`)) onRemove(node.id);
-                    }}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-sm text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 size={14} /> Delete
-                  </button>
+                  {rights.add && (
+                    <button onClick={() => { setMenuOpen(false); setAddingChild(true); }} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+                      <Plus size={14} /> Add sub location
+                    </button>
+                  )}
+                  {rights.rename && (
+                    <button onClick={() => { setMenuOpen(false); setEditing(true); }} className="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+                      <Pencil size={14} /> Rename
+                    </button>
+                  )}
+                  {rights.remove && (
+                    <button
+                      onClick={() => {
+                        setMenuOpen(false);
+                        if (confirm(`Delete "${node.name}"${hasChildren ? " and its sub-locations" : ""}?`)) onRemove(node.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-sm text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 size={14} /> Delete
+                    </button>
+                  )}
                 </div>
               )}
             </div>
+            )}
           </>
         )}
       </div>
 
-      {addingChild && (
+      {addingChild && rights.add && (
         <InlineAdd
           placeholder={`Sub location of ${node.name}`}
           indent={(depth + 1) * 24 + 8}
@@ -249,7 +280,7 @@ function LocationNode({
       )}
 
       {isOpen && node.children.map((child) => (
-        <LocationNode key={child.id} node={child} depth={depth + 1} expanded={expanded} onToggle={onToggle} onAdd={onAdd} onRename={onRename} onRemove={onRemove} />
+        <LocationNode key={child.id} node={child} depth={depth + 1} rights={rights} expanded={expanded} onToggle={onToggle} onAdd={onAdd} onRename={onRename} onRemove={onRemove} />
       ))}
     </div>
   );

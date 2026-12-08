@@ -7,6 +7,7 @@ import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 import { TypeaheadPicker } from "@/components/vyapar/TypeaheadPicker";
 import { todayIST } from "@/lib/datetime";
+import { useProjectAccess } from "@/lib/projectAccess";
 import * as wh from "@/lib/warehouseApi";
 import type { ApiWarehouse } from "@/lib/warehouseApi";
 import type { Item, Party } from "@/lib/vyaparApi";
@@ -75,6 +76,7 @@ export function MaterialEntryDrawer({
   /** `message` says what happened, e.g. where a request was routed. */
   onDone: (message?: string) => void;
 }) {
+  const { seesCost } = useProjectAccess();
   const itemById = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
   const [lines, setLines] = useState<Line[]>(() => [blankLine(initialItemId ? itemById.get(initialItemId) : undefined)]);
   const [date, setDate] = useState(todayIST());
@@ -89,7 +91,8 @@ export function MaterialEntryDrawer({
   const [error, setError] = useState("");
 
   const takesOut = kind === "USED" || kind === "WASTAGE" || kind === "SUBCON_ISSUE" || kind === "TRANSFER";
-  const showRate = kind === "RECEIVED";
+  // The rate is a cost figure: without the right to see cost there is no input and none is sent.
+  const showRate = kind === "RECEIVED" && seesCost;
   const showParty = kind === "RECEIVED" || kind === "SUBCON_ISSUE";
 
   function setLine(key: number, patch: Partial<Line>) {

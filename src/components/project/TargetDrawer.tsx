@@ -28,6 +28,7 @@ import type {
 } from "@/lib/projectTargetApi";
 import { TARGET_STATUS_META, delayOf, shortDate, workingDays } from "@/lib/useProjectTargets";
 import { todayIST } from "@/lib/datetime";
+import { useProjectAccess } from "@/lib/projectAccess";
 
 /**
  * One target, opened.
@@ -61,6 +62,12 @@ export function TargetDrawer({
   const [editingEntry, setEditingEntry] = useState<ProgressEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const { can, seesSale } = useProjectAccess();
+  // Without it the plan below is shown as plain text rather than as fields.
+  const canEdit = can("PROJECT_TARGET_LIST:EDIT");
+  const seesProgress = can("PROJECT_PROGRESS");
+  const shownTab = tab === "progress" && !seesProgress ? "resources" : tab;
 
   const pr = target.targetQty > 0 ? Math.min(1, target.doneQty / target.targetQty) : 0;
   const remaining = Math.max(0, target.targetQty - target.doneQty);
@@ -96,7 +103,8 @@ export function TargetDrawer({
           <span className="mr-1.5 font-semibold text-gray-400">{item.srNo}</span>
           {item.description}
           <span className="ml-2 tabular-nums text-gray-400">
-            · {item.qty.toLocaleString("en-IN")} {item.unit} @ {inr(item.saleRate)}
+            · {item.qty.toLocaleString("en-IN")} {item.unit}
+            {seesSale && ` @ ${inr(item.saleRate)}`}
           </span>
         </div>
 
@@ -105,6 +113,7 @@ export function TargetDrawer({
           <StatusPicker
             value={target.status}
             busy={busy}
+            readOnly={!can("PROJECT_TARGET_STATUS:EDIT")}
             onChange={(s) => run(() => api.setTargetStatus(projectId, target.id, s))}
           />
           <span className={`text-sm font-medium ${delay.tone}`}>{delay.label}</span>
@@ -118,6 +127,7 @@ export function TargetDrawer({
             <Assignees
               target={target}
               busy={busy}
+              readOnly={!canEdit}
               onChange={(ids) => run(() => api.updateTarget(projectId, target.id, { assigneeUserIds: ids }))}
             />
           </Field>
@@ -132,42 +142,53 @@ export function TargetDrawer({
 
           <DateField
             label="Start"
+            readOnly={!canEdit}
             value={target.startDate}
             onChange={(v) => run(() => api.updateTarget(projectId, target.id, { ...dates(target), startDate: v }))}
           />
           <DateField
             label="End"
+            readOnly={!canEdit}
             value={target.dueDate}
             onChange={(v) => run(() => api.updateTarget(projectId, target.id, { ...dates(target), dueDate: v }))}
           />
           <DateField
             label="Actual start"
+            readOnly={!canEdit}
             value={target.actualStart}
             onChange={(v) => run(() => api.updateTarget(projectId, target.id, { ...dates(target), actualStart: v }))}
           />
           <DateField
             label="Actual end"
+            readOnly={!canEdit}
             value={target.actualEnd}
             onChange={(v) => run(() => api.updateTarget(projectId, target.id, { ...dates(target), actualEnd: v }))}
           />
           <DateField
             label="Forecast end"
+            readOnly={!canEdit}
             value={target.forecastEnd}
             onChange={(v) => run(() => api.updateTarget(projectId, target.id, { ...dates(target), forecastEnd: v }))}
           />
           <Field label="Tag">
-            <input
-              defaultValue={target.tag ?? ""}
-              placeholder="—"
-              aria-label="Tag"
-              onBlur={(e) => {
-                const v = e.target.value.trim();
-                if (v !== (target.tag ?? "")) {
-                  void run(() => api.updateTarget(projectId, target.id, { ...dates(target), tag: v || null }));
-                }
-              }}
-              className="w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-xs placeholder:text-gray-300 focus:border-brand-accent focus:outline-none"
-            />
+            {canEdit ? (
+              <input
+                defaultValue={target.tag ?? ""}
+                placeholder="—"
+                aria-label="Tag"
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v !== (target.tag ?? "")) {
+                    void run(() => api.updateTarget(projectId, target.id, { ...dates(target), tag: v || null }));
+                  }
+                }}
+                className="w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-xs placeholder:text-gray-300 focus:border-brand-accent focus:outline-none"
+              />
+            ) : target.tag ? (
+              <span className="text-xs">{target.tag}</span>
+            ) : (
+              <Dash />
+            )}
           </Field>
           <Field label="Dependencies" className="col-span-2">
             <Dependencies
@@ -188,13 +209,15 @@ export function TargetDrawer({
               ["resources", `Resources${target.resources.length ? ` (${target.resources.length})` : ""}`],
               ["delay", `Delay & status logs${target.delayLogs.length ? ` (${target.delayLogs.length})` : ""}`],
             ] as const
-          ).map(([k, label]) => (
+          )
+            .filter(([k]) => k !== "progress" || seesProgress)
+            .map(([k, label]) => (
             <button
               key={k}
               type="button"
               onClick={() => setTab(k)}
               className={`flex-1 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
-                tab === k ? "bg-white text-gray-800 shadow-sm" : "text-gray-500 hover:text-gray-700"
+                shownTab === k ? "bg-white text-gray-800 shadow-sm" : "text-gray-500 hover:text-gray-700"
               }`}
             >
               {label}
@@ -202,7 +225,7 @@ export function TargetDrawer({
           ))}
         </div>
 
-        {tab === "progress" && (
+        {shownTab === "progress" && (
           <ProgressTab
             projectId={projectId}
             target={target}
@@ -212,10 +235,10 @@ export function TargetDrawer({
             onRemove={(entryId) => run(() => api.removeProgress(projectId, target.id, entryId))}
           />
         )}
-        {tab === "resources" && (
+        {shownTab === "resources" && (
           <ResourcesTab projectId={projectId} target={target} busy={busy} onChanged={onChanged} onError={setError} />
         )}
-        {tab === "delay" && (
+        {shownTab === "delay" && (
           <DelayTab projectId={projectId} target={target} busy={busy} onChanged={onChanged} onError={setError} />
         )}
       </div>
@@ -273,19 +296,26 @@ function ProgressTab({
   onEdit: (entry: ProgressEntry) => void;
   onRemove: (entryId: number) => void;
 }) {
+  const { can } = useProjectAccess();
+  const canAdd = can("PROJECT_PROGRESS:CREATE");
+  const canEdit = can("PROJECT_PROGRESS:EDIT");
+  const canRemove = can("PROJECT_PROGRESS:DELETE");
+
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
         <h3 className="text-[11px] font-semibold tracking-wide text-gray-400 uppercase">Reported</h3>
-        <button
-          type="button"
-          onClick={onAdd}
-          disabled={busy || target.status === "COMPLETED"}
-          title={target.status === "COMPLETED" ? "This target is complete." : undefined}
-          className="flex items-center gap-1 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-40"
-        >
-          <Plus size={13} /> Progress
-        </button>
+        {canAdd && (
+          <button
+            type="button"
+            onClick={onAdd}
+            disabled={busy || target.status === "COMPLETED"}
+            title={target.status === "COMPLETED" ? "This target is complete." : undefined}
+            className="flex items-center gap-1 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-40"
+          >
+            <Plus size={13} /> Progress
+          </button>
+        )}
       </div>
 
       {target.entries.length === 0 ? (
@@ -303,25 +333,31 @@ function ProgressTab({
                 {e.location && (
                   <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">{e.location}</span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => onEdit(e)}
-                  disabled={busy}
-                  aria-label="Edit this entry"
-                  title="Edit"
-                  className="ml-auto text-gray-300 transition-colors duration-150 hover:text-brand-accent disabled:opacity-40"
-                >
-                  <Pencil size={11} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRemove(e.id)}
-                  disabled={busy}
-                  aria-label="Remove this entry"
-                  className="text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
-                >
-                  <Trash2 size={11} />
-                </button>
+                <span className="ml-auto flex items-center gap-2">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => onEdit(e)}
+                      disabled={busy}
+                      aria-label="Edit this entry"
+                      title="Edit"
+                      className="text-gray-300 transition-colors duration-150 hover:text-brand-accent disabled:opacity-40"
+                    >
+                      <Pencil size={11} />
+                    </button>
+                  )}
+                  {canRemove && (
+                    <button
+                      type="button"
+                      onClick={() => onRemove(e.id)}
+                      disabled={busy}
+                      aria-label="Remove this entry"
+                      className="text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  )}
+                </span>
               </div>
               <div className="mt-0.5 text-base font-semibold tabular-nums text-gray-800">
                 {e.qty.toLocaleString("en-IN")} {target.unit}
@@ -460,6 +496,9 @@ function ResourcesTab({
   onError: (m: string) => void;
 }) {
   const [adding, setAdding] = useState<ResourceKind | null>(null);
+  const { can, seesCost } = useProjectAccess();
+  const canAdd = can("PROJECT_TARGET_PLAN:CREATE");
+  const canRemove = can("PROJECT_TARGET_PLAN:DELETE");
 
   return (
     <section className="space-y-3">
@@ -473,15 +512,17 @@ function ResourcesTab({
             <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2">
               <Icon size={14} className="text-gray-400" />
               <span className="text-sm font-medium text-gray-700">{RESOURCE_META[kind].label}</span>
-              {rows.length > 0 && <span className="text-xs tabular-nums text-gray-400">{inr(total)}</span>}
-              <button
-                type="button"
-                onClick={() => setAdding(kind)}
-                disabled={busy}
-                className="ml-auto rounded-md border border-gray-200 px-2 py-1 text-[11px] text-gray-600 transition-colors duration-150 hover:bg-gray-50 disabled:opacity-40"
-              >
-                Add
-              </button>
+              {seesCost && rows.length > 0 && <span className="text-xs tabular-nums text-gray-400">{inr(total)}</span>}
+              {canAdd && (
+                <button
+                  type="button"
+                  onClick={() => setAdding(kind)}
+                  disabled={busy}
+                  className="ml-auto rounded-md border border-gray-200 px-2 py-1 text-[11px] text-gray-600 transition-colors duration-150 hover:bg-gray-50 disabled:opacity-40"
+                >
+                  Add
+                </button>
+              )}
             </div>
 
             {rows.length === 0 ? (
@@ -496,24 +537,30 @@ function ResourcesTab({
                     <span className="shrink-0 tabular-nums text-gray-500">
                       {r.quantity.toLocaleString("en-IN")} {r.unit ?? ""}
                     </span>
-                    <span className="w-20 shrink-0 text-right tabular-nums text-gray-500">{inr(r.rate)}</span>
-                    <span className="w-24 shrink-0 text-right font-medium tabular-nums text-gray-700">{inr(r.amount)}</span>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={async () => {
-                        try {
-                          await api.removeResource(projectId, target.id, r.id);
-                          await onChanged();
-                        } catch (e) {
-                          onError(e instanceof Error ? e.message : "Couldn't remove that.");
-                        }
-                      }}
-                      aria-label={`Remove ${r.name}`}
-                      className="shrink-0 text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
-                    >
-                      <X size={12} />
-                    </button>
+                    {seesCost && (
+                      <span className="w-20 shrink-0 text-right tabular-nums text-gray-500">{inr(r.rate)}</span>
+                    )}
+                    {seesCost && (
+                      <span className="w-24 shrink-0 text-right font-medium tabular-nums text-gray-700">{inr(r.amount)}</span>
+                    )}
+                    {canRemove && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={async () => {
+                          try {
+                            await api.removeResource(projectId, target.id, r.id);
+                            await onChanged();
+                          } catch (e) {
+                            onError(e instanceof Error ? e.message : "Couldn't remove that.");
+                          }
+                        }}
+                        aria-label={`Remove ${r.name}`}
+                        className="shrink-0 text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -544,8 +591,9 @@ function ResourceModal({
 }: {
   kind: ResourceKind;
   onClose: () => void;
-  onSave: (b: { name: string; unit: string | null; quantity: number; rate: number; note: string | null }) => Promise<void>;
+  onSave: (b: { name: string; unit: string | null; quantity: number; rate?: number; note: string | null }) => Promise<void>;
 }) {
+  const { seesCost } = useProjectAccess();
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("");
   const [quantity, setQuantity] = useState("");
@@ -568,7 +616,7 @@ function ResourceModal({
           placeholder={kind === "MATERIAL" ? "DWC pipe 300mm" : kind === "WORKFORCE" ? "Pipe gang" : "JCB 3DX"}
           className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm focus:border-brand-accent focus:outline-none"
         />
-        <div className="grid grid-cols-3 gap-2">
+        <div className={`grid gap-2 ${seesCost ? "grid-cols-3" : "grid-cols-2"}`}>
           <input
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
@@ -582,15 +630,17 @@ function ResourceModal({
             placeholder="Unit"
             className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm focus:border-brand-accent focus:outline-none"
           />
-          <input
-            value={rate}
-            onChange={(e) => setRate(e.target.value)}
-            inputMode="decimal"
-            placeholder="Rate"
-            className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
-          />
+          {seesCost && (
+            <input
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              inputMode="decimal"
+              placeholder="Rate"
+              className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
+            />
+          )}
         </div>
-        {amount > 0 && <p className="text-right text-xs tabular-nums text-gray-500">{inr(amount)}</p>}
+        {seesCost && amount > 0 && <p className="text-right text-xs tabular-nums text-gray-500">{inr(amount)}</p>}
 
         <button
           type="button"
@@ -603,7 +653,8 @@ function ResourceModal({
                 name: name.trim(),
                 unit: unit.trim() || null,
                 quantity: Number(quantity) || 0,
-                rate: Number(rate) || 0,
+                // No rate field shown → send none, rather than a 0 the role never typed.
+                rate: seesCost ? Number(rate) || 0 : undefined,
                 note: null,
               });
             } catch (e) {
@@ -650,19 +701,24 @@ function DelayTab({
   const [reason, setReason] = useState(DELAY_REASONS[0]);
   const [days, setDays] = useState("");
   const [note, setNote] = useState("");
+  const { can } = useProjectAccess();
+  const canAdd = can("PROJECT_TARGET_DELAYS:CREATE");
+  const canRemove = can("PROJECT_TARGET_DELAYS:DELETE");
 
   return (
     <section className="space-y-4">
       <div>
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[11px] font-semibold tracking-wide text-gray-400 uppercase">Delay log</h3>
-          <button
-            type="button"
-            onClick={() => setAdding((p) => !p)}
-            className="flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-[11px] text-gray-600 transition-colors duration-150 hover:bg-gray-50"
-          >
-            <Plus size={12} /> Delay reason
-          </button>
+          {canAdd && (
+            <button
+              type="button"
+              onClick={() => setAdding((p) => !p)}
+              className="flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-[11px] text-gray-600 transition-colors duration-150 hover:bg-gray-50"
+            >
+              <Plus size={12} /> Delay reason
+            </button>
+          )}
         </div>
 
         {adding && (
@@ -735,22 +791,24 @@ function DelayTab({
                     {d.days}d
                   </span>
                 )}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    try {
-                      await api.removeDelay(projectId, target.id, d.id);
-                      await onChanged();
-                    } catch (e) {
-                      onError(e instanceof Error ? e.message : "Couldn't remove that.");
-                    }
-                  }}
-                  aria-label="Remove this delay reason"
-                  className="shrink-0 text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
-                >
-                  <X size={12} />
-                </button>
+                {canRemove && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      try {
+                        await api.removeDelay(projectId, target.id, d.id);
+                        await onChanged();
+                      } catch (e) {
+                        onError(e instanceof Error ? e.message : "Couldn't remove that.");
+                      }
+                    }}
+                    aria-label="Remove this delay reason"
+                    className="shrink-0 text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -867,12 +925,24 @@ export function QtyPill({
 function StatusPicker({
   value,
   busy,
+  readOnly,
   onChange,
 }: {
   value: TargetStatus;
   busy: boolean;
+  /** No right to change the status: it is shown as a chip, not a picker. */
+  readOnly?: boolean;
   onChange: (s: TargetStatus) => void;
 }) {
+  if (readOnly) {
+    const meta = TARGET_STATUS_META[value];
+    return (
+      <span className={`inline-flex items-center gap-1.5 rounded-full bg-gray-100 px-2.5 py-1 text-[13px] whitespace-nowrap ${meta.text}`}>
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot}`} />
+        {meta.label}
+      </span>
+    );
+  }
   return (
     <Select
       value={value}
@@ -891,15 +961,27 @@ function StatusPicker({
 function Assignees({
   target,
   busy,
+  readOnly,
   onChange,
 }: {
   target: ApiTarget;
   busy: boolean;
+  readOnly?: boolean;
   onChange: (ids: number[]) => void;
 }) {
   const { users } = useUsers();
   const [open, setOpen] = useState(false);
   const chosen = new Set(target.assignees.map((a) => a.userId));
+
+  if (readOnly) {
+    return target.assignees.length === 0 ? (
+      <span className="text-xs text-gray-300">Nobody yet</span>
+    ) : (
+      <span className="block truncate text-xs text-gray-600">
+        {target.assignees.map((a) => a.name ?? `#${a.userId}`).join(", ")}
+      </span>
+    );
+  }
 
   return (
     <div className="relative">
@@ -970,10 +1052,14 @@ function Dependencies({
   const [adding, setAdding] = useState(false);
   const already = new Set(target.dependencies.map((d) => d.dependsOn));
   const options = siblings.filter((s) => s.id !== target.id && !already.has(s.id));
+  const { can } = useProjectAccess();
+  const canAdd = can("PROJECT_TARGET_PLAN:CREATE");
+  const canRemove = can("PROJECT_TARGET_PLAN:DELETE");
 
   return (
     <div className="space-y-1">
-      {target.dependencies.length === 0 && !adding && (
+      {target.dependencies.length === 0 && !canAdd && <Dash />}
+      {canAdd && target.dependencies.length === 0 && !adding && (
         <button
           type="button"
           onClick={() => setAdding(true)}
@@ -989,22 +1075,24 @@ function Dependencies({
           <span className="min-w-0 flex-1 truncate text-gray-600" title={d.dependsOnName ?? ""}>
             {d.dependsOnName ?? `#${d.dependsOn}`}
           </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              try {
-                await api.removeDependency(projectId, target.id, d.id);
-                await onChanged();
-              } catch (e) {
-                onError(e instanceof Error ? e.message : "Couldn't remove that.");
-              }
-            }}
-            aria-label="Remove dependency"
-            className="shrink-0 text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
-          >
-            <X size={11} />
-          </button>
+          {canRemove && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                try {
+                  await api.removeDependency(projectId, target.id, d.id);
+                  await onChanged();
+                } catch (e) {
+                  onError(e instanceof Error ? e.message : "Couldn't remove that.");
+                }
+              }}
+              aria-label="Remove dependency"
+              className="shrink-0 text-gray-300 transition-colors duration-150 hover:text-rose-600 disabled:opacity-40"
+            >
+              <X size={11} />
+            </button>
+          )}
         </div>
       ))}
 
@@ -1028,6 +1116,7 @@ function Dependencies({
           ]}
         />
       ) : (
+        canAdd &&
         target.dependencies.length > 0 && (
           <button
             type="button"
@@ -1054,23 +1143,30 @@ function Field({ label, children, className = "" }: { label: string; children: R
 function DateField({
   label,
   value,
+  readOnly,
   onChange,
 }: {
   label: string;
   value: string | null;
+  /** Shown as a date rather than a field. */
+  readOnly?: boolean;
   onChange: (v: string | null) => void;
 }) {
   return (
     <Field label={label}>
       <div className="flex items-center gap-1">
         <CalendarDays size={12} className="shrink-0 text-gray-300" />
-        <input
-          type="date"
-          value={value ?? ""}
-          onChange={(e) => onChange(e.target.value || null)}
-          aria-label={label}
-          className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-xs focus:border-brand-accent focus:outline-none"
-        />
+        {readOnly ? (
+          <span className="py-1 text-xs">{shortDate(value) ?? <Dash />}</span>
+        ) : (
+          <input
+            type="date"
+            value={value ?? ""}
+            onChange={(e) => onChange(e.target.value || null)}
+            aria-label={label}
+            className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-xs focus:border-brand-accent focus:outline-none"
+          />
+        )}
       </div>
     </Field>
   );

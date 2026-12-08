@@ -10,6 +10,7 @@ import type { TeamMemberResponse, AttendanceApiResponse, AttendanceCodeApi } fro
 import { ATTENDANCE_META } from "@/lib/payrollConfig";
 import { ChevronLeft, ChevronRight, Clock, MapPin, Search, UserPlus, Users } from "lucide-react";
 import { PunchPhotoThumbs } from "@/components/payroll/PunchPhotos";
+import { useCan } from "@/lib/permissions";
 
 // Local calendar date (not UTC) so keys match the muster / punch / calendar.
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -60,6 +61,8 @@ export function ProjectAttendance({ projectId }: { projectId: string }) {
   const [adding, setAdding] = useState(false);
   const [busyUser, setBusyUser] = useState<number | null>(null);
   const [actionError, setActionError] = useState("");
+  // Marking writes through payroll's attendance edit, which wants its Edit — view alone only reads.
+  const canMark = useCan()("PAYROLL_ATTENDANCE:EDIT");
 
   const { rows: marked, loading, error, refresh } = useProjectAttendance(Number.isFinite(pid) ? pid : null, date, date);
 
@@ -161,12 +164,14 @@ export function ProjectAttendance({ projectId }: { projectId: string }) {
           <SummaryDot label="Paid Leave" count={summary.paidLeave} className="bg-blue-400" />
           {summary.unmarked > 0 && <SummaryDot label="Not marked" count={summary.unmarked} className="bg-gray-300" />}
         </div>
-        <button
-          onClick={() => setAdding(true)}
-          className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
-        >
-          <UserPlus size={15} /> Add Staff
-        </button>
+        {canMark && (
+          <button
+            onClick={() => setAdding(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
+          >
+            <UserPlus size={15} /> Add Staff
+          </button>
+        )}
       </div>
 
       {actionError && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{actionError}</div>}
@@ -181,8 +186,14 @@ export function ProjectAttendance({ projectId }: { projectId: string }) {
         <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white text-center">
           <Users size={24} className="text-gray-300" />
           <div className="text-sm font-medium text-gray-600">No staff on this project yet</div>
-          <p className="max-w-xs text-xs text-gray-400">Use “Add Staff” once — after that they&apos;re listed here every day to mark, or they can punch in from their own dashboard.</p>
-          <button onClick={() => setAdding(true)} className="mt-1 rounded-lg bg-brand-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90">+ Add Staff</button>
+          {canMark ? (
+            <>
+              <p className="max-w-xs text-xs text-gray-400">Use “Add Staff” once — after that they&apos;re listed here every day to mark, or they can punch in from their own dashboard.</p>
+              <button onClick={() => setAdding(true)} className="mt-1 rounded-lg bg-brand-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90">+ Add Staff</button>
+            </>
+          ) : (
+            <p className="max-w-xs text-xs text-gray-400">Staff appear here once they punch in on this project or are marked by someone who manages attendance.</p>
+          )}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
@@ -232,23 +243,32 @@ export function ProjectAttendance({ projectId }: { projectId: string }) {
                     </td>
                     <td className="px-4 py-3 text-right">
                       {r.code == null && <span className="mr-2 text-[11px] text-gray-400">Not marked</span>}
-                      <div className="inline-flex overflow-hidden rounded-lg ring-1 ring-gray-200">
-                        {MARK_CODES.map((c) => {
-                          const m = ATTENDANCE_META[c];
-                          const on = r.code === c;
-                          return (
-                            <button
-                              key={c}
-                              onClick={() => mark(r.userId, c)}
-                              disabled={busyUser === r.userId}
-                              title={m.label}
-                              className={`px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${on ? m.className : "bg-white text-gray-400 hover:bg-gray-50"}`}
-                            >
-                              {m.short}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {canMark ? (
+                        <div className="inline-flex overflow-hidden rounded-lg ring-1 ring-gray-200">
+                          {MARK_CODES.map((c) => {
+                            const m = ATTENDANCE_META[c];
+                            const on = r.code === c;
+                            return (
+                              <button
+                                key={c}
+                                onClick={() => mark(r.userId, c)}
+                                disabled={busyUser === r.userId}
+                                title={m.label}
+                                className={`px-2 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${on ? m.className : "bg-white text-gray-400 hover:bg-gray-50"}`}
+                              >
+                                {m.short}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        // Read-only: the day's status as a label instead of buttons that would be refused.
+                        r.code != null && ATTENDANCE_META[r.code] && (
+                          <span title={ATTENDANCE_META[r.code].label} className={`inline-flex rounded-lg px-2 py-1 text-[11px] font-semibold ${ATTENDANCE_META[r.code].className}`}>
+                            {ATTENDANCE_META[r.code].short}
+                          </span>
+                        )
+                      )}
                     </td>
                   </tr>
                 );
@@ -258,7 +278,7 @@ export function ProjectAttendance({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      {adding && (
+      {adding && canMark && (
         <AddStaffDrawer
           date={date}
           projectId={pid}

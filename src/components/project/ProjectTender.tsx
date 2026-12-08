@@ -7,6 +7,7 @@ import { Spinner } from "@/components/Spinner";
 import { listTendersForProject } from "@/lib/tenderApi";
 import type { Tender } from "@/lib/tenderTypes";
 import { inr } from "@/lib/format";
+import { useProjectAccess } from "@/lib/projectAccess";
 
 /**
  * Project → Tender tab. The bid this project came from.
@@ -20,6 +21,8 @@ export function ProjectTender({ projectId }: { projectId: number }) {
   const [tenders, setTenders] = useState<Tender[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Contract value and EMD are sale-side money, the estimate is cost-side.
+  const { seesSale, seesCost } = useProjectAccess();
 
   useEffect(() => {
     let cancelled = false;
@@ -97,13 +100,19 @@ export function ProjectTender({ projectId }: { projectId: number }) {
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 text-sm md:grid-cols-4">
-            <Field icon={<Award size={13} />} label="Contract value" value={t.contractValue != null ? inr(t.contractValue) : "—"} strong />
-            <Field icon={<FileText size={13} />} label="Estimated cost" value={t.estimatedCost != null ? inr(t.estimatedCost) : "—"} />
-            <Field
-              icon={<ShieldCheck size={13} />}
-              label="EMD"
-              value={t.emd != null ? `${inr(t.emd)}${t.emdState ? ` · ${t.emdState}` : ""}` : "—"}
-            />
+            {seesSale && (
+              <Field icon={<Award size={13} />} label="Contract value" value={t.contractValue != null ? inr(t.contractValue) : "—"} strong />
+            )}
+            {seesCost && (
+              <Field icon={<FileText size={13} />} label="Estimated cost" value={t.estimatedCost != null ? inr(t.estimatedCost) : "—"} />
+            )}
+            {seesSale && (
+              <Field
+                icon={<ShieldCheck size={13} />}
+                label="EMD"
+                value={t.emd != null ? `${inr(t.emd)}${t.emdState ? ` · ${t.emdState}` : ""}` : "—"}
+              />
+            )}
             <Field icon={<CalendarClock size={13} />} label="Submitted" value={t.submissionDate || "—"} />
             <Field icon={<CalendarClock size={13} />} label="Due date" value={t.dueDate || "—"} />
             <Field icon={<CalendarClock size={13} />} label="Price opening" value={t.priceOpen || "—"} />

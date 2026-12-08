@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FolderKanban } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
 import { useProjects } from "@/lib/useProjects";
-import { bucketOf, isEmdBlocked } from "@/lib/tenderMetrics";
+import { bucketOf, isEmdBlocked, needsEmdAhead } from "@/lib/tenderMetrics";
 import { BUCKET_META } from "@/lib/tenderTypes";
 import type { EmdMode, SecurityType, Tender, TenderBucket } from "@/lib/tenderTypes";
 import { SECURITY_DUE_TONE_CLASS, additionalSecuritiesOf, additionalTypeLabel, dueHint, securityDueTone, tdate } from "@/lib/tenderHelpers";
@@ -106,11 +106,6 @@ export function TenderDrillDrawer({ drill, onClose }: { drill: Drill; onClose: (
 
 /* ---------- the same rules `exposure()` adds up, as lists ---------- */
 
-const isPipeline = (t: Tender) => {
-  const b = bucketOf(t);
-  return b === "SHORTLISTED" || b === "UNDER_RESEARCH";
-};
-
 /** EMD paid and not yet released — on any bid, a lost one included until its refund is recorded. */
 export function emdBlockedRows(tenders: Tender[], mode?: EmdMode): DrillRow[] {
   return tenders
@@ -118,9 +113,9 @@ export function emdBlockedRows(tenders: Tender[], mode?: EmdMode): DrillRow[] {
     .map((t) => ({ tender: t, amount: t.emd ?? 0, note: t.emdMode ?? null }));
 }
 
-/** EMD still to be furnished on pipeline tenders. */
+/** EMD still to be furnished: Sorting and Research tenders whose bid deadline has not passed. */
 export function emdRequiredRows(tenders: Tender[]): DrillRow[] {
-  return tenders.filter((t) => !isEmdBlocked(t) && isPipeline(t) && (t.emd ?? 0) > 0).map((t) => ({ tender: t, amount: t.emd ?? 0 }));
+  return tenders.filter((t) => needsEmdAhead(t) && (t.emd ?? 0) > 0).map((t) => ({ tender: t, amount: t.emd ?? 0 }));
 }
 
 /**

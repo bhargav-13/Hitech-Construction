@@ -3,12 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { TransactionDetailDrawer } from "@/components/vyapar/TransactionDetailDrawer";
 import { DocumentEditDrawer, PaymentEditDrawer } from "@/components/vyapar/TxnEditDrawer";
+import { PartyTransferDialog } from "@/components/vyapar/PartyTransferDialog";
 import type { TxnDetailRow, TxnParty } from "@/components/vyapar/TransactionDetailDrawer";
 import { ApprovalPanel } from "@/components/approval/ApprovalBadge";
 import { ModuleAttachments } from "@/components/files/ModuleAttachments";
 import { DOC_APPROVAL_TYPE, PAYMENT_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
 import { useCompanyScope } from "@/lib/companyScope";
 import { inr } from "@/lib/format";
+import { useCan } from "@/lib/permissions";
+import { docFeature } from "@/lib/vyaparConfig";
 import { docTypeHref } from "@/lib/vyaparLinks";
 import * as vyapar from "@/lib/vyaparApi";
 import { DOC_LABEL, fullInvoiceNo } from "@/lib/vyaparApi";
@@ -98,6 +101,7 @@ function PaymentPanel({
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const can = useCan();
   const { states, reload } = useApprovalStates(PAYMENT_APPROVAL_TYPE, [p.id]);
   const approval = states[p.id];
   const isIn = p.direction === "IN";
@@ -168,11 +172,15 @@ function PaymentPanel({
         />
       }
       onClose={onClose}
-      onEdit={() => setEditing(true)}
-      onDelete={() => {
-        if (!window.confirm(`Delete this payment of ${inr(p.amount)}? Any bills it settled go back to unpaid.`)) return;
-        vyapar.deletePayment(p.id).then(onChanged).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't delete it."));
-      }}
+      onEdit={can("VYAPAR_PAYMENT:EDIT") ? () => setEditing(true) : undefined}
+      onDelete={
+        can("VYAPAR_PAYMENT:DELETE")
+          ? () => {
+              if (!window.confirm(`Delete this payment of ${inr(p.amount)}? Any bills it settled go back to unpaid.`)) return;
+              vyapar.deletePayment(p.id).then(onChanged).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't delete it."));
+            }
+          : undefined
+      }
       onDownload={() =>
         void downloadPdf(
           `${isIn ? "Payment In" : "Payment Out"} · ${p.partyName ?? "—"}`,
@@ -202,6 +210,7 @@ function InvoicePanel({
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const can = useCan();
   const company = useCompanyName();
   // The list may leave out heavy fields (lines, attached photos); read the full document.
   const [inv, setInv] = useState<Invoice>(listed);
@@ -212,6 +221,8 @@ function InvoicePanel({
   }, [listed.id]);
 
   const type = inv.docType as string;
+  // The same feature the Vyapar screen for this kind of document checks.
+  const feature = docFeature(type);
   const approvalType = DOC_APPROVAL_TYPE[type] ?? null;
   const { states, reload } = useApprovalStates(approvalType, [inv.id]);
   const approval = states[inv.id];
@@ -270,6 +281,9 @@ function InvoicePanel({
     ...(inv.documentDataUrl ? [{ name: inv.documentName || "Document", dataUrl: inv.documentDataUrl }] : []),
   ];
 
+  if (editing && isTransfer) {
+    return <TransferEdit transfer={inv} onClose={() => setEditing(false)} onSaved={onChanged} />;
+  }
   if (editing) {
     return <DocumentEditDrawer invoiceId={inv.id} label={label} onClose={() => setEditing(false)} onSaved={onChanged} />;
   }
@@ -311,9 +325,11 @@ function InvoicePanel({
         />
       }
       onClose={onClose}
-      onEdit={isTransfer ? undefined : () => setEditing(true)}
+      // A transfer is edited and deleted like any other entry (client ask: a cash-holder's ledger is
+      // mostly transfers, and none of them had a pencil). It has no printable form, so no download.
+      onEdit={!can(`${feature}:EDIT`) ? undefined : () => setEditing(true)}
       onDelete={
-        isTransfer
+        !can(`${feature}:DELETE`)
           ? undefined
           : () => {
               if (!window.confirm(`Delete this ${label.toLowerCase()} of ${inr(inv.total)}?`)) return;
@@ -321,6 +337,26 @@ function InvoicePanel({
             }
       }
       onDownload={isTransfer ? undefined : () => void downloadInvoicePdf(inv, party)}
+    />
+  );
+}
+
+/** A party-to-party transfer, in the form Vyapar's own transfer screen edits it with. */
+function TransferEdit({ transfer, onClose, onSaved }: { transfer: Invoice; onClose: () => void; onSaved: () => void }) {
+  const [parties, setParties] = useState<Party[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    vyapar.getParties().then((ps) => { if (live) setParties(ps); }).catch(() => { if (live) setParties([]); });
+    return () => { live = false; };
+  }, []);
+  if (!parties) return null;
+  return (
+    <PartyTransferDialog
+      existing={transfer}
+      parties={parties}
+      onPartyCreated={(created) => setParties((prev) => [created, ...(prev ?? [])])}
+      onClose={onClose}
+      onSaved={onSaved}
     />
   );
 }

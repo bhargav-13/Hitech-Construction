@@ -12,6 +12,7 @@ import { todayIST } from "@/lib/datetime";
 import { gstCodeForPercent } from "@/lib/gstRates";
 import { getItems, getParties, type Item, type Party } from "@/lib/vyaparApi";
 import { Select } from "@/components/Select";
+import { useCan } from "@/lib/permissions";
 import * as wh from "@/lib/warehouseApi";
 import type { ApiUnbilledReceipt } from "@/lib/warehouseApi";
 
@@ -44,6 +45,10 @@ export function UnbilledMaterialDrawer({
   onClose: () => void;
   onBilled?: () => void;
 }) {
+  const can = useCan();
+  // A delivery is a site GRN; the bill is a Vyapar purchase bill — two separate rights.
+  const canReceive = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MAT_RECEIVE:CREATE"]);
+  const canBill = can(["VYAPAR_PURCHASE_BILL:CREATE", "PROCUREMENT_PURCHASES:CREATE"]);
   const [projectPick, setProjectPick] = useState("");
   const [rows, setRows] = useState<ApiUnbilledReceipt[] | null>(null);
   const [error, setError] = useState("");
@@ -201,7 +206,7 @@ export function UnbilledMaterialDrawer({
       onClose={onClose}
       width="max-w-2xl"
       guardOnClose={false}
-      onSave={vendor == null ? undefined : () => void next()}
+      onSave={vendor == null || !canBill ? undefined : () => void next()}
       saveLabel={opening ? "Opening…" : `Next${picked.size ? ` (${picked.size})` : ""}`}
     >
       <div className="space-y-3">
@@ -222,14 +227,16 @@ export function UnbilledMaterialDrawer({
             )}
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs text-gray-500">Material delivered to site that no purchase bill covers yet.</p>
-              <button
-                onClick={() => setForm({ row: null, vendorId: null })}
-                disabled={addProject == null}
-                title={addProject == null ? "Pick a project first" : "Record material received from a vendor"}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40"
-              >
-                <Plus size={14} /> Add delivery
-              </button>
+              {canReceive && (
+                <button
+                  onClick={() => setForm({ row: null, vendorId: null })}
+                  disabled={addProject == null}
+                  title={addProject == null ? "Pick a project first" : "Record material received from a vendor"}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40"
+                >
+                  <Plus size={14} /> Add delivery
+                </button>
+              )}
             </div>
             <div className="relative">
               <Search size={14} className="absolute top-2.5 left-3 text-gray-400" />
@@ -288,7 +295,7 @@ export function UnbilledMaterialDrawer({
               </button>
               <span className="flex items-center gap-3 text-xs text-gray-500">
                 {vendorRows.length} unbilled
-                {addProject != null && (
+                {canReceive && addProject != null && (
                   <button
                     onClick={() => setForm({ row: null, vendorId: vendor })}
                     className="inline-flex items-center gap-1 rounded-lg border border-brand-accent px-2.5 py-1 font-semibold text-brand-accent hover:bg-cyan-50"
@@ -298,6 +305,8 @@ export function UnbilledMaterialDrawer({
                 )}
               </span>
             </div>
+            {/* Ticking only leads to the bill, so there is nothing to tick without the right to make one. */}
+            {canBill && (
             <label className="flex cursor-pointer items-center gap-3 rounded-lg bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700">
               <input
                 type="checkbox"
@@ -307,22 +316,25 @@ export function UnbilledMaterialDrawer({
               />
               Select all ({picked.size})
             </label>
+            )}
             <div className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
               {vendorRows.map((r) => (
                 <label key={r.id} className="flex cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-gray-50">
-                  <input
-                    type="checkbox"
-                    checked={picked.has(r.id)}
-                    onChange={() =>
-                      setPicked((s) => {
-                        const n = new Set(s);
-                        if (n.has(r.id)) n.delete(r.id);
-                        else n.add(r.id);
-                        return n;
-                      })
-                    }
-                    className="h-4 w-4 accent-cyan-600"
-                  />
+                  {canBill && (
+                    <input
+                      type="checkbox"
+                      checked={picked.has(r.id)}
+                      onChange={() =>
+                        setPicked((s) => {
+                          const n = new Set(s);
+                          if (n.has(r.id)) n.delete(r.id);
+                          else n.add(r.id);
+                          return n;
+                        })
+                      }
+                      className="h-4 w-4 accent-cyan-600"
+                    />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-gray-800">{r.itemName}</span>
                     <span className="block truncate text-[11px] text-gray-500">
@@ -337,23 +349,27 @@ export function UnbilledMaterialDrawer({
                   <span className="text-right text-sm font-semibold whitespace-nowrap text-gray-800">
                     {fmt(r.quantity)} <span className="text-xs font-normal text-gray-500">{r.unit ?? ""}</span>
                   </span>
-                  <button
-                    type="button"
-                    title="Edit delivery"
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); setForm({ row: r, vendorId: r.partyId }); }}
-                    className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-brand-accent"
-                  >
-                    <Pencil size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    title="Delete delivery"
-                    disabled={deleting === r.id}
-                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); void remove(r); }}
-                    className="rounded-md p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                  {canReceive && (
+                    <>
+                      <button
+                        type="button"
+                        title="Edit delivery"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setForm({ row: r, vendorId: r.partyId }); }}
+                        className="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-brand-accent"
+                      >
+                        <Pencil size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Delete delivery"
+                        disabled={deleting === r.id}
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); void remove(r); }}
+                        className="rounded-md p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </>
+                  )}
                 </label>
               ))}
             </div>

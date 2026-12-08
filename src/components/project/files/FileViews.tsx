@@ -30,6 +30,8 @@ interface CommonProps {
   isNew: boolean;
   selected: boolean;
   inTrash: boolean;
+  /** PROJECT_FILES_TRASH:EDIT — may put a trashed item back. */
+  canRestore: boolean;
   onOpen: () => void;
   onSelect: (additive: boolean) => void;
   onPrefetch: () => void;
@@ -44,7 +46,9 @@ export function NodeCard({
   renaming,
   canEdit,
   canDelete,
+  canSetVisibility,
   inTrash,
+  canRestore,
   onOpen,
   onSelect,
   onPrefetch,
@@ -59,6 +63,8 @@ export function NodeCard({
   renaming: boolean;
   canEdit: boolean;
   canDelete: boolean;
+  /** Folder edit plus PROJECT_FILES_PRIVATE:EDIT. */
+  canSetVisibility: boolean;
   onRename: (name: string) => void;
   onStartRename: () => void;
   onCancelRename: () => void;
@@ -149,7 +155,7 @@ export function NodeCard({
 
         <RowMenu
           items={[
-            inTrash && { label: "Restore", icon: <RotateCcw size={14} />, onClick: onRestore },
+            inTrash && canRestore && { label: "Restore", icon: <RotateCcw size={14} />, onClick: onRestore },
             !inTrash &&
               canEdit &&
               node.id != null && {
@@ -158,7 +164,7 @@ export function NodeCard({
                 onClick: onStartRename,
               },
             !inTrash &&
-              canEdit &&
+              canSetVisibility &&
               isFolder && {
                 label:
                   node.visibility === "MANAGERS_ONLY" ? "Make visible to all" : "Managers only",
@@ -200,6 +206,7 @@ export function NodeRow({
   selected,
   canDelete,
   inTrash,
+  canRestore,
   onOpen,
   onSelect,
   onPrefetch,
@@ -235,7 +242,7 @@ export function NodeRow({
       </span>
       <RowMenu
         items={[
-          inTrash && { label: "Restore", icon: <RotateCcw size={14} />, onClick: onRestore },
+          inTrash && canRestore && { label: "Restore", icon: <RotateCcw size={14} />, onClick: onRestore },
           !inTrash &&
             canDelete &&
             node.id != null && {

@@ -34,6 +34,7 @@ import {
 import { todayIST } from "@/lib/datetime";
 import { ProjectBoqImport } from "@/components/project/ProjectBoqImport";
 import { FitText } from "@/components/FitText";
+import { useProjectAccess } from "@/lib/projectAccess";
 
 /** KAN-113: the files a BOQ can be imported from — Excel / CSV, or a PDF / photo read with OCR. */
 const BOQ_FILE_TYPES = ".xlsx,.xls,.csv,.pdf,image/*";
@@ -84,6 +85,7 @@ export function ProjectBoq({ projectId }: { projectId: number }) {
   const [families, setFamilies] = useState<ApiBoqFamily[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const canImport = useProjectAccess().can("PROJECT_BOQ_IMPORT:CREATE");
 
   const fetchAll = useCallback(async () => {
     const b = await api.getBoq(projectId);
@@ -139,12 +141,14 @@ export function ProjectBoq({ projectId }: { projectId: number }) {
         </div>
         <div className="text-base font-semibold text-gray-700">No BOQ on this project</div>
         <p className="mt-1 max-w-md text-sm text-gray-400">
-          A BOQ arrives when a won tender is handed over, carrying its families and rates across — or
-          import one from the client&apos;s Excel, PDF or a photo of it.
+          A BOQ arrives when a won tender is handed over, carrying its families and rates across
+          {canImport ? " — or import one from the client's Excel, PDF or a photo of it." : "."}
         </p>
-        <div className="mt-4">
-          <ImportBoqButton primary onFile={setImportFile} />
-        </div>
+        {canImport && (
+          <div className="mt-4">
+            <ImportBoqButton primary onFile={setImportFile} />
+          </div>
+        )}
         {importFile && (
           <ProjectBoqImport
             projectId={projectId}
@@ -187,6 +191,24 @@ function BoqSheet({
   const [adding, setAdding] = useState<ApiBoqFamily | null>(null);
   const [editing, setEditing] = useState<ApiBoqItem | null>(null);
   const [error, setError] = useState("");
+
+  const a = useProjectAccess();
+  const { seesSale, seesCost } = a;
+  const canImport = a.can("PROJECT_BOQ_IMPORT:CREATE");
+  const canCreate = a.can("PROJECT_BOQ_ITEMS:CREATE");
+  const canEdit = a.can("PROJECT_BOQ_ITEMS:EDIT");
+  const canDelete = a.can("PROJECT_BOQ_ITEMS:DELETE");
+  // Milestone and Invoices are nothing but sale figures, so they go with the sale money.
+  const tabs = SUB_TABS.filter((t) =>
+    t.key === "items"
+      ? a.can("PROJECT_BOQ_ITEMS")
+      : t.key === "budget"
+        ? a.can("PROJECT_BOQ_BUDGET") && a.seesMoney
+        : a.can("PROJECT_BOQ_BILLING") && seesSale,
+  );
+  const active: SubTab | null = tabs.some((t) => t.key === sub) ? sub : (tabs[0]?.key ?? null);
+  /** Columns in a title's table, for the full-width footer row. */
+  const lineCols = 6 + (seesSale ? 2 : 0) + (seesCost ? 1 : 0);
 
   const byFamily = useMemo(() => {
     const m = new Map<string, ApiBoqItem[]>();
@@ -232,14 +254,20 @@ function BoqSheet({
   return (
     <div className="animate-fade-in space-y-4">
       <header className="grid grid-cols-2 divide-x divide-gray-100 rounded-xl border border-gray-200 bg-white lg:grid-cols-4">
-        <Stat
-          label="Contract value"
-          value={inr(totals.total)}
-          sub={totals.gst > 0 ? `${inr(totals.value)} + GST ${inr(totals.gst)}` : `${boq.items.length} lines`}
-        />
-        <Stat label="Budgeted cost" value={inr(totals.cost)} sub="carried from the bid" />
-        <Stat label="Margin" value={inr(totals.markup)} sub={`${totals.pct.toFixed(1)}%`} />
+        {seesSale && (
+          <Stat
+            label="Contract value"
+            value={inr(totals.total)}
+            sub={totals.gst > 0 ? `${inr(totals.value)} + GST ${inr(totals.gst)}` : `${boq.items.length} lines`}
+          />
+        )}
+        {seesCost && <Stat label="Budgeted cost" value={inr(totals.cost)} sub="carried from the bid" />}
+        {/* Margin is sale less cost — meaningless with either side hidden. */}
+        {seesSale && seesCost && (
+          <Stat label="Margin" value={inr(totals.markup)} sub={`${totals.pct.toFixed(1)}%`} />
+        )}
         <Stat label="Titles" value={String(families.length)} sub="headings on this BOQ" />
+        {!seesSale && <Stat label="Lines" value={String(boq.items.length)} sub="items on this BOQ" />}
       </header>
 
       {error && (
@@ -252,13 +280,17 @@ function BoqSheet({
         </div>
       )}
 
-      <SubTabBar value={sub} onChange={setSub} />
+      {active === null ? (
+        <EmptyPanel icon={Library} text="Your role doesn't include any part of this BOQ. Ask an admin for access." />
+      ) : (
+        <SubTabBar tabs={tabs} value={active} onChange={setSub} />
+      )}
 
-      {sub === "budget" && <BudgetPanel boq={boq} />}
-      {sub === "milestone" && <MilestonePanel projectId={projectId} boqValue={totals.value} />}
-      {sub === "invoices" && <InvoicesPanel projectId={projectId} boq={boq} />}
+      {active === "budget" && <BudgetPanel boq={boq} />}
+      {active === "milestone" && <MilestonePanel projectId={projectId} boqValue={totals.value} />}
+      {active === "invoices" && <InvoicesPanel projectId={projectId} boq={boq} />}
 
-      {sub === "items" && (
+      {active === "items" && (
         <>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-gray-400">
@@ -266,14 +298,16 @@ function BoqSheet({
           {boq.clientName && ` · ${boq.clientName}`}
         </span>
         <span className="ml-auto" />
-        <ImportBoqButton onFile={setImportFile} />
-        <button
-          type="button"
-          onClick={() => setNewFamily(true)}
-          className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
-        >
-          <FolderPlus size={13} /> New title
-        </button>
+        {canImport && <ImportBoqButton onFile={setImportFile} />}
+        {canCreate && (
+          <button
+            type="button"
+            onClick={() => setNewFamily(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
+          >
+            <FolderPlus size={13} /> New title
+          </button>
+        )}
       </div>
       {importFile && (
         <ProjectBoqImport
@@ -301,13 +335,15 @@ function BoqSheet({
             A BOQ is organised into titles — Earthwork, Pipe laying, Manholes — and items go inside
             them. Make the first one and add items to it.
           </p>
-          <button
-            type="button"
-            onClick={() => setNewFamily(true)}
-            className="mt-4 rounded-lg bg-brand-accent px-3.5 py-2 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
-          >
-            New title
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => setNewFamily(true)}
+              className="mt-4 rounded-lg bg-brand-accent px-3.5 py-2 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
+            >
+              New title
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
@@ -334,56 +370,68 @@ function BoqSheet({
                       {f.lineCount} {f.lineCount === 1 ? "item" : "items"}
                     </span>
                   </button>
-                  <span className="w-32 shrink-0 text-right text-xs tabular-nums text-gray-600">
-                    {inr(f.value)}
-                  </span>
+                  {seesSale && (
+                    <span className="w-32 shrink-0 text-right text-xs tabular-nums text-gray-600">
+                      {inr(f.value)}
+                    </span>
+                  )}
                   {/* Adding lives in the menu and in the dashed row inside. A solid button repeated
                       down every title turned the page into a column of blue. */}
-                  <RowMenu align="right" buttonLabel={`Actions for ${f.label}`}>
-                    {(close) => (
-                      <>
-                        <RowMenuItem
-                          icon={Plus}
-                          label="Add item"
-                          onClick={() => {
-                            close();
-                            setAdding(f);
-                          }}
-                        />
-                        <RowMenuItem
-                          icon={Pencil}
-                          label="Rename title"
-                          onClick={() => {
-                            close();
-                            setRenaming(f);
-                          }}
-                        />
-                        <RowMenuDivider />
-                        <RowMenuItem
-                          icon={Trash2}
-                          label="Delete title"
-                          tone="danger"
-                          onClick={() => {
-                            close();
-                            setDeleting(f);
-                          }}
-                        />
-                      </>
-                    )}
-                  </RowMenu>
+                  {(canCreate || canEdit || canDelete) && (
+                    <RowMenu align="right" buttonLabel={`Actions for ${f.label}`}>
+                      {(close) => (
+                        <>
+                          {canCreate && (
+                            <RowMenuItem
+                              icon={Plus}
+                              label="Add item"
+                              onClick={() => {
+                                close();
+                                setAdding(f);
+                              }}
+                            />
+                          )}
+                          {canEdit && (
+                            <RowMenuItem
+                              icon={Pencil}
+                              label="Rename title"
+                              onClick={() => {
+                                close();
+                                setRenaming(f);
+                              }}
+                            />
+                          )}
+                          {canDelete && (canCreate || canEdit) && <RowMenuDivider />}
+                          {canDelete && (
+                            <RowMenuItem
+                              icon={Trash2}
+                              label="Delete title"
+                              tone="danger"
+                              onClick={() => {
+                                close();
+                                setDeleting(f);
+                              }}
+                            />
+                          )}
+                        </>
+                      )}
+                    </RowMenu>
+                  )}
                 </header>
 
                 {isOpen &&
                   (items.length === 0 ? (
                     <div className="px-4 py-6 text-center">
                       <p className="text-xs text-gray-400">Nothing in this title yet.</p>
-                      <button
-                        type="button"
-                        onClick={() => setAdding(f)}
-                        className="mt-2 inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600 transition-colors duration-150 hover:bg-gray-50"
-                      >
-                        <Plus size={11} /> Add the first item
-                      </button>
+                      {canCreate && (
+                        <button
+                          type="button"
+                          onClick={() => setAdding(f)}
+                          className="mt-2 inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-[11px] text-gray-600 transition-colors duration-150 hover:bg-gray-50"
+                        >
+                          <Plus size={11} /> Add the first item
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
@@ -394,10 +442,10 @@ function BoqSheet({
                             <th className="px-3 py-2 text-left font-medium">Description</th>
                             <th className="px-3 py-2 text-right font-medium">Qty</th>
                             <th className="px-3 py-2 text-left font-medium">Unit</th>
-                            <th className="px-3 py-2 text-right font-medium">Rate</th>
+                            {seesSale && <th className="px-3 py-2 text-right font-medium">Rate</th>}
                             <th className="px-3 py-2 text-right font-medium">GST</th>
-                            <th className="px-3 py-2 text-right font-medium">Amount</th>
-                            <th className="px-3 py-2 text-right font-medium">Cost</th>
+                            {seesSale && <th className="px-3 py-2 text-right font-medium">Amount</th>}
+                            {seesCost && <th className="px-3 py-2 text-right font-medium">Cost</th>}
                             <th className="w-10" />
                           </tr>
                         </thead>
@@ -405,7 +453,8 @@ function BoqSheet({
                           {items.map((i) => {
                             const amount = i.qty * i.saleRate;
                             const cost = i.qty * i.costRate;
-                            const loss = i.saleRate > 0 && i.costRate > i.saleRate;
+                            // Needs both rates: a hidden one arrives as 0 and would lie here.
+                            const loss = seesSale && seesCost && i.saleRate > 0 && i.costRate > i.saleRate;
                             return (
                               <tr key={i.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/60">
                                 <td className="px-3 py-2 text-xs tabular-nums text-gray-400">{i.srNo}</td>
@@ -424,63 +473,77 @@ function BoqSheet({
                                   {i.qty.toLocaleString("en-IN")}
                                 </td>
                                 <td className="px-3 py-2 text-xs text-gray-500">{i.unit}</td>
-                                <td className="px-3 py-2 text-right tabular-nums text-gray-600">{inr(i.saleRate)}</td>
+                                {seesSale && (
+                                  <td className="px-3 py-2 text-right tabular-nums text-gray-600">{inr(i.saleRate)}</td>
+                                )}
                                 <td className="px-3 py-2 text-right text-xs tabular-nums text-gray-500">
                                   {i.gstPercent ? `${Number(i.gstPercent.toFixed(2))}%` : "—"}
                                 </td>
-                                <td className="px-3 py-2 text-right font-medium tabular-nums text-gray-800">
-                                  {inr(amount)}
-                                </td>
-                                <td className="px-3 py-2 text-right tabular-nums text-gray-400">{inr(cost)}</td>
+                                {seesSale && (
+                                  <td className="px-3 py-2 text-right font-medium tabular-nums text-gray-800">
+                                    {inr(amount)}
+                                  </td>
+                                )}
+                                {seesCost && (
+                                  <td className="px-3 py-2 text-right tabular-nums text-gray-400">{inr(cost)}</td>
+                                )}
                                 <td className="px-2 py-2 text-right">
-                                  <RowMenu align="right" buttonLabel={`Actions for ${i.description}`}>
-                                    {(close) => (
-                                      <>
-                                        <RowMenuItem
-                                          icon={Pencil}
-                                          label="Edit line"
-                                          onClick={() => {
-                                            close();
-                                            setEditing(i);
-                                          }}
-                                        />
-                                        <RowMenuDivider />
-                                        <RowMenuItem
-                                          icon={Trash2}
-                                          label="Delete line"
-                                          tone="danger"
-                                          onClick={() => {
-                                            close();
-                                            if (
-                                              confirm(
-                                                `Delete "${i.description}"? Its target and any progress reported against it go too.`,
-                                              )
-                                            ) {
-                                              void act(() => api.deleteBoqItem(projectId, i.id));
-                                            }
-                                          }}
-                                        />
-                                      </>
-                                    )}
-                                  </RowMenu>
+                                  {(canEdit || canDelete) && (
+                                    <RowMenu align="right" buttonLabel={`Actions for ${i.description}`}>
+                                      {(close) => (
+                                        <>
+                                          {canEdit && (
+                                            <RowMenuItem
+                                              icon={Pencil}
+                                              label="Edit line"
+                                              onClick={() => {
+                                                close();
+                                                setEditing(i);
+                                              }}
+                                            />
+                                          )}
+                                          {canEdit && canDelete && <RowMenuDivider />}
+                                          {canDelete && (
+                                            <RowMenuItem
+                                              icon={Trash2}
+                                              label="Delete line"
+                                              tone="danger"
+                                              onClick={() => {
+                                                close();
+                                                if (
+                                                  confirm(
+                                                    `Delete "${i.description}"? Its target and any progress reported against it go too.`,
+                                                  )
+                                                ) {
+                                                  void act(() => api.deleteBoqItem(projectId, i.id));
+                                                }
+                                              }}
+                                            />
+                                          )}
+                                        </>
+                                      )}
+                                    </RowMenu>
+                                  )}
                                 </td>
                               </tr>
                             );
                           })}
                         </tbody>
-                        <tfoot>
-                          <tr>
-                            <td colSpan={9} className="px-3 py-2">
-                              <button
-                                type="button"
-                                onClick={() => setAdding(f)}
-                                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-300 py-2 text-xs text-gray-500 transition-colors duration-150 hover:border-brand-accent hover:bg-cyan-50/40 hover:text-brand-accent"
-                              >
-                                <Plus size={13} /> Add item to {f.label}
-                              </button>
-                            </td>
-                          </tr>
-                        </tfoot>
+                        {canCreate && (
+                          <tfoot>
+                            <tr>
+                              <td colSpan={lineCols} className="px-3 py-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setAdding(f)}
+                                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-gray-300 py-2 text-xs text-gray-500 transition-colors duration-150 hover:border-brand-accent hover:bg-cyan-50/40 hover:text-brand-accent"
+                                >
+                                  <Plus size={13} /> Add item to {f.label}
+                                </button>
+                              </td>
+                            </tr>
+                          </tfoot>
+                        )}
                       </table>
                     </div>
                   ))}
@@ -490,7 +553,7 @@ function BoqSheet({
         </div>
       )}
 
-      {boq.items.length > 0 && (
+      {seesSale && boq.items.length > 0 && (
         <div className="ml-auto w-full max-w-sm rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm">
           <div className="flex justify-between py-1 text-gray-600">
             <span>Item sub total</span>
@@ -595,10 +658,19 @@ const SUB_TABS: { key: SubTab; label: string }[] = [
 ];
 
 /** The Items / Budget / Milestone / Invoices switch — the four faces of a BOQ. */
-function SubTabBar({ value, onChange }: { value: SubTab; onChange: (t: SubTab) => void }) {
+function SubTabBar({
+  tabs,
+  value,
+  onChange,
+}: {
+  /** Only the sub-tabs this role may open. */
+  tabs: typeof SUB_TABS;
+  value: SubTab;
+  onChange: (t: SubTab) => void;
+}) {
   return (
     <div className="inline-flex gap-1 rounded-full bg-brand-accent p-1">
-      {SUB_TABS.map((t) => (
+      {tabs.map((t) => (
         <button
           key={t.key}
           type="button"
@@ -621,6 +693,12 @@ function SubTabBar({ value, onChange }: { value: SubTab; onChange: (t: SubTab) =
  * pays. Same lines as Items, priced from the other side, so the margin on the job is one screen.
  */
 function BudgetPanel({ boq }: { boq: ApiProjectBoq }) {
+  const { seesSale, seesCost } = useProjectAccess();
+  // Mark-up is sale less cost, so it needs both sides.
+  const seesMarkup = seesSale && seesCost;
+  const footCols = ["", "grid-cols-1", "grid-cols-2", "grid-cols-3"][
+    (seesCost ? 1 : 0) + (seesMarkup ? 1 : 0) + (seesSale ? 1 : 0)
+  ];
   const totals = useMemo(() => {
     let cost = 0;
     let sale = 0;
@@ -643,10 +721,10 @@ function BudgetPanel({ boq }: { boq: ApiProjectBoq }) {
             <tr>
               <th className="w-14 px-3 py-2.5 text-left font-medium">Sr</th>
               <th className="px-3 py-2.5 text-left font-medium">Item</th>
-              <th className="px-3 py-2.5 text-right font-medium">Cost price</th>
-              <th className="px-3 py-2.5 text-right font-medium">Markup</th>
+              {seesCost && <th className="px-3 py-2.5 text-right font-medium">Cost price</th>}
+              {seesMarkup && <th className="px-3 py-2.5 text-right font-medium">Markup</th>}
               <th className="px-3 py-2.5 text-right font-medium">Qty</th>
-              <th className="px-3 py-2.5 text-right font-medium">Sales price</th>
+              {seesSale && <th className="px-3 py-2.5 text-right font-medium">Sales price</th>}
             </tr>
           </thead>
           <tbody>
@@ -658,24 +736,30 @@ function BudgetPanel({ boq }: { boq: ApiProjectBoq }) {
                 <tr key={i.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50/60">
                   <td className="px-3 py-2 text-xs tabular-nums text-gray-400">{i.srNo}</td>
                   <td className="px-3 py-2 text-[13px] text-gray-700">{i.description}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-gray-600">{inr(cost)}</td>
-                  <td className={`px-3 py-2 text-right tabular-nums ${markup < 0 ? "text-rose-600" : "text-emerald-600"}`}>
-                    {inr(markup)}
-                  </td>
+                  {seesCost && <td className="px-3 py-2 text-right tabular-nums text-gray-600">{inr(cost)}</td>}
+                  {seesMarkup && (
+                    <td className={`px-3 py-2 text-right tabular-nums ${markup < 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                      {inr(markup)}
+                    </td>
+                  )}
                   <td className="px-3 py-2 text-right tabular-nums text-gray-500">
                     {i.qty.toLocaleString("en-IN")} {i.unit}
                   </td>
-                  <td className="px-3 py-2 text-right font-medium tabular-nums text-gray-800">{inr(sale)}</td>
+                  {seesSale && (
+                    <td className="px-3 py-2 text-right font-medium tabular-nums text-gray-800">{inr(sale)}</td>
+                  )}
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <div className="grid grid-cols-3 divide-x divide-gray-100 border-t border-gray-200 bg-gray-50/70 text-center">
-        <FootTotal label="Total cost price" value={inr(totals.cost)} />
-        <FootTotal label="Mark up" value={inr(totals.markup)} tone={totals.markup < 0 ? "loss" : "gain"} />
-        <FootTotal label="Total sales price" value={inr(totals.sale)} />
+      <div className={`grid ${footCols} divide-x divide-gray-100 border-t border-gray-200 bg-gray-50/70 text-center`}>
+        {seesCost && <FootTotal label="Total cost price" value={inr(totals.cost)} />}
+        {seesMarkup && (
+          <FootTotal label="Mark up" value={inr(totals.markup)} tone={totals.markup < 0 ? "loss" : "gain"} />
+        )}
+        {seesSale && <FootTotal label="Total sales price" value={inr(totals.sale)} />}
       </div>
     </div>
   );
@@ -714,18 +798,24 @@ function MilestonePanel({ projectId, boqValue }: { projectId: number; boqValue: 
   const [creating, setCreating] = useState(false);
 
   const nameById = useMemo(() => new Map(items.map((m) => [m.id, m.name])), [items]);
+  const { can } = useProjectAccess();
+  const canCreate = can("PROJECT_BOQ_BILLING:CREATE");
+  const canEdit = can("PROJECT_BOQ_BILLING:EDIT");
+  const canDelete = can("PROJECT_BOQ_BILLING:DELETE");
 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-xs text-gray-400">{items.length} milestone(s)</span>
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
-        >
-          <Plus size={13} /> New milestone
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
+          >
+            <Plus size={13} /> New milestone
+          </button>
+        )}
       </div>
 
       {items.length === 0 ? (
@@ -769,30 +859,36 @@ function MilestonePanel({ projectId, boqValue }: { projectId: number; boqValue: 
                       </span>
                     </td>
                     <td className="px-2 py-2 text-right">
-                      <RowMenu align="right" buttonLabel={`Actions for ${m.name}`}>
-                        {(close) => (
-                          <>
-                            <RowMenuItem
-                              icon={Pencil}
-                              label="Edit"
-                              onClick={() => {
-                                close();
-                                setEditing(m);
-                              }}
-                            />
-                            <RowMenuDivider />
-                            <RowMenuItem
-                              icon={Trash2}
-                              label="Delete"
-                              tone="danger"
-                              onClick={() => {
-                                close();
-                                if (confirm(`Delete milestone "${m.name}"?`)) remove(m.id);
-                              }}
-                            />
-                          </>
-                        )}
-                      </RowMenu>
+                      {(canEdit || canDelete) && (
+                        <RowMenu align="right" buttonLabel={`Actions for ${m.name}`}>
+                          {(close) => (
+                            <>
+                              {canEdit && (
+                                <RowMenuItem
+                                  icon={Pencil}
+                                  label="Edit"
+                                  onClick={() => {
+                                    close();
+                                    setEditing(m);
+                                  }}
+                                />
+                              )}
+                              {canEdit && canDelete && <RowMenuDivider />}
+                              {canDelete && (
+                                <RowMenuItem
+                                  icon={Trash2}
+                                  label="Delete"
+                                  tone="danger"
+                                  onClick={() => {
+                                    close();
+                                    if (confirm(`Delete milestone "${m.name}"?`)) remove(m.id);
+                                  }}
+                                />
+                              )}
+                            </>
+                          )}
+                        </RowMenu>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -971,6 +1067,10 @@ function InvoicesPanel({ projectId, boq }: { projectId: number; boq: ApiProjectB
   const [editing, setEditing] = useState<ProjectSalesInvoice | null>(null);
 
   const total = useMemo(() => items.reduce((s, i) => s + i.amount, 0), [items]);
+  const { can } = useProjectAccess();
+  const canCreate = can("PROJECT_BOQ_BILLING:CREATE");
+  const canEdit = can("PROJECT_BOQ_BILLING:EDIT");
+  const canDelete = can("PROJECT_BOQ_BILLING:DELETE");
 
   return (
     <div className="space-y-3">
@@ -978,13 +1078,15 @@ function InvoicesPanel({ projectId, boq }: { projectId: number; boq: ApiProjectB
         <span className="text-xs text-gray-400">
           {items.length} invoice(s) · {inr(total)} billed
         </span>
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
-        >
-          <Plus size={13} /> Sales invoice
-        </button>
+        {canCreate && (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
+          >
+            <Plus size={13} /> Sales invoice
+          </button>
+        )}
       </div>
 
       {items.length === 0 ? (
@@ -1010,30 +1112,36 @@ function InvoicesPanel({ projectId, boq }: { projectId: number; boq: ApiProjectB
                     <td className="px-3 py-2 text-xs text-gray-500">{inv.invoiceDate || "—"}</td>
                     <td className="px-3 py-2 text-right font-medium tabular-nums text-gray-800">{inr(inv.amount)}</td>
                     <td className="px-2 py-2 text-right">
-                      <RowMenu align="right" buttonLabel={`Actions for ${inv.invoiceNo}`}>
-                        {(close) => (
-                          <>
-                            <RowMenuItem
-                              icon={Pencil}
-                              label="Edit"
-                              onClick={() => {
-                                close();
-                                setEditing(inv);
-                              }}
-                            />
-                            <RowMenuDivider />
-                            <RowMenuItem
-                              icon={Trash2}
-                              label="Delete"
-                              tone="danger"
-                              onClick={() => {
-                                close();
-                                if (confirm(`Delete invoice "${inv.invoiceNo}"?`)) remove(inv.id);
-                              }}
-                            />
-                          </>
-                        )}
-                      </RowMenu>
+                      {(canEdit || canDelete) && (
+                        <RowMenu align="right" buttonLabel={`Actions for ${inv.invoiceNo}`}>
+                          {(close) => (
+                            <>
+                              {canEdit && (
+                                <RowMenuItem
+                                  icon={Pencil}
+                                  label="Edit"
+                                  onClick={() => {
+                                    close();
+                                    setEditing(inv);
+                                  }}
+                                />
+                              )}
+                              {canEdit && canDelete && <RowMenuDivider />}
+                              {canDelete && (
+                                <RowMenuItem
+                                  icon={Trash2}
+                                  label="Delete"
+                                  tone="danger"
+                                  onClick={() => {
+                                    close();
+                                    if (confirm(`Delete invoice "${inv.invoiceNo}"?`)) remove(inv.id);
+                                  }}
+                                />
+                              )}
+                            </>
+                          )}
+                        </RowMenu>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1289,6 +1397,7 @@ function AddLineModal({
   onSave: (body: api.BoqItemUpsert) => Promise<void>;
 }) {
   const library = useAnalysisStore((s) => s.library);
+  const { seesSale, seesCost } = useProjectAccess();
   const [mode, setMode] = useState<"library" | "manual">("library");
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<RateLibraryItem | null>(null);
@@ -1385,9 +1494,11 @@ function AddLineModal({
                         >
                           <span className="min-w-0 flex-1 truncate text-gray-700">{r.name}</span>
                           <span className="shrink-0 text-gray-400">{r.unit}</span>
-                          <span className="w-20 shrink-0 text-right tabular-nums text-gray-500">
-                            {cost ? inr(cost) : "—"}
-                          </span>
+                          {seesCost && (
+                            <span className="w-20 shrink-0 text-right tabular-nums text-gray-500">
+                              {cost ? inr(cost) : "—"}
+                            </span>
+                          )}
                           <span
                             className="w-16 shrink-0 text-right text-[10px] text-gray-400"
                             title="How many sheets priced this item"
@@ -1443,30 +1554,34 @@ function AddLineModal({
               className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm focus:border-brand-accent focus:outline-none"
             />
           </label>
-          <label className="col-span-3 block">
-            <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">
-              Sale rate — what the client pays
-            </span>
-            <input
-              value={saleRate}
-              onChange={(e) => setSaleRate(e.target.value)}
-              inputMode="decimal"
-              placeholder="0"
-              className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
-            />
-          </label>
-          <label className="col-span-3 block">
-            <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">
-              Cost rate — what it costs us
-            </span>
-            <input
-              value={costRate}
-              onChange={(e) => setCostRate(e.target.value)}
-              inputMode="decimal"
-              placeholder="0"
-              className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
-            />
-          </label>
+          {seesSale && (
+            <label className="col-span-3 block">
+              <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">
+                Sale rate — what the client pays
+              </span>
+              <input
+                value={saleRate}
+                onChange={(e) => setSaleRate(e.target.value)}
+                inputMode="decimal"
+                placeholder="0"
+                className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
+              />
+            </label>
+          )}
+          {seesCost && (
+            <label className="col-span-3 block">
+              <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">
+                Cost rate — what it costs us
+              </span>
+              <input
+                value={costRate}
+                onChange={(e) => setCostRate(e.target.value)}
+                inputMode="decimal"
+                placeholder="0"
+                className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
+              />
+            </label>
+          )}
           <label className="col-span-2 block">
             <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">GST %</span>
             <input
@@ -1479,10 +1594,10 @@ function AddLineModal({
           </label>
         </div>
 
-        {Number(qty) > 0 && Number(saleRate) > 0 && (
+        {seesSale && Number(qty) > 0 && Number(saleRate) > 0 && (
           <p className="text-right text-xs tabular-nums text-gray-500">
             Amount {inr(Number(qty) * Number(saleRate))}
-            {Number(costRate) > Number(saleRate) && (
+            {seesCost && Number(costRate) > Number(saleRate) && (
               <span className="ml-2 text-rose-600">below cost</span>
             )}
           </p>
@@ -1498,8 +1613,9 @@ function AddLineModal({
               description: description.trim(),
               qty: Number(qty) || 0,
               unit: unit.trim() || "No",
-              saleRate: Number(saleRate) || 0,
-              costRate: Number(costRate) || 0,
+              // A hidden rate is left out, so the server keeps what it holds rather than taking 0.
+              saleRate: seesSale ? Number(saleRate) || 0 : undefined,
+              costRate: seesCost ? Number(costRate) || 0 : undefined,
               gstPercent: Number(gstPercent) || 0,
             });
             setSaving(false);
@@ -1536,6 +1652,7 @@ function EditLineModal({
   const shownGst = String(Number((item.gstPercent ?? 0).toFixed(2)));
   const [gstPercent, setGstPercent] = useState(shownGst);
   const [saving, setSaving] = useState(false);
+  const { seesSale, seesCost } = useProjectAccess();
 
   return (
     <Modal onClose={onClose}>
@@ -1586,24 +1703,28 @@ function EditLineModal({
               className="mt-1 w-full rounded-lg border border-gray-200 px-2 py-2 text-sm focus:border-brand-accent focus:outline-none"
             />
           </label>
-          <label className="col-span-3 block">
-            <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">Sale rate</span>
-            <input
-              value={saleRate}
-              onChange={(e) => setSaleRate(e.target.value)}
-              inputMode="decimal"
-              className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
-            />
-          </label>
-          <label className="col-span-3 block">
-            <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">Cost rate</span>
-            <input
-              value={costRate}
-              onChange={(e) => setCostRate(e.target.value)}
-              inputMode="decimal"
-              className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
-            />
-          </label>
+          {seesSale && (
+            <label className="col-span-3 block">
+              <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">Sale rate</span>
+              <input
+                value={saleRate}
+                onChange={(e) => setSaleRate(e.target.value)}
+                inputMode="decimal"
+                className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
+              />
+            </label>
+          )}
+          {seesCost && (
+            <label className="col-span-3 block">
+              <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">Cost rate</span>
+              <input
+                value={costRate}
+                onChange={(e) => setCostRate(e.target.value)}
+                inputMode="decimal"
+                className="mt-1 w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
+              />
+            </label>
+          )}
           <label className="col-span-2 block">
             <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">GST %</span>
             <input
@@ -1631,8 +1752,9 @@ function EditLineModal({
               description: description.trim(),
               qty: Number(qty) || 0,
               unit: unit.trim() || "No",
-              saleRate: Number(saleRate) || 0,
-              costRate: Number(costRate) || 0,
+              // A hidden rate is left out, so the server keeps what it holds rather than taking 0.
+              saleRate: seesSale ? Number(saleRate) || 0 : undefined,
+              costRate: seesCost ? Number(costRate) || 0 : undefined,
               gstPercent: gstPercent === shownGst ? undefined : Number(gstPercent) || 0,
             });
             setSaving(false);

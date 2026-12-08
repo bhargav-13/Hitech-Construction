@@ -130,7 +130,7 @@ export default function TenderEmdPage() {
           <Card label="Blocked" value={money.emdBlocked} tone="amber" hint="All paid, not yet released" />
           <Card label="To recover" value={money.emdRecoverable} tone="rose" hint="Of the blocked: lost or cancelled" />
           <Card label="Locked in live bids" value={money.emdLocked} tone="gray" hint="Awaiting an outcome" />
-          <Card label="Required ahead" value={money.emdRequired} tone="gray" hint="Pipeline tenders not yet paid" />
+          <Card label="Required ahead" value={money.emdRequired} tone="gray" hint="Sorting and Research, still open, not yet paid" />
         </div>
 
         {money.emdRecoverable > 0 && (

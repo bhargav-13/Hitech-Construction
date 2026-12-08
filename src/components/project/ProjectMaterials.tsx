@@ -11,7 +11,7 @@ import { MaterialEntryDrawer, ENTRY_TITLES, type MaterialEntryKind } from "@/com
 import { PendingReceiveDrawer, countPendingToReceive } from "@/components/material/PendingReceiveDrawer";
 import { MaterialItemDrawer } from "@/components/material/MaterialItemDrawer";
 import { BadgeButton, MaterialRequestsDrawer, bucketOf } from "@/components/procurement/PoTrackingPanels";
-import { useCan } from "@/lib/permissions";
+import { useProjectAccess } from "@/lib/projectAccess";
 import { useProjects } from "@/lib/useProjects";
 import { exportRowsToCsv } from "@/lib/vyaparExport";
 import { inr } from "@/lib/format";
@@ -67,9 +67,14 @@ interface MaterialRow {
  * is created the first time the project records anything.
  */
 export function ProjectMaterials({ projectId }: { projectId: number }) {
-  const can = useCan();
-  const canMove = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MATERIAL:CREATE"]);
-  const canRequest = can(["WAREHOUSE_REQUESTS:CREATE", "PROJECT_MATERIAL:CREATE"]);
+  const { can, seesCost } = useProjectAccess();
+  // One code per kind of entry (V138); the Warehouse right still covers all of them.
+  const canReceive = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MAT_RECEIVE:CREATE"]);
+  const canUse = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MAT_USE:CREATE"]);
+  const canTransfer = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MAT_TRANSFER:CREATE"]);
+  const canEstimate = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MAT_STOCK:EDIT"]);
+  const canRequest = can(["WAREHOUSE_REQUESTS:CREATE", "PROJECT_MAT_REQUEST:CREATE"]);
+  const canSeeRequests = can(["WAREHOUSE:VIEW", "PROJECT_MAT_REQUEST"]);
   const canNewItem = can("VYAPAR_ITEM:CREATE");
   const { projects } = useProjects();
 
@@ -114,11 +119,11 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
     // The badges are a courtesy — a failure there must not blank the page.
     const [pending, reqs] = await Promise.all([
       countPendingToReceive(projectId).catch(() => 0),
-      wh.getProjectRequests(projectId).catch(() => []),
+      canSeeRequests ? wh.getProjectRequests(projectId).catch(() => []) : [],
     ]);
     const open = reqs.reduce((n, r) => n + r.lines.filter((l) => ["PENDING", "APPROVED"].includes(bucketOf(r, l))).length, 0);
     setBadges({ pending, requests: open });
-  }, [projectId]);
+  }, [projectId, canSeeRequests]);
 
   useEffect(() => {
     void load();
@@ -208,9 +213,11 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
   }
 
   function exportLedger() {
+    // Rate and Amount are cost figures — left out of the file for a role that may not see cost.
+    const money = seesCost ? ["Rate", "Amount"] : [];
     exportRowsToCsv(
       "material-entries",
-      ["Date", "Entry no", "Type", "Material", "Party / store", "Quantity", "Unit", "Rate", "Amount", "By", "Note"],
+      ["Date", "Entry no", "Type", "Material", "Party / store", "Quantity", "Unit", ...money, "By", "Note"],
       ledger.map(({ m, t }) => [
         m.movedOn,
         m.number,
@@ -219,8 +226,7 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
         m.partyName ?? m.counterWarehouseCode ?? "",
         t.sign * m.quantity,
         itemById.get(m.itemId)?.unit ?? "",
-        m.rate,
-        m.rate * m.quantity,
+        ...(seesCost ? [m.rate, m.rate * m.quantity] : []),
         m.byUserName ?? "",
         m.note ?? "",
       ]),
@@ -237,12 +243,13 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
 
   const createMenu: { kind: MaterialEntryKind; show: boolean }[] = [
     { kind: "REQUEST", show: canRequest },
-    { kind: "RECEIVED", show: canMove },
-    { kind: "USED", show: canMove },
-    { kind: "SUBCON_ISSUE", show: canMove },
-    { kind: "TRANSFER", show: canMove },
-    { kind: "WASTAGE", show: canMove },
+    { kind: "RECEIVED", show: canReceive },
+    { kind: "USED", show: canUse },
+    { kind: "SUBCON_ISSUE", show: canUse },
+    { kind: "TRANSFER", show: canTransfer },
+    { kind: "WASTAGE", show: canUse },
   ];
+  const rowActions = canReceive || canUse;
 
   return (
     <div className="space-y-4">
@@ -267,8 +274,10 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
           </div>
         )}
         <BadgeButton icon={<PackageOpen size={15} />} label="Pending to receive" count={badges.pending} onClick={() => setPanel("pending")} />
-        <BadgeButton icon={<ClipboardList size={15} />} label="Requests" count={badges.requests} onClick={() => setPanel("requests")} />
-        {createMenu.some((c) => c.show) && (
+        {canSeeRequests && (
+          <BadgeButton icon={<ClipboardList size={15} />} label="Requests" count={badges.requests} onClick={() => setPanel("requests")} />
+        )}
+        {(createMenu.some((c) => c.show) || canNewItem) && (
           <RowMenu
             align="right"
             width={220}
@@ -356,7 +365,7 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
                   <th className="px-3 py-2.5 text-right font-medium">Received</th>
                   <th className="px-3 py-2.5 text-right font-medium">Used</th>
                   <th className="px-3 py-2.5 text-right font-medium">Current stock</th>
-                  {canMove && <th className="w-24 px-3 py-2.5" />}
+                  {rowActions && <th className="w-24 px-3 py-2.5" />}
                 </tr>
               </thead>
               <tbody>
@@ -372,14 +381,14 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
                       <td className="px-3 py-2.5 text-right">
                         {r.estimated > 0 ? (
                           <button
-                            disabled={!canMove}
+                            disabled={!canEstimate}
                             onClick={() => void setEstimate(r)}
                             className={`tabular-nums ${over ? "text-amber-700" : "text-gray-700"} enabled:hover:underline`}
-                            title={over ? "More has been received than estimated" : "Change the estimate"}
+                            title={over ? "More has been received than estimated" : canEstimate ? "Change the estimate" : undefined}
                           >
                             {fmt(r.estimated)}
                           </button>
-                        ) : canMove ? (
+                        ) : canEstimate ? (
                           <button
                             onClick={() => void setEstimate(r)}
                             className="rounded-md border border-violet-300 px-2 py-0.5 text-xs font-medium text-violet-700 hover:bg-violet-50"
@@ -402,24 +411,28 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
                           );
                         })()}
                       </td>
-                      {canMove && (
+                      {rowActions && (
                         <td className="px-3 py-2.5">
                           <div className="flex justify-end gap-1.5">
-                            <button
-                              onClick={() => setEntry({ kind: "RECEIVED", itemId: r.itemId })}
-                              title="Material received"
-                              className="rounded-md bg-gray-100 p-1.5 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700"
-                            >
-                              <Plus size={14} />
-                            </button>
-                            <button
-                              onClick={() => setEntry({ kind: "USED", itemId: r.itemId })}
-                              disabled={r.stock <= 0}
-                              title={r.stock <= 0 ? "Nothing in stock to use" : "Material used"}
-                              className="rounded-md bg-gray-100 p-1.5 text-gray-600 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
-                            >
-                              <Minus size={14} />
-                            </button>
+                            {canReceive && (
+                              <button
+                                onClick={() => setEntry({ kind: "RECEIVED", itemId: r.itemId })}
+                                title="Material received"
+                                className="rounded-md bg-gray-100 p-1.5 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700"
+                              >
+                                <Plus size={14} />
+                              </button>
+                            )}
+                            {canUse && (
+                              <button
+                                onClick={() => setEntry({ kind: "USED", itemId: r.itemId })}
+                                disabled={r.stock <= 0}
+                                title={r.stock <= 0 ? "Nothing in stock to use" : "Material used"}
+                                className="rounded-md bg-gray-100 p-1.5 text-gray-600 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
+                              >
+                                <Minus size={14} />
+                              </button>
+                            )}
                           </div>
                         </td>
                       )}
@@ -446,7 +459,7 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
                 <th className="px-3 py-2.5 text-left font-medium">Material</th>
                 <th className="px-3 py-2.5 text-left font-medium">Party / store</th>
                 <th className="px-3 py-2.5 text-left font-medium">Type</th>
-                <th className="px-3 py-2.5 text-right font-medium">Amount</th>
+                {seesCost && <th className="px-3 py-2.5 text-right font-medium">Amount</th>}
                 <th className="px-3 py-2.5 text-right font-medium">Quantity</th>
                 <th className="px-3 py-2.5 text-left font-medium">By</th>
               </tr>
@@ -470,7 +483,7 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
                   <td className="px-3 py-2.5">
                     <span className={`text-xs font-medium ${t.tone}`}>{t.label}</span>
                   </td>
-                  <td className="px-3 py-2.5 text-right text-gray-700 tabular-nums">{m.rate ? inr(m.rate * m.quantity) : "—"}</td>
+                  {seesCost && <td className="px-3 py-2.5 text-right text-gray-700 tabular-nums">{m.rate ? inr(m.rate * m.quantity) : "—"}</td>}
                   <td className={`px-3 py-2.5 text-right font-medium whitespace-nowrap tabular-nums ${t.sign > 0 ? "text-emerald-700" : "text-rose-700"}`}>
                     {t.sign > 0 ? "+" : "−"} {fmt(m.quantity)} <span className="text-[11px] font-normal">{itemById.get(m.itemId)?.unit ?? ""}</span>
                   </td>
@@ -510,8 +523,11 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
               item={{ itemId: r.itemId, name: r.name, unit: r.unit, estimated: r.estimated, stock: r.stock }}
               movements={movements}
               typeOf={entryType}
-              canMove={canMove}
+              canReceive={canReceive}
+              canUse={canUse}
+              canEstimate={canEstimate}
               canRequest={canRequest}
+              seesCost={seesCost}
               onClose={() => setOpenItemId(null)}
               onSetEstimate={() => void setEstimate(r)}
               onEntry={(kind) => {

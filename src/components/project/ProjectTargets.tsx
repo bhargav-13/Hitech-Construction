@@ -35,6 +35,7 @@ import {
   workingDays,
 } from "@/lib/useProjectTargets";
 import { FitText } from "@/components/FitText";
+import { useProjectAccess } from "@/lib/projectAccess";
 
 /**
  * Targets — what is actually being built, line by line.
@@ -51,6 +52,7 @@ import { FitText } from "@/components/FitText";
 export function ProjectTargets({ projectId }: { projectId: number }) {
   const { boq, targets, loading, error, reload } = useProjectTargets(projectId);
   const totals = useTargetTotals(boq, targets);
+  const { seesSale } = useProjectAccess();
 
   if (loading) {
     return <div className="animate-fade-in py-16 text-center text-sm text-gray-400">Loading targets…</div>;
@@ -86,8 +88,13 @@ export function ProjectTargets({ projectId }: { projectId: number }) {
     <div className="animate-fade-in space-y-4">
       <header className="grid grid-cols-2 divide-x divide-gray-100 rounded-xl border border-gray-200 bg-white lg:grid-cols-5">
         <Stat label="Targets" value={`${totals!.complete}/${totals!.total}`} sub="complete" />
-        <Stat label="Physical progress" value={`${totals!.progressPct.toFixed(1)}%`} sub="by value of work done" />
-        <Stat label="Work done" value={inr(totals!.doneValue)} sub={`of ${inr(totals!.value)} BOQ value`} />
+        {/* Both are weighted by sale value, which arrives as 0 for a role that can't see it. */}
+        {seesSale && (
+          <Stat label="Physical progress" value={`${totals!.progressPct.toFixed(1)}%`} sub="by value of work done" />
+        )}
+        {seesSale && (
+          <Stat label="Work done" value={inr(totals!.doneValue)} sub={`of ${inr(totals!.value)} BOQ value`} />
+        )}
         <Stat label="At risk" value={String(totals!.atRisk)} sub="behind their window" />
         <Stat label="Not targeted" value={String(totals!.untargeted)} sub="BOQ lines with no target" />
       </header>
@@ -118,8 +125,17 @@ function TargetsTable({
   targets: ApiTarget[];
   reload: () => Promise<void>;
 }) {
-  const { shows, visible } = useTargetColumns();
+  const cols = useTargetColumns();
   const { users } = useUsers();
+  const a = useProjectAccess();
+  const { seesSale } = a;
+  const canCreate = a.can("PROJECT_TARGET_LIST:CREATE");
+  const canEdit = a.can("PROJECT_TARGET_LIST:EDIT");
+  const canDelete = a.can("PROJECT_TARGET_LIST:DELETE");
+  const canLink = a.can("PROJECT_TARGET_PLAN:CREATE");
+  // "Value earned" is a sale figure — the column does not exist for a role that can't see it.
+  const shows = (key: TargetColumnKey) => cols.shows(key) && (key !== "value" || seesSale);
+  const visible = cols.visible.filter((k) => k !== "value" || seesSale);
 
   // Families start collapsed — the schedule opens as its list of titles, and you expand the one you
   // are reporting against rather than scrolling past every other title's lines.
@@ -220,13 +236,15 @@ function TargetsTable({
           >
             <SlidersHorizontal size={13} /> Columns
           </button>
-          <button
-            type="button"
-            onClick={() => setEditing({ target: null, parentId: null, boqItemId: null })}
-            className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
-          >
-            <Plus size={13} /> Target
-          </button>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={() => setEditing({ target: null, parentId: null, boqItemId: null })}
+              className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3 py-1.5 text-xs font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95"
+            >
+              <Plus size={13} /> Target
+            </button>
+          )}
         </div>
       </div>
 
@@ -282,18 +300,21 @@ function TargetsTable({
                         <span className="shrink-0 text-[11px] whitespace-nowrap text-gray-400">
                           {row.lineCount} {row.lineCount === 1 ? "item" : "items"}
                         </span>
-                        {/* By value, never a summed quantity — the family's units do not add up. */}
-                        <span className="ml-2 inline-flex items-center gap-1.5">
-                          <span className="h-1.5 w-16 overflow-hidden rounded-full bg-gray-200">
-                            <span
-                              className="block h-full bg-cyan-400"
-                              style={{ width: `${row.progress * 100}%` }}
-                            />
+                        {/* By value, never a summed quantity — the family's units do not add up.
+                            So without the sale value there is no honest figure to draw. */}
+                        {seesSale && (
+                          <span className="ml-2 inline-flex items-center gap-1.5">
+                            <span className="h-1.5 w-16 overflow-hidden rounded-full bg-gray-200">
+                              <span
+                                className="block h-full bg-cyan-400"
+                                style={{ width: `${row.progress * 100}%` }}
+                              />
+                            </span>
+                            <span className="text-[11px] tabular-nums text-gray-500">
+                              {(row.progress * 100).toFixed(0)}% by value
+                            </span>
                           </span>
-                          <span className="text-[11px] tabular-nums text-gray-500">
-                            {(row.progress * 100).toFixed(0)}% by value
-                          </span>
-                        </span>
+                        )}
                       </button>
                     </td>
                     <td />
@@ -312,13 +333,15 @@ function TargetsTable({
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setEditing({ target: null, parentId: null, boqItemId: row.item.id })}
-                        className="rounded-md border border-gray-200 px-2 py-1 text-[11px] text-gray-500 transition-colors duration-150 hover:bg-gray-50 hover:text-brand-accent"
-                      >
-                        + Target
-                      </button>
+                      {canCreate && (
+                        <button
+                          type="button"
+                          onClick={() => setEditing({ target: null, parentId: null, boqItemId: row.item.id })}
+                          className="rounded-md border border-gray-200 px-2 py-1 text-[11px] text-gray-500 transition-colors duration-150 hover:bg-gray-50 hover:text-brand-accent"
+                        >
+                          + Target
+                        </button>
+                      )}
                     </td>
                     <td />
                   </tr>
@@ -445,72 +468,86 @@ function TargetsTable({
                     )}
 
                     <td className="px-2 py-2 text-right">
-                      <RowMenu align="right" buttonLabel={`Actions for ${t.name}`}>
-                        {(close) => (
-                          <>
-                            <RowMenuItem
-                              icon={Pencil}
-                              label="Edit"
-                              onClick={() => {
-                                close();
-                                setEditing({ target: t, parentId: t.parentId, boqItemId: t.boqItemId });
-                              }}
-                            />
-                            <RowMenuItem
-                              icon={ListPlus}
-                              label="Add subtask"
-                              disabled={row.depth === 1}
-                              disabledHint="A subtask can't have subtasks of its own."
-                              onClick={() => {
-                                close();
-                                setEditing({ target: null, parentId: t.id, boqItemId: t.boqItemId });
-                              }}
-                            />
-                            <RowMenuItem
-                              icon={Link2}
-                              label="Add dependency"
-                              onClick={() => {
-                                close();
-                                setLinking(t);
-                              }}
-                            />
-                            <RowMenuItem
-                              icon={MoveDown}
-                              label="Move down"
-                              onClick={() => {
-                                close();
-                                const ids = targets.map((x) => x.id);
-                                const at = ids.indexOf(t.id);
-                                if (at < 0 || at === ids.length - 1) return;
-                                [ids[at], ids[at + 1]] = [ids[at + 1], ids[at]];
-                                void act(() => api.reorderTargets(projectId, ids));
-                              }}
-                            />
-                            <RowMenuItem
-                              icon={CopyPlus}
-                              label="Duplicate"
-                              disabled={row.depth === 0}
-                              disabledHint="A BOQ line can hold only one target. Duplicate a subtask instead."
-                              onClick={() => {
-                                close();
-                                void act(() => api.duplicateTarget(projectId, t.id));
-                              }}
-                            />
-                            <RowMenuDivider />
-                            <RowMenuItem
-                              icon={Trash2}
-                              label="Delete"
-                              tone="danger"
-                              onClick={() => {
-                                close();
-                                if (confirm(`Delete "${t.name}"? Its subtasks and progress go with it.`)) {
-                                  void act(() => api.deleteTarget(projectId, t.id));
-                                }
-                              }}
-                            />
-                          </>
-                        )}
-                      </RowMenu>
+                      {(canEdit || canCreate || canLink || canDelete) && (
+                        <RowMenu align="right" buttonLabel={`Actions for ${t.name}`}>
+                          {(close) => (
+                            <>
+                              {canEdit && (
+                                <RowMenuItem
+                                  icon={Pencil}
+                                  label="Edit"
+                                  onClick={() => {
+                                    close();
+                                    setEditing({ target: t, parentId: t.parentId, boqItemId: t.boqItemId });
+                                  }}
+                                />
+                              )}
+                              {canCreate && (
+                                <RowMenuItem
+                                  icon={ListPlus}
+                                  label="Add subtask"
+                                  disabled={row.depth === 1}
+                                  disabledHint="A subtask can't have subtasks of its own."
+                                  onClick={() => {
+                                    close();
+                                    setEditing({ target: null, parentId: t.id, boqItemId: t.boqItemId });
+                                  }}
+                                />
+                              )}
+                              {canLink && (
+                                <RowMenuItem
+                                  icon={Link2}
+                                  label="Add dependency"
+                                  onClick={() => {
+                                    close();
+                                    setLinking(t);
+                                  }}
+                                />
+                              )}
+                              {canEdit && (
+                                <RowMenuItem
+                                  icon={MoveDown}
+                                  label="Move down"
+                                  onClick={() => {
+                                    close();
+                                    const ids = targets.map((x) => x.id);
+                                    const at = ids.indexOf(t.id);
+                                    if (at < 0 || at === ids.length - 1) return;
+                                    [ids[at], ids[at + 1]] = [ids[at + 1], ids[at]];
+                                    void act(() => api.reorderTargets(projectId, ids));
+                                  }}
+                                />
+                              )}
+                              {canCreate && (
+                                <RowMenuItem
+                                  icon={CopyPlus}
+                                  label="Duplicate"
+                                  disabled={row.depth === 0}
+                                  disabledHint="A BOQ line can hold only one target. Duplicate a subtask instead."
+                                  onClick={() => {
+                                    close();
+                                    void act(() => api.duplicateTarget(projectId, t.id));
+                                  }}
+                                />
+                              )}
+                              {canDelete && (canEdit || canCreate || canLink) && <RowMenuDivider />}
+                              {canDelete && (
+                                <RowMenuItem
+                                  icon={Trash2}
+                                  label="Delete"
+                                  tone="danger"
+                                  onClick={() => {
+                                    close();
+                                    if (confirm(`Delete "${t.name}"? Its subtasks and progress go with it.`)) {
+                                      void act(() => api.deleteTarget(projectId, t.id));
+                                    }
+                                  }}
+                                />
+                              )}
+                            </>
+                          )}
+                        </RowMenu>
+                      )}
                     </td>
                   </tr>
                   {void i}
@@ -566,6 +603,7 @@ function TargetsTable({
 /** The show/hide list. Mirrors the panel the client already knows from OnSite. */
 function ColumnPicker({ onClose }: { onClose: () => void }) {
   const { shows, toggle, reset } = useTargetColumns();
+  const { seesSale } = useProjectAccess();
   return (
     <Modal onClose={onClose} guardOnClose={false}>
       <div className="w-[280px] max-w-full p-4">
@@ -576,7 +614,7 @@ function ColumnPicker({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <ul className="space-y-1">
-          {TARGET_COLUMNS.map((c) => (
+          {TARGET_COLUMNS.filter((c) => c.key !== "value" || seesSale).map((c) => (
             <li key={c.key}>
               <button
                 type="button"
@@ -676,6 +714,7 @@ function TargetEditor({
   const [saving, setSaving] = useState(false);
 
   const line = boq.items.find((i) => i.id === boqItemId) ?? null;
+  const { seesSale } = useProjectAccess();
 
   return (
     <Modal onClose={onClose}>
@@ -701,7 +740,8 @@ function TargetEditor({
             />
             {line && (
               <span className="mt-1 block text-[11px] tabular-nums text-gray-400">
-                {line.qty.toLocaleString("en-IN")} {line.unit} @ {inr(line.saleRate)}
+                {line.qty.toLocaleString("en-IN")} {line.unit}
+                {seesSale && ` @ ${inr(line.saleRate)}`}
               </span>
             )}
           </label>

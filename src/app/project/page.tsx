@@ -4,8 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useDiscardGuard } from "@/lib/formDirty";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
-import { useCan } from "@/lib/permissions";
-import { useAuthStore } from "@/lib/authStore";
+import { useProjectAccess } from "@/lib/projectAccess";
 import * as api from "@/lib/api";
 import type { ProjectResponse, ProjectStatus } from "@/lib/api";
 import { projectInitials } from "@/lib/projectHelpers";
@@ -52,7 +51,10 @@ const FILTERS: { key: "ALL" | ProjectStatus; label: string }[] = [
 
 export default function ProjectsPage() {
   const router = useRouter();
-  const can = useCan();
+  const { can, seesSale, seesMoney } = useProjectAccess();
+  // The books are only read for a role that has Vyapar and may see project money at all — the
+  // server refuses anyone else and logs an Access Denied each time.
+  const wantsFinance = can("VYAPAR:VIEW") && seesMoney;
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -81,9 +83,7 @@ export default function ProjectsPage() {
     }
     // Real money per project, in one pass over the books rather than a call per card. Best-effort:
     // a user without Vyapar access still gets the full list, just without the billed/spent line.
-    // Don't even ask without Vyapar view — the server refuses it and logs an Access Denied each time.
-    const perms = useAuthStore.getState().user?.permissions;
-    if (perms && !perms.includes("VYAPAR:VIEW")) {
+    if (!wantsFinance) {
       setFinance({});
       return;
     }
@@ -96,7 +96,9 @@ export default function ProjectsPage() {
 
   useEffect(() => {
     load();
-  }, []);
+    // Re-run when access arrives or changes, so the finance call follows the role.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsFinance]);
 
   const stats = useMemo(() => {
     const total = projects.length;
@@ -159,10 +161,11 @@ export default function ProjectsPage() {
       </div>
 
       {/* KPI tiles */}
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className={`mb-6 grid grid-cols-2 gap-4 ${seesSale ? "lg:grid-cols-5" : "lg:grid-cols-3"}`}>
         <Kpi icon={<Building2 size={18} />} tint="bg-cyan-50 text-cyan-600" label="Total Projects" value={String(stats.total)} />
-        <Kpi icon={<Wallet size={18} />} tint="bg-indigo-50 text-indigo-600" label="Portfolio Value" value={inr(stats.value)} />
-        <Kpi icon={<Wallet size={18} />} tint="bg-amber-50 text-amber-600" label="To Collect" value={inr(stats.outstanding)} />
+        {/* Both are sale-side figures; the server sends them as 0 to a role that can't see them. */}
+        {seesSale && <Kpi icon={<Wallet size={18} />} tint="bg-indigo-50 text-indigo-600" label="Portfolio Value" value={inr(stats.value)} />}
+        {seesSale && <Kpi icon={<Wallet size={18} />} tint="bg-amber-50 text-amber-600" label="To Collect" value={inr(stats.outstanding)} />}
         <Kpi icon={<Activity size={18} />} tint="bg-emerald-50 text-emerald-600" label="Ongoing" value={String(stats.ongoing)} />
         <Kpi icon={<AlertTriangle size={18} />} tint="bg-rose-50 text-rose-600" label="At Risk" value={String(stats.atRisk)} />
       </div>
@@ -219,7 +222,7 @@ export default function ProjectsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((p) => (
-            <ProjectCard key={p.id} project={p} finance={finance[String(p.id)]} onOpen={() => router.push(`/project/${p.id}`)} />
+            <ProjectCard key={p.id} project={p} finance={finance[String(p.id)]} seesSale={seesSale} onOpen={() => router.push(`/project/${p.id}`)} />
           ))}
         </div>
       )}
@@ -371,9 +374,12 @@ function Kpi({ icon, tint, label, value }: { icon: React.ReactNode; tint: string
 function ProjectCard({
   project: p,
   finance,
+  seesSale,
   onOpen,
 }: {
   project: ProjectResponse;
+  /** Contract value, billed and due are sale-side money: left off the card without it. */
+  seesSale: boolean;
   /** Derived money for this project; undefined when it has no documents, or the user lacks Vyapar. */
   finance?: api.ProjectFinance;
   onOpen: () => void;
@@ -429,7 +435,7 @@ function ProjectCard({
       )}
 
       {/* Billed/collected come from the documents actually filed against this project. */}
-      {finance && (finance.billed > 0 || finance.spent > 0) && (
+      {seesSale && finance && (finance.billed > 0 || finance.spent > 0) && (
         <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-2 text-xs">
           <span className="text-slate-500">
             Billed <span className="font-semibold text-slate-700">{inr(finance.billed)}</span>
@@ -441,7 +447,7 @@ function ProjectCard({
       )}
 
       <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3.5">
-        <span className="text-sm font-semibold text-slate-900">{inr(p.projectValue)}</span>
+        {seesSale ? <span className="text-sm font-semibold text-slate-900">{inr(p.projectValue)}</span> : <span />}
         <div className="flex items-center gap-2">
           <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${h.chip}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${h.dot}`} />
@@ -456,6 +462,7 @@ function ProjectCard({
 
 function ProjectDrawer({ project, onClose }: { project: ProjectResponse; onClose: () => void }) {
   const router = useRouter();
+  const { seesSale } = useProjectAccess();
   const { closing, requestClose } = useDrawerDismiss(onClose);
   const [full, setFull] = useState<ProjectResponse>(project);
   const s = STATUS_META[full.status];
@@ -521,7 +528,7 @@ function ProjectDrawer({ project, onClose }: { project: ProjectResponse; onClose
 
         {/* details */}
         <div className="grid grid-cols-2 gap-x-4 gap-y-5 px-6 py-5">
-          <Field icon={<Wallet size={14} />} label="Project value" value={inr(full.projectValue)} />
+          {seesSale && <Field icon={<Wallet size={14} />} label="Project value" value={inr(full.projectValue)} />}
           <Field icon={<Layers3 size={14} />} label="Stage" value={full.stage} />
           <Field icon={<UserRound size={14} />} label="Client" value={full.customerName} />
           <Field icon={<Building2 size={14} />} label="Category" value={full.category} />

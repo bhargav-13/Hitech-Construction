@@ -32,6 +32,7 @@ import {
 } from "@/lib/filesApi";
 import { lastSeenAt, markSeen } from "@/lib/filesSeen";
 import { msIST } from "@/lib/datetime";
+import { useCan } from "@/lib/permissions";
 import { FilePreviewDrawer } from "./FilePreviewDrawer";
 import { NodeRow, NodeCard, SmartFolderCard } from "./FileViews";
 import { UploadTray, type UploadJob } from "./UploadTray";
@@ -63,7 +64,11 @@ interface Location {
 const ROOT: Location = { folderId: null, module: null, trash: false };
 
 export function ProjectFiles({ projectId }: { projectId: number }) {
-  const [loc, setLoc] = useState<Location>(() => readLocation());
+  const can = useCan();
+  const canTrash = can("PROJECT_FILES_TRASH");
+  const [where, setLoc] = useState<Location>(() => readLocation());
+  // A ?files=trash link opened by someone who may not see the bin shows the root instead.
+  const loc = where.trash && !canTrash ? ROOT : where;
   const [listing, setListing] = useState<FolderListing | null>(null);
   const [trashRows, setTrashRows] = useState<FileNode[]>([]);
   const [loading, setLoading] = useState(true);
@@ -389,6 +394,9 @@ export function ProjectFiles({ projectId }: { projectId: number }) {
   const canUpload = !!listing?.canUpload && !loc.trash && !loc.module;
   const canEdit = !!listing?.canEdit && !loc.trash && !loc.module;
   const canDelete = !!listing?.canDelete && !loc.module;
+  // The server checks visibility, the bin and restore on their own codes, not on PROJECT_FILES:EDIT.
+  const canSetVisibility = canEdit && can("PROJECT_FILES_PRIVATE:EDIT");
+  const canRestore = can("PROJECT_FILES_TRASH:EDIT");
 
   // ---- render -----------------------------------------------------------------------------------
 
@@ -454,6 +462,7 @@ export function ProjectFiles({ projectId }: { projectId: number }) {
             {view === "grid" ? <List size={15} /> : <Grid2x2 size={15} />}
           </button>
 
+          {canTrash && (
           <button
             type="button"
             onClick={() => go(loc.trash ? ROOT : { folderId: null, module: null, trash: true })}
@@ -465,6 +474,7 @@ export function ProjectFiles({ projectId }: { projectId: number }) {
           >
             <Trash2 size={15} /> Trash
           </button>
+          )}
 
           {canUpload && (
             <>
@@ -595,7 +605,9 @@ export function ProjectFiles({ projectId }: { projectId: number }) {
                     renaming={renaming === node.id}
                     canEdit={canEdit}
                     canDelete={canDelete}
+                    canSetVisibility={canSetVisibility}
                     inTrash={loc.trash}
+                    canRestore={canRestore}
                     onOpen={() => open(node)}
                     onSelect={(additive) => toggleSelect(node, additive)}
                     onPrefetch={() =>
@@ -621,6 +633,7 @@ export function ProjectFiles({ projectId }: { projectId: number }) {
                     selected={node.id != null && selected.has(node.id)}
                     canDelete={canDelete}
                     inTrash={loc.trash}
+                    canRestore={canRestore}
                     onOpen={() => open(node)}
                     onSelect={(additive) => toggleSelect(node, additive)}
                     onPrefetch={() =>

@@ -42,6 +42,19 @@ export function isLapsedShortlist(t: Tender): boolean {
   return n != null && n < 0;
 }
 
+/**
+ * EMD still to be arranged: a tender in Sorting or Research, not yet paid, whose bid deadline has
+ * not gone by. Once the date passes there is nothing left to furnish — the client asked that these
+ * stop counting (a Research tender past its date used to stay in "EMD required" for good). A
+ * tender with no deadline stays: we cannot tell.
+ */
+export function needsEmdAhead(t: Tender): boolean {
+  if (t.stage !== "SORTING" && t.stage !== "RESEARCH") return false;
+  if (isEmdBlocked(t)) return false;
+  const n = tdays(t.deadline);
+  return n == null || n >= 0;
+}
+
 /** The tenders the dashboard, the EMD register and the rail badges work from. */
 export function currentTenders(tenders: Tender[]): Tender[] {
   return tenders.filter((t) => !isLapsedShortlist(t));
@@ -202,7 +215,7 @@ export function exposure(tenders: Tender[]): Exposure {
       if (t.emdMode) e.emdByMode[t.emdMode] += amount;
       if (isEmdRecoverable(t)) e.emdRecoverable += amount;
       else if (bucket === "UNDER_REVIEW" || bucket === "APPLIED") e.emdLocked += amount;
-    } else if (pipeline) {
+    } else if (needsEmdAhead(t)) {
       e.emdRequired += amount;
     }
 
