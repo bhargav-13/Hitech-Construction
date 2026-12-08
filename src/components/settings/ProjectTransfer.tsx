@@ -154,7 +154,8 @@ export function ProjectTransfer() {
           <h3 className="text-sm font-semibold text-gray-900">Move a project to another company</h3>
           <p className="mt-0.5 text-sm text-gray-500">
             The project goes to the other company with everything booked on it — BOQ and targets, tasks, tender, bills and
-            payments, RFQs and work orders, its site store, equipment, files and approvals.
+            payments, RFQs and work orders, its site store, equipment, assets issued to it, staff attendance, files and
+            approvals.
           </p>
         </div>
       </div>
@@ -243,7 +244,8 @@ export function ProjectTransfer() {
                 <div className="border-t border-gray-200 pt-3">
                   <div className="text-xs font-semibold text-gray-700">Stays with {preview.fromCompany}</div>
                   <p className="mt-0.5 mb-2 text-xs text-gray-500">
-                    Staff attendance and salary, company assets and issues from other stores belong to the company, not the project.
+                    Attendance, site staff and assets move with the project. Only what can't be split stays: salary
+                    already paid, a day the person already has in the other company, and another store's stock book.
                   </p>
                   <LineList lines={preview.staying} />
                 </div>
