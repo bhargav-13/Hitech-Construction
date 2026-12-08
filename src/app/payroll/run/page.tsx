@@ -27,7 +27,7 @@ import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
 import {
   ChevronLeft, ChevronRight, CircleCheck, ClipboardCheck, Download, FileSpreadsheet, Lock, Pause, Pencil, Play, Plus,
-  RefreshCw, Search, ShieldCheck, Trash2, Undo2, Unlock, Users, Wallet, X,
+  RefreshCw, Search, ShieldCheck, SlidersHorizontal, Trash2, Undo2, Unlock, Users, Wallet, X,
 } from "lucide-react";
 import { useOwnRecordLock } from "@/lib/permissions";
 import { isBackgroundRefresh, useAutoRefresh } from "@/lib/autoRefresh";
@@ -169,19 +169,18 @@ export default function PayrollRunPage() {
         {actionError && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{actionError}</div>}
         {error && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</div>}
 
-        {/* Conditions banner */}
-        {run?.status !== "PAID" && (
+        {/* Conditions banner: only while a cut-off preview is active, since the figures are then
+            partly projected. The settings themselves open from "Payroll Conditions" below. */}
+        {run?.status !== "PAID" && run?.cutoffDate && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-100 bg-cyan-50/50 px-4 py-2.5 text-sm text-gray-700">
             <span>
-              {run?.cutoffDate
-                ? <>Projecting payroll with actual attendance up to <b>{formatDateIST(run.cutoffDate)}</b>. Remaining days assumed as <b>{(run.assumption ?? "PRESENT").toLowerCase()}</b>.</>
-                : <>Unmarked days: <b>{unmarked === "PRESENT" ? "paid" : "unpaid (weekly offs & holidays paid as set in Setup)"}</b>. Set an attendance cut-off to preview the month before it ends.</>}
+              Projecting payroll with actual attendance up to <b>{formatDateIST(run.cutoffDate)}</b>. Remaining days assumed as <b>{(run.assumption ?? "PRESENT").toLowerCase()}</b>.
             </span>
-            {editable || !run ? (
+            {editable && (
               <button onClick={() => setConditionsOpen(true)} className="rounded-lg border border-brand-accent px-3 py-1 text-xs font-semibold text-brand-accent hover:bg-white">
-                {run?.cutoffDate ? "Edit Payroll Conditions" : "Set Up"}
+                Edit Payroll Conditions
               </button>
-            ) : null}
+            )}
           </div>
         )}
         {run?.status === "DRAFT" && (
@@ -215,6 +214,15 @@ export default function PayrollRunPage() {
             {run?.status !== "PAID" && (
               <button onClick={doGenerate} disabled={busy || run?.status === "LOCKED"} className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
                 <Play size={14} /> {busy ? "Working…" : run ? "Regenerate" : "Process Payroll"}
+              </button>
+            )}
+            {(editable || !run) && (
+              <button
+                onClick={() => setConditionsOpen(true)}
+                title="Unmarked working days (paid or unpaid) and an optional attendance cut-off to preview the month before it ends"
+                className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm text-gray-600 hover:bg-gray-50"
+              >
+                <SlidersHorizontal size={14} /> Payroll Conditions
               </button>
             )}
             {run?.status === "DRAFT" && (
