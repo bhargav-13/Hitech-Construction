@@ -1333,3 +1333,22 @@ export async function downloadInvoicePdf(invoice: Invoice, party?: Party | null,
   const [{ renderDocPdf }, model] = await Promise.all([import("./docPdf"), invoicePrintModel(invoice, party, items)]);
   await renderDocPdf(model, { save: true });
 }
+
+/**
+ * Show one Vyapar document's PDF in the app's file viewer instead of downloading it — the same PDF
+ * {@link downloadInvoicePdf} saves. The viewer has its own Download button, under the same file name.
+ */
+export async function previewInvoicePdf(invoice: Invoice, party?: Party | null, items?: { id: number; hsn: string | null }[]) {
+  const [{ renderDocPdf }, { previewFile }, model] = await Promise.all([
+    import("./docPdf"),
+    import("./filePreview"),
+    invoicePrintModel(invoice, party, items),
+  ]);
+  const doc = await renderDocPdf(model, { save: false });
+  const safe = (model.number || "document").replace(/[\\/:*?"<>|\s]+/g, "-");
+  previewFile({
+    name: `${safe}-${todayIST()}.pdf`,
+    url: String(doc.output("bloburl")),
+    contentType: "application/pdf",
+  });
+}

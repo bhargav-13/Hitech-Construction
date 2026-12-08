@@ -353,7 +353,11 @@ export function InvoiceBuilder({
     existing?.partyId ? String(existing.partyId) : prefill?.partyId ? String(prefill.partyId) : ""
   );
   /** What's typed in the party box — kept apart from `partyId` so free text can be searched. */
-  const [partyText, setPartyText] = useState(existing?.partyName ?? prefill?.partyName ?? "");
+  // A walk-in cash document has no party, only the name typed at the counter (billingName). Start
+  // the box with it, or re-saving the document would quietly wipe that name.
+  const [partyText, setPartyText] = useState(
+    existing?.partyName ?? existing?.billingName ?? prefill?.partyName ?? ""
+  );
   // Inline creation, so an unknown item or party doesn't force the document to be abandoned.
   const [creatingItem, setCreatingItem] = useState<{ idx: number; name: string } | null>(null);
   const [creatingParty, setCreatingParty] = useState<string | null>(null);
@@ -543,7 +547,13 @@ export function InvoiceBuilder({
   const [priceHasTax, setPriceHasTax] = useState(existing?.priceIncludesTax ?? false);
   // Received amount, so a sale can be saved fully/partly paid — mirrors Vyapar's Received / Balance.
   const [received, setReceived] = useState(existing?.paidAmount ?? 0);
-  const [receivedTouched, setReceivedTouched] = useState(existing != null);
+  // A fully-paid cash document keeps following its total, so changing a price on a cash expense
+  // doesn't leave the old figure as "paid" and a few rupees outstanding. A part-paid one (a real,
+  // deliberate Received figure) keeps its amount fixed while lines are edited, and so does a credit
+  // one, whose paid amount comes from the Payment-In/Out entries linked to it.
+  const [receivedTouched, setReceivedTouched] = useState(
+    existing != null && !(existing.isCash && (existing.paidAmount ?? 0) >= (existing.total ?? 0))
+  );
   /** Vyapar's ☑ next to Received — off books the document as fully outstanding. */
   // A new credit document starts unticked: nothing has been received, so nothing is owed back.
   const [receiveOn, setReceiveOn] = useState(existing ? (existing.paidAmount ?? 0) > 0 : isCash);

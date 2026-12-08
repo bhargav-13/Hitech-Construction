@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Drawer } from "@/components/Drawer";
 import { Spinner } from "@/components/Spinner";
 import { EditCashBankEntryDialog } from "@/components/vyapar/CashBankDialogs";
 import { PaymentForm } from "@/components/vyapar/PaymentWorkspace";
 import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
+import { ExpenseForm } from "@/components/vyapar/ExpenseWorkspace";
 import { DOC_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
 import { txnHref } from "@/lib/vyaparLinks";
 import * as vyapar from "@/lib/vyaparApi";
@@ -99,6 +100,11 @@ function DocumentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: ()
   const { states: approvals } = useApprovalStates(approvalType, data ? [data.doc.id] : []);
 
   if (!data) return <Loading title={`Edit ${txn.type}`} error={error} onClose={onClose} />;
+  // An expense is edited in the Expenses screen's own form. The sale/bill form called it a "Sale"
+  // and, treating a part-paid expense with no party as a credit bill, refused to save it.
+  if (data.doc.docType === "EXPENSE") {
+    return <ExpenseEdit doc={data.doc} parties={data.parties} onClose={onClose} onSaved={onSaved} />;
+  }
   return (
     <InvoiceBuilder
       docType={data.doc.docType}
@@ -108,6 +114,40 @@ function DocumentEdit({ txn, onClose, onSaved }: { txn: CashBankTxn; onClose: ()
       approvalType={approvalType}
       approval={approvals[data.doc.id]}
       hideSaveAndNew
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+/** An expense, in the same form the Expenses screen edits it with — category picker included. */
+function ExpenseEdit({
+  doc,
+  parties,
+  onClose,
+  onSaved,
+}: {
+  doc: Invoice;
+  parties: Party[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [categories, setCategories] = useState<string[]>([]);
+  const loadCategories = useCallback(() => {
+    vyapar
+      .getExpenseCategories()
+      .then((cs) => setCategories(cs.map((c) => c.name)))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadCategories();
+  }, [loadCategories]);
+  return (
+    <ExpenseForm
+      parties={parties}
+      categories={categories}
+      onCategoryAdded={loadCategories}
+      existing={doc}
       onClose={onClose}
       onSaved={onSaved}
     />
