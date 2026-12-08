@@ -74,16 +74,28 @@ export function useLibraryParties(projectId?: number) {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError("");
+    // Each source is read with its own permission — Members needs USER_MANAGEMENT:VIEW, Vyapar
+    // parties VYAPAR/PROCUREMENT/WAREHOUSE:VIEW. A buyer usually has only the second, so a refusal
+    // from one source leaves that half out instead of failing the whole library with "Access is
+    // denied". Only when both are refused is there nothing to show.
+    let refusals = 0;
+    let firstError: unknown = null;
+    const orEmpty = <T,>(p: Promise<T>, empty: T) =>
+      p.catch((err) => {
+        refusals++;
+        firstError ??= err;
+        return empty;
+      });
     try {
       const [usersRes, vyaparRes, scope] = await Promise.all([
-        api.getUsers(0, 500),
-        vyapar.getParties(),
+        orEmpty(api.getUsers(0, 500), { content: [] as UserResponse[], page: 0, size: 0, totalElements: 0, totalPages: 0 }),
+        orEmpty(vyapar.getParties(), [] as Party[]),
         projectId == null
           ? Promise.resolve(null)
           : Promise.all([
               // Needs PROJECT_MEMBERS:VIEW; without it staff stay unfiltered rather than vanishing.
               getProjectMembers(projectId).catch(() => null),
-              vyapar.getParties(undefined, projectId, true),
+              vyapar.getParties(undefined, projectId, true).catch(() => [] as Party[]),
               vyapar.getProjectPartyMembers(projectId).catch(() => [] as number[]),
             ]),
       ]);
@@ -99,6 +111,7 @@ export function useLibraryParties(projectId?: number) {
         vyaparParties = vyaparParties.filter((p) => partyIds.has(p.id) || p.projectId === projectId);
       }
       setParties([...users.map(memberToParty), ...vyaparParties.map(vyaparToParty)]);
+      if (refusals === 2) throw firstError;
     } catch (err) {
       setError(err instanceof api.ApiError ? err.message : "Unable to reach the server.");
     } finally {
