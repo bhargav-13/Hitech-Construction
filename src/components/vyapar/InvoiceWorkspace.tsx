@@ -19,7 +19,7 @@ import { useTableSort } from "@/lib/useTableSort";
 import { inr, bookDate } from "@/lib/format";
 import { useVyaparProjectId } from "@/lib/projectScope";
 import { takePoDraft, type PoDraft } from "@/lib/poHandoff";
-import { downloadInvoicePdf, downloadPdf, printRows } from "@/lib/vyaparExport";
+import { downloadInvoicePdf, downloadPdf, previewInvoicePdf, printRows } from "@/lib/vyaparExport";
 import { ExportDialog, type ExportColumn } from "@/components/vyapar/ExportDialog";
 import { useProjects } from "@/lib/useProjects";
 import * as vyapar from "@/lib/vyaparApi";
@@ -766,6 +766,7 @@ export function InvoiceWorkspace({
                         onPrint: () => printOne(i),
                         onDownload: () => downloadInvoicePdf(i, partyOf(i), items),
                         onShare: () => downloadInvoicePdf(i, partyOf(i), items),
+                        onOpenPdf: () => previewInvoicePdf(i, partyOf(i), items),
                         onShareWhatsApp: () => setSharing({ inv: i, channel: "whatsapp" }),
                         onShareEmail: () => setSharing({ inv: i, channel: "email" }),
                         onHistory: () => setHistory(i),

@@ -35,7 +35,7 @@ import { inr } from "@/lib/format";
 import { usePaymentTypeOptions, useBankAccountResolver } from "@/lib/bankScope";
 import { useVyaparProjectId } from "@/lib/projectScope";
 import { useProjects } from "@/lib/useProjects";
-import { downloadPdf, downloadInvoicePdf, printRows } from "@/lib/vyaparExport";
+import { downloadPdf, downloadInvoicePdf, previewInvoicePdf, printRows } from "@/lib/vyaparExport";
 import { ExportDialog, type ExportColumn } from "@/components/vyapar/ExportDialog";
 import { ImportDialog } from "@/components/vyapar/ImportDialog";
 import { documentImportConfig } from "@/lib/vyaparImportConfigs";
@@ -438,6 +438,7 @@ export function ExpenseWorkspace() {
                             onPreview: () => setViewing(e),
                             onPrint: () => printOne(e),
                             onShare: () => downloadInvoicePdf(e, parties.find((p) => p.id === e.partyId), items),
+                            onOpenPdf: () => previewInvoicePdf(e, parties.find((p) => p.id === e.partyId), items),
                             onShareWhatsApp: () => setSharing({ inv: e, channel: "whatsapp" }),
                             onShareEmail: () => setSharing({ inv: e, channel: "email" }),
                             onHistory: () => setHistory(e),
@@ -609,8 +610,11 @@ const emptyLine = (): LineDraft => ({ itemName: "", description: "", qty: 1, rat
  * Editing was the gap: an expense could be created and deleted but never corrected, so a wrong
  * amount meant deleting the record and re-keying it, which loses its number. With `existing` set
  * the same form prefills and saves through `updateInvoice` instead.
+ *
+ * Exported so a bank or cash statement's pencil edits an expense in this form too, rather than in
+ * the sale/bill form, which calls it a "Sale" and asks a party-less part-paid expense for a customer.
  */
-function ExpenseForm({
+export function ExpenseForm({
   parties,
   categories,
   onCategoryAdded,
@@ -668,7 +672,11 @@ function ExpenseForm({
     existing?.paymentType && existing.paymentType !== "Credit" ? existing.paymentType : "Cash"
   );
   const [reference, setReference] = useState(existing?.paymentReference ?? "");
-  const [paidTouched, setPaidTouched] = useState(existing != null);
+  // A fully-paid cash expense keeps following its total when a price changes; otherwise the old
+  // figure stays "paid" and the difference shows as a balance. Part-paid and credit expenses keep it.
+  const [paidTouched, setPaidTouched] = useState(
+    existing != null && !(existing.isCash && (existing.paidAmount ?? 0) >= (existing.total ?? 0))
+  );
   const [paid, setPaid] = useState(existing?.paidAmount ?? 0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

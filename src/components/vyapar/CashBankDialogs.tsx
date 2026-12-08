@@ -191,8 +191,18 @@ export function CashBankEntryDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  // Which way the shown account's balance moves: a withdrawal or transfer out lowers it whatever the
+  // adjust-mode radio says (that radio only exists for adjustments).
+  const lowers =
+    kind === "BANK_TO_CASH" ||
+    (kind === "BANK_TO_BANK" && fromAccountId === String(currentAccountId ?? "")) ||
+    (isAdjust && mode === "REDUCE");
+  // The balance on hand is the screen's account; if the entry doesn't touch that account, say nothing.
+  const cur = String(currentAccountId ?? "");
+  const touchesCurrent =
+    kind === "ADJUST_CASH" || fromAccountId === cur || (kind === "BANK_TO_BANK" && toAccountId === cur);
   const updated =
-    currentBalance == null ? null : mode === "ADD" ? currentBalance + (Number(amount) || 0) : currentBalance - (Number(amount) || 0);
+    currentBalance == null || !touchesCurrent ? null : lowers ? currentBalance - (Number(amount) || 0) : currentBalance + (Number(amount) || 0);
 
   async function submit() {
     if (!amount || Number(amount) <= 0) {
@@ -203,8 +213,16 @@ export function CashBankEntryDialog({
       setError("Pick two different accounts.");
       return;
     }
+    if (kind !== "BANK_TO_BANK" && kind !== "ADJUST_CASH" && !fromAccountId) {
+      setError("Pick a bank account.");
+      return;
+    }
     setSaving(true);
     setError("");
+    // Single-account kinds share one picker (`fromAccountId`). Cash to Bank's account is where the money
+    // lands, and the server reads that from `toAccountId`.
+    const from = fromAccountId ? Number(fromAccountId) : null;
+    const to = toAccountId ? Number(toAccountId) : null;
     try {
       await vyapar.postCashBankEntry({
         kind,
@@ -212,8 +230,8 @@ export function CashBankEntryDialog({
         date,
         description: description.trim() || undefined,
         mode: isAdjust ? mode : undefined,
-        fromAccountId: fromAccountId ? Number(fromAccountId) : null,
-        toAccountId: toAccountId ? Number(toAccountId) : null,
+        fromAccountId: kind === "CASH_TO_BANK" ? null : from,
+        toAccountId: kind === "CASH_TO_BANK" ? from : to,
       });
       onDone();
     } catch (err) {

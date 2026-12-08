@@ -42,6 +42,11 @@ export interface TxnActionHandlers {
   /** What the inline Download button does; defaults to `onShare` (the PDF). Print lives in the ⋮ menu. */
   onDownload?: () => void;
   onShare: () => void;
+  /**
+   * "Open PDF" in the ⋮ menu: show the PDF in the viewer (which has its own Download button)
+   * rather than downloading it. Falls back to `onShare` where a screen doesn't give one.
+   */
+  onOpenPdf?: () => void;
   onHistory?: () => void;
   /** Payments only — opens "Link Payment to Txns". */
   onLink?: () => void;
@@ -173,7 +178,7 @@ export function TxnRowActions({
             )}
             <RowMenuDivider />
             {!outLock && (
-              <RowMenuItem icon={FileText} iconClassName="text-rose-600" label="Open PDF" onClick={() => { close(); handlers.onShare(); }} />
+              <RowMenuItem icon={FileText} iconClassName="text-rose-600" label="Open PDF" onClick={() => { close(); (handlers.onOpenPdf ?? handlers.onShare)(); }} />
             )}
             {can.preview && handlers.onPreview && (
               <RowMenuItem icon={Eye} label="Preview" onClick={() => { close(); handlers.onPreview?.(); }} />
