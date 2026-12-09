@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { DayPunchDetails, punchShots } from "@/components/payroll/PunchPhotos";
 import { formatDateIST, todayIST } from "@/lib/datetime";
-import { isMonthlySalaried, paidRestDays } from "@/lib/paidRestDays";
+import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom } from "@/lib/paidRestDays";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -118,6 +118,9 @@ export default function MemberAttendancePage() {
   const to = `${year}-${pad(monthIdx + 1)}-${pad(lastDay)}`;
   // Just this person's month — it used to load everyone's month (and every selfie) to show one person.
   const { rows, loading, refresh } = useMemberAttendance(userId, from, to);
+  // The days just before the 1st: a Sunday early in the month pays only if last month's working day before it was worked.
+  const { rows: beforeRows } = useMemberAttendance(userId, restLookBackFrom(from), dayBefore(from));
+  const before = useMemo(() => new Map(beforeRows.filter((r) => r.userId === userId).map((r) => [r.date, r])), [beforeRows, userId]);
   const loadAdjustments = useCallback(() => {
     getMemberAdjustments(userId).then(setAdjustments).catch(() => setAdjustments([]));
   }, [userId]);
@@ -163,13 +166,13 @@ export default function MemberAttendancePage() {
   );
 
   const stats = useMemo(() => summarize([...byDate.values()]), [byDate]);
-  // Sundays / weekly offs and festival holidays the payroll run pays (unmarked ones included).
+  // Sundays / weekly offs and festival holidays the payroll run pays: only after a worked working day.
   const rest = useMemo(
     () => paidRestDays({
       from, to, today: todayIST(), monthly, shift,
-      holidays: monthHolidays, holidaysPaid: policy?.holidaysPaid ?? true, byDate,
+      holidays: policy?.holidays ?? [], holidaysPaid: policy?.holidaysPaid ?? true, byDate, before,
     }),
-    [from, to, monthly, shift, monthHolidays, policy, byDate],
+    [from, to, monthly, shift, policy, byDate, before],
   );
   const payableDays = stats.payableDays + rest.weekOffs + rest.holidays;
   const restHint = rest.weekOffs + rest.holidays > 0
