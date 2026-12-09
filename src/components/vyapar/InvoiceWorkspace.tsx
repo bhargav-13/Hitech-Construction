@@ -26,7 +26,8 @@ import * as vyapar from "@/lib/vyaparApi";
 import { fullInvoiceNo } from "@/lib/vyaparApi";
 import type { DocType, Invoice, InvoiceLine, Item, Party } from "@/lib/vyaparApi";
 import { Download, FileText, Plus, Search, Upload } from "lucide-react";
-import { ApprovalBadge, wasRecalled } from "@/components/approval/ApprovalBadge";
+import { ApprovalBadge, ApprovalPanel, wasRecalled } from "@/components/approval/ApprovalBadge";
+import { TransactionDetailDrawer } from "@/components/vyapar/TransactionDetailDrawer";
 import { ShareDocDialog, type ShareChannel } from "@/components/vyapar/ShareDocDialog";
 import type { TxnRowLocks } from "@/components/vyapar/TxnRowActions";
 import { DOC_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
@@ -196,6 +197,8 @@ export function InvoiceWorkspace({
   /** Upload Bill's "Scan & fill": the builder reads the uploaded bill with AI as it opens. */
   const [scanUploaded, setScanUploaded] = useState(false);
   const [history, setHistory] = useState<Invoice | null>(null);
+  // ⋮ → Preview: the read-only detail panel (the one Expenses opens), not the edit form.
+  const [viewing, setViewing] = useState<Invoice | null>(null);
   const [exporting, setExporting] = useState(false);
   const { projects } = useProjects();
   // Vyapar opens every transaction list on the current year, not on everything ever recorded.
@@ -762,7 +765,7 @@ export function InvoiceWorkspace({
                       handlers={{
                         onEdit: () => setEditing(i),
                         onDelete: () => remove(i),
-                        onPreview: () => setEditing(i),
+                        onPreview: () => setViewing(i),
                         onPrint: () => printOne(i),
                         onDownload: () => downloadInvoicePdf(i, partyOf(i), items),
                         onShare: () => downloadInvoicePdf(i, partyOf(i), items),
@@ -794,6 +797,39 @@ export function InvoiceWorkspace({
           channel={sharing.channel}
           noun={noun}
           onClose={() => setSharing(null)}
+        />
+      )}
+
+      {viewing && (
+        <InvoiceDetail
+          invoice={viewing}
+          noun={noun}
+          nonPayment={NON_PAYMENT}
+          projectName={projects.find((p) => p.id === String(viewing.projectId))?.name ?? "—"}
+          locks={poLocks(viewing)}
+          approval={
+            approvalType && approvals[viewing.id] && approvals[viewing.id].status !== "CANCELLED" ? (
+              <ApprovalPanel
+                entityType={approvalType}
+                entityId={viewing.id}
+                state={approvals[viewing.id]}
+                onChanged={() => {
+                  void reloadApprovals();
+                  load();
+                }}
+                allowRecall={docType === "PURCHASE_ORDER"}
+                rejectHint="Rejecting cancels this document — it keeps its number, stops counting in balances and stock, and can be reopened once fixed."
+              />
+            ) : undefined
+          }
+          onClose={() => setViewing(null)}
+          onEdit={() => { setEditing(viewing); setViewing(null); }}
+          onDownload={() => downloadInvoicePdf(viewing, partyOf(viewing), items)}
+          onDelete={async () => {
+            const target = viewing;
+            setViewing(null);
+            await remove(target);
+          }}
         />
       )}
 
@@ -991,3 +1027,105 @@ function PaymentDrawer({
   );
 }
 
+/** Money comes in on these documents (sales side, and a debit note's refund from a supplier). */
+const MONEY_IN: ReadonlySet<DocType> = new Set<DocType>([
+  "SALE", "SALE_ORDER", "ESTIMATE", "PROFORMA", "DELIVERY_CHALLAN", "PURCHASE_RETURN",
+] as DocType[]);
+
+/**
+ * ⋮ → Preview on a sale, purchase or any other document: the same read-only panel Expenses opens —
+ * amount, who it's between, approval ladder, details and lines — with Edit / Download / Delete in
+ * its header.
+ */
+function InvoiceDetail({
+  invoice: v,
+  noun,
+  nonPayment,
+  projectName,
+  locks,
+  approval,
+  onClose,
+  onEdit,
+  onDownload,
+  onDelete,
+}: {
+  invoice: Invoice;
+  noun: string;
+  nonPayment: boolean;
+  projectName: string;
+  locks?: TxnRowLocks;
+  approval?: React.ReactNode;
+  onClose: () => void;
+  onEdit: () => void;
+  onDownload: () => void;
+  onDelete: () => void;
+}) {
+  const isIn = MONEY_IN.has(v.docType);
+  const partyName = v.partyName || v.billingName || "Walk-in";
+  const payment = v.isCash ? v.paymentType || "Cash" : "Credit";
+  const party = { caption: isIn ? "Billed to" : "Supplier", name: partyName, kind: "party" as const };
+  const account = { caption: isIn ? "Received in" : "Paid from", name: payment, kind: "account" as const };
+  const status = v.cancelled
+    ? { label: "Cancelled", tone: "muted" as const }
+    : nonPayment
+      ? null
+      : v.status === "Paid"
+        ? { label: "Paid", tone: "good" as const }
+        : v.status === "Partial"
+          ? { label: `Partly paid · ${inr(v.balance)} due`, tone: "warn" as const }
+          : { label: `Unpaid · ${inr(v.balance)} due`, tone: "bad" as const };
+  const rows = [
+    { label: "Date", value: bookDate(v.invoiceDate) },
+    ...(v.dueDate ? [{ label: "Due date", value: bookDate(v.dueDate) }] : []),
+    { label: "Project", value: projectName },
+    { label: "Recorded by", value: v.createdByName ?? "—" },
+    ...(nonPayment ? [] : [{ label: "Payment type", value: payment }]),
+    ...(v.paymentReference ? [{ label: "Reference no.", value: v.paymentReference }] : []),
+    ...(v.stateOfSupply ? [{ label: "State of supply", value: v.stateOfSupply }] : []),
+    { label: "Sub total", value: inr(v.subTotal) },
+    ...(v.discount > 0 ? [{ label: "Discount", value: inr(v.discount) }] : []),
+    ...(v.taxAmount > 0 ? [{ label: "Tax", value: inr(v.taxAmount) }] : []),
+    ...(v.roundOff ? [{ label: "Round off", value: inr(v.roundOff) }] : []),
+    ...(nonPayment
+      ? []
+      : [
+          { label: isIn ? "Received" : "Paid", value: inr(v.paidAmount) },
+          { label: "Balance", value: inr(v.balance) },
+        ]),
+    { label: "Notes", value: v.description || v.notes || "—" },
+  ];
+  return (
+    <TransactionDetailDrawer
+      title={noun}
+      subtitle={v.createdByName ? `entry by ${v.createdByName}` : bookDate(v.invoiceDate)}
+      tone={isIn ? "in" : "out"}
+      number={fullInvoiceNo(v) || null}
+      amountLabel={`${noun} amount`}
+      amount={v.total}
+      status={status}
+      from={isIn ? party : account}
+      to={isIn ? account : party}
+      rows={rows}
+      linked={v.lines.map((l, i) => ({
+        key: `${i}`,
+        label: l.itemName || "Item",
+        sub: [l.description, `${l.quantity}${l.unit ? ` ${l.unit}` : ""} × ${inr(l.rate)}`].filter(Boolean).join(" · "),
+        amount: l.amount,
+      }))}
+      linkedTitle="Items"
+      attachment={
+        v.documentDataUrl
+          ? { name: v.documentName || "Bill", href: v.documentDataUrl }
+          : v.imageDataUrl
+            ? { name: "Bill image", href: v.imageDataUrl }
+            : null
+      }
+      approval={approval}
+      onClose={onClose}
+      onEdit={onEdit}
+      editLabel={locks?.edit ? "View" : "Edit"}
+      onDownload={locks?.output ? undefined : onDownload}
+      onDelete={onDelete}
+    />
+  );
+}
