@@ -1027,6 +1027,16 @@ function PaymentDrawer({
   );
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** ISO (2026-12-05) → "05 Dec 2026", as the Expenses panel shows it; anything else as-is. */
+function detailDate(iso: string | null | undefined): string {
+  const v = (iso ?? "").trim();
+  if (!v) return "—";
+  if (!/^\d{4}-\d{2}-\d{2}/.test(v)) return v;
+  const [y, m, d] = v.slice(0, 10).split("-");
+  return `${d} ${MONTHS[Number(m) - 1] ?? m} ${y}`;
+}
+
 /** Money comes in on these documents (sales side, and a debit note's refund from a supplier). */
 const MONEY_IN: ReadonlySet<DocType> = new Set<DocType>([
   "SALE", "SALE_ORDER", "ESTIMATE", "PROFORMA", "DELIVERY_CHALLAN", "PURCHASE_RETURN",
@@ -1064,7 +1074,12 @@ function InvoiceDetail({
   const partyName = v.partyName || v.billingName || "Walk-in";
   const payment = v.isCash ? v.paymentType || "Cash" : "Credit";
   const party = { caption: isIn ? "Billed to" : "Supplier", name: partyName, kind: "party" as const };
-  const account = { caption: isIn ? "Received in" : "Paid from", name: payment, kind: "account" as const };
+  // A credit document has no account yet: say so instead of "Received in: Credit".
+  const account = v.isCash || nonPayment
+    ? { caption: isIn ? "Received in" : "Paid from", name: payment, kind: "account" as const }
+    : { caption: "Payment", name: "On credit", kind: "account" as const };
+  // Same date style as the Expenses panel: "05 Dec 2026".
+  const bookDate = detailDate;
   const status = v.cancelled
     ? { label: "Cancelled", tone: "muted" as const }
     : nonPayment
