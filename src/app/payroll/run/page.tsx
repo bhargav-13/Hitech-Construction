@@ -70,16 +70,16 @@ export default function PayrollRunPage() {
   const [payType, setPayType] = useState("all");
   const [slipStatus, setSlipStatus] = useState("all");
   const [sub, setSub] = useState<SubTab>("summary");
-  const [unmarked, setUnmarked] = useState<UnmarkedDayPolicy>("ABSENT_PAY_OFFS");
+  // A day with no punch and no mark is never paid; the server ignores any other policy.
+  const unmarked: UnmarkedDayPolicy = "ABSENT_PAY_OFFS";
   const [cutoff, setCutoff] = useState("");
-  const [assumption, setAssumption] = useState<RunAssumption>("PRESENT");
+  const [assumption, setAssumption] = useState<RunAssumption>("ABSENT");
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const { profiles, loading: profilesLoading } = usePayrollProfiles();
 
   // The run remembers how it was generated; the controls follow it.
   useEffect(() => {
     if (!run) return;
-    if (run.unmarkedPolicy) setUnmarked(run.unmarkedPolicy);
     setCutoff(run.cutoffDate ?? "");
     if (run.assumption) setAssumption(run.assumption);
   }, [run]);
@@ -361,13 +361,12 @@ export default function PayrollRunPage() {
       {conditionsOpen && (
         <ConditionsDialog
           monthKey={monthKey}
-          unmarked={unmarked}
           cutoff={cutoff}
           assumption={assumption}
           onClose={() => setConditionsOpen(false)}
-          onConfirm={async (u, c, a) => {
-            setUnmarked(u); setCutoff(c); setAssumption(a); setConditionsOpen(false);
-            await wrap(() => generate(monthKey, u, c || null, c ? a : null), "Unable to generate the run.");
+          onConfirm={async (c, a) => {
+            setCutoff(c); setAssumption(a); setConditionsOpen(false);
+            await wrap(() => generate(monthKey, unmarked, c || null, c ? a : null), "Unable to generate the run.");
           }}
         />
       )}
@@ -922,12 +921,12 @@ function PayDialog({ count, total, onClose, onConfirm, title = "Record salary pa
 }
 
 /** PagarBook's "Set Up Payroll Conditions": unmarked-day policy + attendance cut-off + assumption. */
-function ConditionsDialog({ monthKey, unmarked, cutoff, assumption, onClose, onConfirm }: {
-  monthKey: string; unmarked: UnmarkedDayPolicy; cutoff: string; assumption: RunAssumption;
-  onClose: () => void; onConfirm: (u: UnmarkedDayPolicy, c: string, a: RunAssumption) => void;
+function ConditionsDialog({ monthKey, cutoff, assumption, onClose, onConfirm }: {
+  monthKey: string; cutoff: string; assumption: RunAssumption;
+  onClose: () => void; onConfirm: (c: string, a: RunAssumption) => void;
 }) {
-  const [u, setU] = useState(unmarked);
-  const [c, setC] = useState(cutoff || (todayIST().startsWith(monthKey) ? todayIST() : ""));
+  // No cut-off unless one is chosen: pre-filling today projected every later day as present.
+  const [c, setC] = useState(cutoff);
   const [a, setA] = useState(assumption);
   const [y, m] = monthKey.split("-").map(Number);
   const last = new Date(y, m, 0).getDate();
@@ -938,15 +937,11 @@ function ConditionsDialog({ monthKey, unmarked, cutoff, assumption, onClose, onC
         <p className="text-xs text-gray-500">Attendance is actual up to the cut-off date; remaining days follow your assumption.</p>
       </div>
       <div className="space-y-4 px-5 py-4">
-        <label className="block text-xs text-gray-500">Unmarked days (up to the cut-off)
-          <Select value={u} onChange={(v) => setU(v as UnmarkedDayPolicy)} options={[
-            { value: "ABSENT_PAY_OFFS", label: "Count as unpaid (default)" },
-            { value: "PRESENT", label: "Count as paid (working days only)" },
-          ]} />
-        </label>
-        <p className="-mt-2 text-[11px] text-gray-400">
-          Weekly offs and holidays are paid for monthly-salaried staff when their shift and holiday calendar say so (Payroll Setup).
-        </p>
+        <div className="rounded-lg bg-gray-50 px-3 py-2 text-[11px] leading-relaxed text-gray-500">
+          A day is paid only when the member punched in or was marked Present, Half Day, On Duty or Paid Leave.
+          A day with no punch and no mark is not paid. A Sunday / weekly off or holiday is paid when the member
+          worked the working day before it, and their shift and holiday calendar pay rest days (Payroll Setup).
+        </div>
         <label className="block text-xs text-gray-500">Attendance Cut-off Date (optional)
           <DatePicker value={c} onChange={setC} min={`${monthKey}-01`} max={`${monthKey}-${String(last - 1).padStart(2, "0")}`} placeholder="Whole month" />
         </label>
@@ -968,7 +963,7 @@ function ConditionsDialog({ monthKey, unmarked, cutoff, assumption, onClose, onC
       </div>
       <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-3">
         <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-gray-500 hover:text-gray-800">Cancel</button>
-        <button onClick={() => onConfirm(u, c, a)} className="rounded-lg bg-brand-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90">Confirm & Generate</button>
+        <button onClick={() => onConfirm(c, a)} className="rounded-lg bg-brand-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90">Confirm & Generate</button>
       </div>
     </Modal>
   );
