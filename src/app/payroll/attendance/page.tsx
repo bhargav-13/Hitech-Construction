@@ -17,7 +17,7 @@ import { AttendanceImportDialog } from "@/components/payroll/AttendanceImportDia
 import { PendingPunches } from "@/components/payroll/PendingPunches";
 import { DayAdjustmentsPanel } from "@/components/payroll/DayAdjustments";
 import { useHolidayPolicies, useLeavePolicies, usePayrollProfiles, useShifts } from "@/lib/usePayrollSetup";
-import { isMonthlySalaried, paidRestDays } from "@/lib/paidRestDays";
+import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom } from "@/lib/paidRestDays";
 import { todayIST } from "@/lib/datetime";
 import { payGroupOf, PAY_GROUP_ORDER } from "@/lib/payrollGroups";
 import { inr } from "@/lib/format";
@@ -667,20 +667,28 @@ function MonthView({
 }) {
   const { shifts } = useShifts();
   const { holidayPolicies } = useHolidayPolicies();
+  const monthFrom = `${monthKey}-01`;
+  // The days just before the 1st: a Sunday early in the month pays only if last month's working day before it was worked.
+  const { rows: beforeRows } = useMuster(restLookBackFrom(monthFrom), dayBefore(monthFrom));
   const byMember = useMemo(() => {
     const map = new Map<number, AttendanceApiResponse[]>();
     for (const r of rows) {
       if (!map.has(r.userId)) map.set(r.userId, []);
       map.get(r.userId)!.push(r);
     }
+    const beforeMap = new Map<number, Map<string, AttendanceApiResponse>>();
+    for (const r of beforeRows) {
+      if (!beforeMap.has(r.userId)) beforeMap.set(r.userId, new Map());
+      beforeMap.get(r.userId)!.set(r.date, r);
+    }
     const [y, mo] = monthKey.split("-").map(Number);
-    const from = `${monthKey}-01`;
+    const from = monthFrom;
     const to = `${monthKey}-${pad(new Date(y, mo, 0).getDate())}`;
     const today = todayIST();
     return members.map((m) => {
       const mine = map.get(m.id) ?? [];
       const s = summarize(mine);
-      // Sundays / weekly offs and festival holidays the payroll run pays, unmarked ones included.
+      // Sundays / weekly offs and festival holidays the payroll run pays: only after a worked working day.
       const prof = profiles[m.id];
       const assigned = holidayPolicies.find((h) => h.id === prof?.holidayPolicyId);
       const policy = !assigned ? null : assigned.year === y ? assigned
@@ -689,14 +697,15 @@ function MonthView({
         from, to, today,
         monthly: isMonthlySalaried(prof),
         shift: shifts.find((x) => x.id === prof?.shiftId) ?? null,
-        holidays: (policy?.holidays ?? []).filter((h) => h.date.startsWith(monthKey)),
+        holidays: policy?.holidays ?? [],
         holidaysPaid: policy?.holidaysPaid ?? true,
         byDate: new Map(mine.map((r) => [r.date, r])),
+        before: beforeMap.get(m.id),
       });
       s.payableDays += rest.weekOffs + rest.holidays;
       return { member: m, s, rest };
     });
-  }, [rows, members, monthKey, profiles, shifts, holidayPolicies]);
+  }, [rows, beforeRows, members, monthKey, monthFrom, profiles, shifts, holidayPolicies]);
 
   const { sorted: musterRows, sortKey, sortDir, toggle: sortBy } = useTableSort(byMember, MUSTER_SORT, { key: "name" });
   const exportHead = ["Member", "Present", "Absent", "Half Day", "Paid Leave", "Week Off", "Unmarked", "Overtime", "Fine", "Payable Days"];

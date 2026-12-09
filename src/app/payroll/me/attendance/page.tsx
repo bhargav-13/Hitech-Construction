@@ -21,7 +21,7 @@ import {
   leaveOptions,
 } from "@/components/payroll/DayAdjustments";
 import { bookDate } from "@/lib/format";
-import { isMonthlySalaried, paidRestDays } from "@/lib/paidRestDays";
+import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom } from "@/lib/paidRestDays";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -51,6 +51,9 @@ export default function MyAttendancePage() {
   const to = `${year}-${pad(month + 1)}-${pad(last)}`;
 
   const { rows, loading, error, refresh } = useMemberAttendance(user?.id ?? null, from, to);
+  // The days just before the 1st: a Sunday early in the month pays only if last month's working day before it was worked.
+  const { rows: beforeRows } = useMemberAttendance(user?.id ?? null, restLookBackFrom(from), dayBefore(from));
+  const before = useMemo(() => new Map(beforeRows.map((r) => [r.date, r])), [beforeRows]);
 
   // KAN-120: the member's own holidays — their assigned holiday policy, as HR sees it on their
   // attendance. No payroll profile simply means no holidays to show.
@@ -123,15 +126,16 @@ export default function MyAttendancePage() {
     }
     return s;
   }, [dates, byDate]);
-  // Sundays / weekly offs and festival holidays the payroll run pays (unmarked ones included).
+  // Sundays / weekly offs and festival holidays the payroll run pays: only after a worked working day.
   const restDays = useMemo(() => {
     const assigned = holidayPolicies.find((x) => x.id === holidayPolicyId);
+    const policy = !assigned ? null : assigned.year === year ? assigned : holidayPolicies.find((p) => p.year === year && p.name === assigned.name) ?? null;
     const r = paidRestDays({
       from, to, today: todayIST(), monthly, shift,
-      holidays: monthHolidays, holidaysPaid: assigned?.holidaysPaid ?? true, byDate,
+      holidays: policy?.holidays ?? [], holidaysPaid: assigned?.holidaysPaid ?? true, byDate, before,
     });
     return r.weekOffs + r.holidays;
-  }, [from, to, monthly, shift, monthHolidays, holidayPolicies, holidayPolicyId, byDate]);
+  }, [from, to, year, monthly, shift, holidayPolicies, holidayPolicyId, byDate, before]);
   const payableDays = summary.payableDays + restDays;
 
   const holidaySet = useMemo(() => new Set(holidayByDate.keys()), [holidayByDate]);

@@ -1,6 +1,9 @@
 import type { AttendanceApiResponse, HolidayResponse, PayrollProfileResponse, ShiftResponse } from "@/lib/api";
 import { isWeeklyOff } from "@/components/payroll/DayAdjustments";
 
+/** How far back to look for the working day before a rest day. Mirrors RestDayRules.LOOK_BACK_DAYS. */
+export const REST_LOOK_BACK_DAYS = 14;
+
 /**
  * Whether a member is paid for rest days at all: monthly-salaried staff only. Daily, hourly,
  * piece-rate and work-basis members are paid for days worked. Mirrors PayrollRunService.
@@ -11,12 +14,36 @@ export function isMonthlySalaried(p: PayrollProfileResponse | null | undefined):
   return p.category !== "WORK_BASIS" && wt !== "DAILY" && wt !== "HOURLY" && wt !== "PIECE";
 }
 
+/** The first day of the look-back window before `from` (an ISO date), for loading attendance. */
+export function restLookBackFrom(from: string): string {
+  return addDays(from, -REST_LOOK_BACK_DAYS);
+}
+
+/** The day before `iso`. */
+export function dayBefore(iso: string): string {
+  return addDays(iso, -1);
+}
+
+/**
+ * A day the member actually worked: punched in or marked Present, On Duty or Half Day, or a short
+ * day with hours on it. A punch still waiting for approval doesn't count yet; leave doesn't count.
+ * Mirrors RestDayRules.worked.
+ */
+export function workedDay(r: AttendanceApiResponse | undefined): boolean {
+  if (!r || !r.code || r.punchStatus === "PENDING") return false;
+  if (r.code === "P" || r.code === "OD" || r.code === "HD") return true;
+  return r.code === "A" && Number(r.workedHours ?? 0) > 0;
+}
+
 /**
  * Weekly offs and festival holidays the payroll run pays on top of the attendance marks, for the
- * days of [from, to] up to today. Same rules as the run:
+ * days of [from, to] up to today. Same rules as the run (RestDayRules):
  *  - weekly offs count when the shift's "Weekly offs are paid" is on; holidays when the holiday
  *    calendar's "Holidays are paid" is on (optional holidays never); a holiday on a weekly off
  *    counts once, as the weekly off;
+ *  - only when the member worked the working day before it (usually the Saturday before a Sunday;
+ *    rest days in between are skipped, and the look-back reaches into the previous month through
+ *    `before`). No day worked, no paid Sunday;
  *  - a rest day marked unpaid leave (L), paid leave (PL — that mark already pays it) or Absent with
  *    no hours worked is not paid;
  *  - a day marked WO / H is left out here because the server's per-day figure already pays it.
@@ -28,34 +55,56 @@ export function paidRestDays(opts: {
   today: string;
   monthly: boolean;
   shift: ShiftResponse | null | undefined;
+  /** The member's holidays; may reach before `from` so the look-back can skip them. */
   holidays: HolidayResponse[];
   holidaysPaid: boolean;
   byDate: Map<string, AttendanceApiResponse>;
+  /** Attendance for the days just before `from` (see restLookBackFrom). */
+  before?: Map<string, AttendanceApiResponse>;
 }): { weekOffs: number; holidays: number } {
   const out = { weekOffs: 0, holidays: 0 };
   if (!opts.monthly) return out;
   const offPaid = !!opts.shift && (opts.shift.weeklyOffPaid ?? true);
-  const paidHolidays = new Set(
-    opts.holidaysPaid ? opts.holidays.filter((h) => h.type !== "OPTIONAL").map((h) => h.date) : [],
-  );
+  const holidayDates = new Set(opts.holidays.filter((h) => h.type !== "OPTIONAL").map((h) => h.date));
+  const att = (d: string) => opts.byDate.get(d) ?? opts.before?.get(d);
+  const isRest = (d: string) => isWeeklyOff(opts.shift, d) || holidayDates.has(d);
   const last = opts.to < opts.today ? opts.to : opts.today;
-  for (let d = opts.from; d <= last; d = nextDay(d)) {
+  for (let d = opts.from; d <= last; d = addDays(d, 1)) {
     const off = offPaid && isWeeklyOff(opts.shift, d);
-    const hol = !off && paidHolidays.has(d);
+    const hol = !off && opts.holidaysPaid && holidayDates.has(d);
     if (!off && !hol) continue;
     const r = opts.byDate.get(d);
     const code = r?.code;
     if (code === "WO" || code === "H") continue;
     if (code === "L" || code === "PL") continue;
     if (code === "A" && !(Number(r?.workedHours ?? 0) > 0)) continue;
+    if (!workedDayBefore(d, isRest, att)) continue;
     if (off) out.weekOffs++;
     else out.holidays++;
   }
   return out;
 }
 
-function nextDay(iso: string): string {
+/**
+ * Whether the nearest earlier day that is not a rest day was worked. A rest day skipped on the way
+ * that was itself worked also qualifies. Mirrors RestDayRules.qualifies.
+ */
+export function workedDayBefore(
+  restDay: string,
+  isRest: (iso: string) => boolean,
+  att: (iso: string) => AttendanceApiResponse | undefined,
+): boolean {
+  let d = addDays(restDay, -1);
+  for (let i = 0; i < REST_LOOK_BACK_DAYS; i++, d = addDays(d, -1)) {
+    const worked = workedDay(att(d));
+    if (!isRest(d)) return worked;
+    if (worked) return true;
+  }
+  return false;
+}
+
+function addDays(iso: string, n: number): string {
   const [y, m, d] = iso.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + 1));
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
   return dt.toISOString().slice(0, 10);
 }
