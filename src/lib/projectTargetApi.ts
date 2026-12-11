@@ -188,13 +188,19 @@ export const reorderFamilies = (projectId: number, keys: string[]) =>
   apiRequest<ApiBoqFamily[]>(`${base(projectId)}/families/reorder`, { method: "PUT", body: { keys } });
 
 /**
- * Delete a family. `moveLinesTo` is required while it still holds lines — the server refuses
- * rather than destroying priced work as a side effect of tidying up a heading.
+ * Delete a family. While it still holds lines, either `moveLinesTo` names where they go, or
+ * `deleteLines` is true to delete them (with their targets and progress) along with it. With
+ * neither, the server refuses.
  */
-export const deleteFamily = (projectId: number, key: string, moveLinesTo?: string) =>
+export const deleteFamily = (
+  projectId: number,
+  key: string,
+  moveLinesTo?: string,
+  deleteLines = false,
+) =>
   apiRequest<ApiProjectBoq>(`${base(projectId)}/families/${encodeURIComponent(key)}/delete`, {
     method: "POST",
-    body: { moveLinesTo: moveLinesTo ?? null },
+    body: { moveLinesTo: deleteLines ? null : (moveLinesTo ?? null), deleteLines },
   });
 
 // ---------------------------------------------------------------- lines

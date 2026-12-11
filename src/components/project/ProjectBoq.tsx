@@ -141,7 +141,7 @@ export function ProjectBoq({ projectId }: { projectId: number }) {
         </div>
         <div className="text-base font-semibold text-gray-700">No BOQ on this project</div>
         <p className="mt-1 max-w-md text-sm text-gray-400">
-          A BOQ arrives when a won tender is handed over, carrying its families and rates across
+          A BOQ arrives when a won tender is handed over, carrying its titles and rates across
           {canImport ? " — or import one from the client's Excel, PDF or a photo of it." : "."}
         </p>
         {canImport && (
@@ -602,8 +602,8 @@ function BoqSheet({
           family={deleting}
           others={families.filter((f) => f.key !== deleting.key)}
           onClose={() => setDeleting(null)}
-          onConfirm={async (moveTo) => {
-            await act(() => api.deleteFamily(projectId, deleting.key, moveTo));
+          onConfirm={async (moveTo, deleteLines) => {
+            await act(() => api.deleteFamily(projectId, deleting.key, moveTo, deleteLines));
             setDeleting(null);
           }}
         />
@@ -1313,10 +1313,11 @@ function FamilyNameModal({
 }
 
 /**
- * Deleting a family asks where its lines go before it will proceed.
+ * Deleting a title asks what happens to its lines before it will proceed.
  *
- * <p>Removing a heading is a filing decision. Taking seven priced lines with it is not what anybody
- * means, and it is not recoverable.
+ * <p>Moving them is the default when there is another title. Deleting them too is allowed, but it
+ * is not recoverable (their targets and site progress go with them), so the first click on Delete
+ * only asks "Are you sure?" and the second one deletes.
  */
 function DeleteFamilyModal({
   family,
@@ -1327,51 +1328,118 @@ function DeleteFamilyModal({
   family: ApiBoqFamily;
   others: ApiBoqFamily[];
   onClose: () => void;
-  onConfirm: (moveTo?: string) => Promise<void>;
+  onConfirm: (moveTo?: string, deleteLines?: boolean) => Promise<void>;
 }) {
   const [moveTo, setMoveTo] = useState(others[0]?.key ?? "");
+  const [mode, setMode] = useState<"move" | "delete">(others.length > 0 ? "move" : "delete");
+  const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const empty = family.lineCount === 0;
+  const canMove = others.length > 0;
+  const deletingLines = !empty && mode === "delete";
+
+  const run = async () => {
+    setSaving(true);
+    try {
+      if (empty) await onConfirm(undefined, false);
+      else if (mode === "delete") await onConfirm(undefined, true);
+      else await onConfirm(moveTo, false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Modal onClose={onClose} guardOnClose={false}>
       <div className="w-[420px] max-w-full space-y-4 p-5">
         <h2 className="text-base font-semibold text-gray-800">Delete &ldquo;{family.label}&rdquo;?</h2>
 
-        {empty ? (
+        {confirming ? (
+          <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3">
+            <p className="text-sm font-semibold text-rose-700">Are you sure?</p>
+            <p className="text-sm text-rose-700">
+              The title &ldquo;{family.label}&rdquo; and all {family.lineCount} line(s) in it will be
+              permanently deleted, together with their targets and any site progress recorded against
+              them. This cannot be undone.
+            </p>
+          </div>
+        ) : empty ? (
           <p className="text-sm text-gray-500">It has nothing in it, so nothing is lost.</p>
-        ) : others.length === 0 ? (
-          <p className="text-sm text-rose-600">
-            It holds {family.lineCount} line(s) and there is no other family to move them into. Make
-            one first.
-          </p>
         ) : (
           <>
             <p className="text-sm text-gray-500">
-              It holds {family.lineCount} item(s). They will be moved rather than deleted — pick where
-              they go.
+              It holds {family.lineCount} line(s). What should happen to them?
             </p>
-            <Select
-              value={moveTo}
-              onChange={setMoveTo}
-              size="sm"
-              options={others.map((f) => ({ value: f.key, label: f.label }))}
-            />
+
+            <label className={`flex gap-2 text-sm ${canMove ? "text-gray-700" : "text-gray-400"}`}>
+              <input
+                type="radio"
+                name="title-delete-mode"
+                checked={mode === "move"}
+                disabled={!canMove}
+                onChange={() => setMode("move")}
+              />
+              <span>
+                Move them to another title
+                {!canMove && " (there is no other title — create one first)"}
+              </span>
+            </label>
+            {mode === "move" && canMove && (
+              <Select
+                value={moveTo}
+                onChange={setMoveTo}
+                size="sm"
+                options={others.map((f) => ({ value: f.key, label: f.label }))}
+              />
+            )}
+
+            <label className="flex gap-2 text-sm text-gray-700">
+              <input
+                type="radio"
+                name="title-delete-mode"
+                checked={mode === "delete"}
+                onChange={() => setMode("delete")}
+              />
+              <span>Delete all {family.lineCount} line(s) too</span>
+            </label>
           </>
         )}
 
-        <button
-          type="button"
-          disabled={saving || (!empty && others.length === 0)}
-          onClick={async () => {
-            setSaving(true);
-            await onConfirm(empty ? undefined : moveTo);
-            setSaving(false);
-          }}
-          className="w-full rounded-lg bg-rose-600 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-40"
-        >
-          {saving ? "Deleting…" : empty ? "Delete" : "Move items and delete"}
-        </button>
+        {confirming ? (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setConfirming(false)}
+              className="w-full rounded-lg border border-gray-200 py-2.5 text-sm font-semibold text-gray-700 transition-all duration-150 hover:bg-gray-50 active:scale-95 disabled:opacity-40"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={run}
+              className="w-full rounded-lg bg-rose-600 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-40"
+            >
+              {saving ? "Deleting…" : "Yes, delete"}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={saving || (!empty && mode === "move" && (!canMove || !moveTo))}
+            onClick={deletingLines ? () => setConfirming(true) : run}
+            className="w-full rounded-lg bg-rose-600 py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-40"
+          >
+            {saving
+              ? "Deleting…"
+              : empty
+                ? "Delete"
+                : deletingLines
+                  ? `Delete title and ${family.lineCount} line(s)`
+                  : "Move items and delete"}
+          </button>
+        )}
       </div>
     </Modal>
   );
