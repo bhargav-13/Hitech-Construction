@@ -668,7 +668,9 @@ export function usePayrollAccess(): PayrollAccess {
   const perms = useAuthStore((s) => s.user?.permissions) ?? [];
   const canView = perms.includes("PAYROLL:VIEW");
   const isAdmin = canView && perms.some((p) => p.startsWith("PAYROLL_"));
-  const canApprove = perms.includes("PAYROLL_LEAVE:APPROVE");
+  // The Leave page decides leave and Sunday adjustments, so either right opens it.
+  const canApprove = perms.includes("PAYROLL_LEAVE:APPROVE")
+    || perms.includes("PAYROLL_ADJUSTMENTS:APPROVE") || perms.includes("PAYROLL_ADJUSTMENTS:VIEW");
   return { canView, isAdmin, canApprove, isSelfService: canView && !isAdmin };
 }
 

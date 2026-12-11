@@ -107,6 +107,16 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
     howTo: [
       { q: "Apply for leave", steps: ["Payroll → My Leave → Apply", "Pick the type and dates, add a reason, send"] },
+      {
+        q: "Cover a leave day by working a Sunday",
+        steps: [
+          "Payroll → My Leave → Adjust with a Sunday (or Adjust on an approved leave)",
+          "Pick the leave day and a weekly off: same month, or the week before / after at a month end",
+          "It goes up the same approval chain as your leave (with no chain: whoever approved the leave, else your reporting manager)",
+          "Approvers decide it on Payroll → Leave, next to leave requests (badge: Sunday adjustment)",
+          "Once the Sunday is worked in full, the leave day shows AD and is paid as a working day; paid leave goes back to your balance",
+        ],
+      },
       { q: "Run payroll", steps: ["Payroll → Run → pick the month", "Check attendance-based pay, approve, pay"] },
     ],
   },

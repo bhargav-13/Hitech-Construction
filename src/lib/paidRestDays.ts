@@ -26,12 +26,13 @@ export function dayBefore(iso: string): string {
 
 /**
  * A day the member actually worked: punched in or marked Present, On Duty or Half Day, or a short
- * day with hours on it. A punch still waiting for approval doesn't count yet; leave doesn't count.
- * Mirrors RestDayRules.worked.
+ * day with hours on it, or a leave day adjusted against a worked weekly off (AD). A punch still
+ * waiting for approval doesn't count yet; leave doesn't count. Mirrors RestDayRules.worked.
  */
 export function workedDay(r: AttendanceApiResponse | undefined): boolean {
   if (!r || !r.code || r.punchStatus === "PENDING") return false;
-  if (r.code === "P" || r.code === "OD" || r.code === "HD") return true;
+  // AD: a leave day covered by a worked weekly off counts as worked (day adjustment).
+  if (r.code === "P" || r.code === "OD" || r.code === "HD" || r.code === "AD") return true;
   return r.code === "A" && Number(r.workedHours ?? 0) > 0;
 }
 

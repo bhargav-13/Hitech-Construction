@@ -28,7 +28,8 @@ export const PAYROLL_NAV: PayrollNavNode[] = [
   // Where staff are now (from the mobile app's background tracker), and who is tracked.
   { label: "Live Map", href: "/payroll/live", feature: "PAYROLL_LIVE_LOCATION", icon: "live" },
   // All Requests + Approval Queue are now tabs on one page.
-  { label: "Leave", href: "/payroll/leave", feature: "PAYROLL_LEAVE", icon: "calendar" },
+  // Leave requests and Sunday adjustment requests are decided here: either feature opens it.
+  { label: "Leave", href: "/payroll/leave", feature: ["PAYROLL_LEAVE", "PAYROLL_ADJUSTMENTS"], icon: "calendar" },
   { label: "Payroll", href: "/payroll/run", feature: "PAYROLL_RUN", icon: "wallet" },
   // Payments ledger: salary, advances, bonuses, adjustments — records only, no money moves.
   { label: "Payments", href: "/payroll/payments", feature: "PAYROLL_RUN", icon: "receipt" },

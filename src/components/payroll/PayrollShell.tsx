@@ -187,12 +187,12 @@ export function PayrollShell({
 }
 
 /** The Roles & Access feature that owns a payroll path, from the nav config; undefined = none. */
-function featureForPath(pathname: string): string | undefined {
-  let best: { len: number; feature?: string } = { len: 0 };
+function featureForPath(pathname: string): string | string[] | undefined {
+  let best: { len: number; feature?: string | string[] } = { len: 0 };
   const walk = (nodes: readonly PayrollNavNode[]) => {
     for (const n of nodes) {
       if (n.href && n.href !== "/payroll" && pathname.startsWith(n.href) && n.href.length > best.len) {
-        best = { len: n.href.length, feature: typeof n.feature === "string" ? n.feature : undefined };
+        best = { len: n.href.length, feature: n.feature };
       }
       if (n.children) walk(n.children);
     }
