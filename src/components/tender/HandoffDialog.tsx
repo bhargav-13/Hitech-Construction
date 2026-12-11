@@ -139,7 +139,7 @@ export function HandoffDialog({
                 >
                   <Choice
                     options={[
-                      { value: "PER_GROUP", label: `Per family (${groups.length})` },
+                      { value: "PER_GROUP", label: `Per title (${groups.length})` },
                       { value: "PER_LINE", label: `Per line (${analysis!.boqLines.length})` },
                       { value: "NONE", label: "None" },
                     ]}
@@ -178,7 +178,7 @@ export function HandoffDialog({
             )}
             {opts.targets === "PER_LINE" && (analysis?.boqLines.length ?? 0) > 40 && (
               <p className="text-xs text-amber-700">
-                {analysis!.boqLines.length} targets is a lot for one site team to report against. Per family is
+                {analysis!.boqLines.length} targets is a lot for one site team to report against. Per title is
                 usually what gets kept up to date.
               </p>
             )}

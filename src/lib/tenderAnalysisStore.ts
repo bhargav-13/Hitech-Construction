@@ -204,7 +204,7 @@ function reconcileGroups(lines: BoqLine[], existing: BoqGroup[]): BoqGroup[] {
   }
 
   for (const [key, descs] of orphans) {
-    out.push({ key, label: descs.length > 1 ? familyLabel(descs) : descs[0] || "New family" });
+    out.push({ key, label: descs.length > 1 ? familyLabel(descs) : descs[0] || "New title" });
   }
   return out;
 }
@@ -260,7 +260,7 @@ export const useAnalysisStore = create<AnalysisState>()(
         const key = uid("g");
         edit(set, id, (a) => ({
           ...a,
-          groups: [...a.groups, { key, label: label.trim() || "New family" }],
+          groups: [...a.groups, { key, label: label.trim() || "New title" }],
         }));
         return key;
       },
