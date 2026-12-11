@@ -6,7 +6,7 @@ import { Spinner } from "@/components/Spinner";
 import { useAuthStore } from "@/lib/authStore";
 import { useMemberAttendance } from "@/lib/usePayrollLive";
 import { ATTENDANCE_META } from "@/lib/payrollConfig";
-import { Camera, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Plane, UserRound } from "lucide-react";
+import { CalendarClock, Camera, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Plane, UserRound } from "lucide-react";
 import { DayPunchDetails, punchShots } from "@/components/payroll/PunchPhotos";
 import { formatDateIST, todayIST } from "@/lib/datetime";
 import { getMyAdjustments, getPayrollProfile } from "@/lib/api";
@@ -31,6 +31,8 @@ interface Summary {
   absent: number;
   halfDay: number;
   paidLeave: number;
+  /** Leave days covered by a worked weekly off (AD). */
+  adjusted: number;
   weekOff: number;
   unmarked: number;
   overtime: number;
@@ -106,21 +108,22 @@ export default function MyAttendancePage() {
   const dates = useMemo(() => Array.from({ length: last }, (_, i) => `${year}-${pad(month + 1)}-${pad(i + 1)}`), [year, month, last]);
 
   const summary: Summary = useMemo(() => {
-    const s: Summary = { present: 0, absent: 0, halfDay: 0, paidLeave: 0, weekOff: 0, unmarked: 0, overtime: 0, fine: 0, payableDays: 0 };
+    const s: Summary = { present: 0, absent: 0, halfDay: 0, paidLeave: 0, adjusted: 0, weekOff: 0, unmarked: 0, overtime: 0, fine: 0, payableDays: 0 };
     for (const d of dates) {
       const r = byDate.get(d);
       s.overtime += Number(r?.overtimeHours ?? 0);
       s.fine += Number(r?.fineHours ?? 0);
       const code = r?.code ?? "NM";
       switch (code) {
-        case "P": s.present++; s.payableDays += 1; break;
+        // A weekly off worked for a day adjustment: its work pays the AD day instead (server says 0).
+        case "P": s.present++; s.payableDays += r?.adjustmentId != null ? 0 : 1; break;
         case "HD": s.halfDay++; s.payableDays += 0.5; break;
         case "PL": s.paidLeave++; s.payableDays += 1; break;
         case "A": s.absent++; break;
         // Paid or not per the shift / holiday calendar — the server's figure, as the run.
         case "WO": s.weekOff++; s.payableDays += Number(r?.payableDays ?? 0); break;
         case "H": s.payableDays += Number(r?.payableDays ?? 0); break;
-        case "AD": break; // covered by a worked weekly off, which carries the day
+        case "AD": s.adjusted++; s.payableDays += 1; break; // leave covered by a worked weekly off: paid
         case "NM": s.unmarked++; break;
       }
     }
@@ -143,6 +146,13 @@ export default function MyAttendancePage() {
     () => adjustments.filter((a) => a.workedDate.startsWith(from.slice(0, 7)) || a.leaveDate.startsWith(from.slice(0, 7))),
     [adjustments, from],
   );
+
+  // Weekly offs approved to be worked this month (a leave day turns AD once they are worked).
+  const planned = useMemo(
+    () => new Set(adjustments.filter((a) => a.status === "SCHEDULED").map((a) => a.workedDate)),
+    [adjustments],
+  );
+  const scheduledCount = [...planned].filter((d) => d.startsWith(from.slice(0, 7))).length;
 
   const firstDow = new Date(year, month, 1).getDay();
   const leadingBlanks = Array.from({ length: firstDow });
@@ -171,11 +181,19 @@ export default function MyAttendancePage() {
 
         {error && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</div>}
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <StatCard label="Present" value={summary.present} accent="green" icon={CircleCheck} />
           <StatCard label="Absent" value={summary.absent} accent="rose" icon={CircleX} />
           <StatCard label="Half Day" value={summary.halfDay} accent="amber" icon={Clock} />
           <StatCard label="Paid Leave" value={summary.paidLeave} accent="blue" icon={Plane} />
+          <StatCard
+            label="Adjusted (AD)"
+            value={summary.adjusted}
+            accent="cyan"
+            icon={CalendarClock}
+            hint={scheduledCount > 0 ? `${scheduledCount} Sunday${scheduledCount === 1 ? "" : "s"} planned` : "Leave covered by a Sunday"}
+            href="/payroll/me/leave"
+          />
         </div>
 
         {loading ? (
@@ -213,6 +231,7 @@ export default function MyAttendancePage() {
                       <span className="text-[8px] opacity-70">{d === todayIST() ? `since ${r.inTime}` : "no punch out"}</span>
                     ) : null)}
                     {punchShots(r).length > 0 && <Camera size={9} className="mt-0.5 opacity-60" />}
+                    {planned.has(d) && <span className="text-[8px] font-semibold text-sky-700" title="Approved to work this weekly off for a leave day">planned</span>}
                   </button>
                 );
               })}
@@ -253,7 +272,11 @@ export default function MyAttendancePage() {
                     {worked
                       ? `Weekly off worked: adjusted for ${dayLabel(linked.leaveDate)}`
                       : `Leave covered by working ${dayLabel(linked.workedDate)}`}{" "}
-                    · {linked.status === "PENDING" ? "waiting for approval" : "approved"}
+                    · {linked.status === "PENDING"
+                      ? `waiting for ${linked.assignedApproverName ?? "approval"}`
+                      : linked.status === "SCHEDULED"
+                        ? "approved, applies once the weekly off is worked"
+                        : "approved"}
                   </p>
                 );
               }

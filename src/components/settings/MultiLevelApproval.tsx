@@ -850,7 +850,7 @@ function LevelRow({ index, step, roles, onChange, onRemove }: { index: number; s
 
 /** What raises a request for each chain, and what approving / rejecting does. Mirrors the backend hooks. */
 const APPLIES_WHEN: Record<string, string> = {
-  LEAVE_APPLICATION: "A member applies for leave. Their home office/site decides which rule applies. Attendance is marked PL once the last step approves.",
+  LEAVE_APPLICATION: "A member applies for leave. Their home office/site decides which rule applies. Attendance is marked PL once the last step approves. Sunday adjustment requests (covering a leave day by working a weekly off) follow this same chain.",
   TASK_COMPLETION: "A task is marked complete.",
   PAYROLL_RUN: "HR locks a month's payroll run. It can only be marked paid after approval; a rejection sends it back to draft.",
   PURCHASE_ORDER: "A purchase order is saved in Vyapar (including POs raised from an RFQ award). Rejecting cancels the PO.",

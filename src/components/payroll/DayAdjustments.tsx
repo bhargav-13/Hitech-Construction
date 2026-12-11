@@ -15,14 +15,17 @@ import {
   requestAdjustment,
   reverseAdjustment,
 } from "@/lib/api";
-import type { AttendanceApiResponse, DayAdjustment, DayAdjustmentStatus, ShiftResponse } from "@/lib/api";
+import type { AttendanceApiResponse, DayAdjustment, DayAdjustmentStatus, LeaveRequestApi, ShiftResponse } from "@/lib/api";
 import { todayIST } from "@/lib/datetime";
+import { useHolidayPolicies, useShifts } from "@/lib/usePayrollSetup";
 
 /*
- * Day adjustment (AD): a member takes a weekday off and works their weekly off in the same month.
- * Once the payroll preparer approves, the weekday shows AD (covered: 0 payable, no loss of pay) and
- * the weekly off stays Present (1 day). The server enforces every rule; these helpers only decide
- * what to offer, so the member isn't shown a button that would be refused.
+ * Day adjustment (AD): a member on leave works a weekly off (usually a Sunday) in its place — in the
+ * same month, or the week before / after across a month end. Whoever approved the leave decides it
+ * (else the reporting manager, else the payroll preparer). A weekly off still to come is SCHEDULED
+ * until it is worked in full; then the leave day shows AD (covered: no loss of pay, paid leave goes
+ * back to the balance) and the weekly off stays Present. The server enforces every rule; these
+ * helpers only decide what to offer, so the member isn't shown a button that would be refused.
  */
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -50,7 +53,10 @@ export function isWeeklyOff(shift: ShiftResponse | null | undefined, iso: string
   return false;
 }
 
-const LIVE: DayAdjustmentStatus[] = ["PENDING", "APPROVED"];
+/** Statuses that hold their two days (no other request may use them). */
+const LIVE: DayAdjustmentStatus[] = ["PENDING", "SCHEDULED", "APPROVED"];
+/** A weekly off in another month may be at most this many days from the leave day (DayAdjustmentService). */
+export const CROSS_MONTH_DAYS = 7;
 
 /*
  * One shared copy of every adjustment for the screens that show many members at once (the daily
@@ -80,7 +86,7 @@ export function useAllAdjustments(): DayAdjustment[] {
   return adjCache ?? [];
 }
 
-/** The live adjustment (pending / approved) using this date, as the worked day or the leave day. */
+/** The live adjustment (pending / scheduled / approved) using this date, as the worked day or the leave day. */
 export function adjustmentOn(list: DayAdjustment[], iso: string): DayAdjustment | undefined {
   return list.find((a) => LIVE.includes(a.status) && (a.workedDate === iso || a.leaveDate === iso));
 }
@@ -121,23 +127,26 @@ export function leaveOptions(
     const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     if (isWeeklyOff(shift, iso) || holidays.has(iso) || adjustmentOn(list, iso)) continue;
     const code = byDate.get(iso)?.code ?? "NM";
-    if (code === "A" || code === "L" || code === "NM") out.push(iso);
+    if (code === "A" || code === "L" || code === "NM" || code === "PL") out.push(iso);
   }
   return out;
 }
 
-const CODE_NAME: Record<string, string> = { A: "Absent", L: "Unpaid Leave", NM: "Not marked" };
+const CODE_NAME: Record<string, string> = { A: "Absent", L: "Unpaid Leave", PL: "Paid Leave", NM: "Not marked" };
 
 export function AdjustmentStatusPill({ status }: { status: DayAdjustmentStatus }) {
   const cfg: Record<DayAdjustmentStatus, string> = {
     PENDING: "bg-amber-50 text-amber-700",
+    SCHEDULED: "bg-sky-50 text-sky-700",
     APPROVED: "bg-emerald-50 text-emerald-700",
+    LAPSED: "bg-orange-50 text-orange-700",
     REJECTED: "bg-rose-50 text-rose-700",
     CANCELLED: "bg-gray-100 text-gray-500",
     REVERSED: "bg-gray-100 text-gray-500",
   };
   const label: Record<DayAdjustmentStatus, string> = {
-    PENDING: "Pending", APPROVED: "Approved", REJECTED: "Rejected", CANCELLED: "Cancelled", REVERSED: "Reversed",
+    PENDING: "Pending", SCHEDULED: "Scheduled", APPROVED: "Adjusted", LAPSED: "Lapsed",
+    REJECTED: "Rejected", CANCELLED: "Cancelled", REVERSED: "Reversed",
   };
   return <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${cfg[status]}`}>{label[status]}</span>;
 }
@@ -189,7 +198,7 @@ export function RequestAdjustmentDialog({
         <div>
           <h3 className="text-base font-semibold text-gray-800">Request day adjustment</h3>
           <p className="mt-0.5 text-xs text-gray-500">
-            {memberName ? `${memberName} · ` : ""}The weekly off worked covers one weekday leave in the same month.
+            {memberName ? `${memberName} · ` : ""}The weekly off worked covers one leave day in the same month.
           </p>
         </div>
         <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
@@ -198,7 +207,7 @@ export function RequestAdjustmentDialog({
         </div>
         {options.length === 0 ? (
           <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
-            There is no weekday leave (Absent, Unpaid Leave or not marked) in this month to adjust.
+            There is no leave day (Paid / Unpaid Leave, Absent or not marked) in this month to adjust.
           </p>
         ) : (
           <label className="block text-xs text-gray-500">
@@ -430,13 +439,26 @@ export function AdjustmentRow({
       <div className="min-w-0 flex-1">
         {showMember && <span className="mr-2 font-medium text-gray-800">{a.memberName}</span>}
         <span className="text-gray-700">
-          Worked <b>{dayLabel(a.workedDate)}</b> → <span className="rounded bg-indigo-50 px-1 font-semibold text-indigo-700">AD</span> <b>{dayLabel(a.leaveDate)}</b>
+          {a.status === "APPROVED" || a.workedDate < todayIST() ? "Worked" : "Work"} <b>{dayLabel(a.workedDate)}</b> → <span className="rounded bg-indigo-50 px-1 font-semibold text-indigo-700">AD</span> <b>{dayLabel(a.leaveDate)}</b>
         </span>
         {a.reason && <span className="ml-2 text-xs text-gray-500">“{a.reason}”</span>}
-        {(a.approverName || a.decisionNote) && a.status !== "PENDING" && (
+        {a.status === "PENDING" && (
+          <div className="text-xs text-gray-400">
+            {a.approval?.status === "PENDING"
+              ? `Leave approval chain · step ${a.approval.currentLevel} of ${a.approval.totalLevels} · waiting on ${a.approval.awaitingRoleNames || "the next approver"}`
+              : `Waiting for ${a.assignedApproverName ?? "the payroll preparer"}`}
+          </div>
+        )}
+        {a.status === "SCHEDULED" && (
+          <div className="text-xs text-sky-700">
+            Approved{a.approverName ? ` by ${a.approverName}` : ""} · work a full day on {dayLabel(a.workedDate)} and {dayLabel(a.leaveDate)} counts as worked
+          </div>
+        )}
+        {(a.approverName || a.decisionNote) && a.status !== "PENDING" && a.status !== "SCHEDULED" && (
           <div className="text-xs text-gray-400">
             {a.approverName ? `${a.status === "REVERSED" ? "Reversed" : "Decided"} by ${a.approverName}` : ""}
-            {a.decisionNote ? ` · ${a.decisionNote}` : ""}
+            {a.approverName && a.decisionNote ? " · " : ""}
+            {a.decisionNote ?? ""}
           </div>
         )}
       </div>
@@ -466,7 +488,7 @@ export function AdjustmentRow({
           <Undo2 size={13} /> Reverse
         </button>
       )}
-      {!a.canDecide && a.status === "PENDING" && (
+      {(a.canCancel ?? (!a.canDecide && a.status === "PENDING")) && !(a.canDecide && a.status === "PENDING") && (
         <button disabled={busy} onClick={() => run(() => cancelAdjustment(a.id))} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50">
           <RotateCcw size={13} /> Cancel
         </button>
@@ -528,5 +550,270 @@ export function DayAdjustmentsPanel({ onChanged }: { onChanged?: () => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+// ---- Started from an approved leave (My Leave) ----
+
+/** "2026-12-31" + 3 → "2027-01-03" (calendar arithmetic, no time zone). */
+function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return dt.toISOString().slice(0, 10);
+}
+function monthStart(iso: string): string {
+  return `${iso.slice(0, 7)}-01`;
+}
+function monthEnd(iso: string): string {
+  const [y, m] = iso.split("-").map(Number);
+  return `${iso.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+}
+function daysApart(a: string, b: string): number {
+  return Math.abs(Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000));
+}
+
+/** A weekly off already behind us counts only when it was worked in full (punch approved). */
+function workedInFull(row: AttendanceApiResponse | undefined, shift: ShiftResponse | null): boolean {
+  if (!row || row.code !== "P" || !row.inTime || !row.outTime || row.punchStatus === "PENDING") return false;
+  const full = shift?.fullDayHours && shift.fullDayHours > 0 ? shift.fullDayHours : 8;
+  return Number(row.workedHours ?? 0) + 1e-9 >= full;
+}
+
+/** An approved, full-day leave with at least one day that could still be adjusted. */
+export function adjustableLeave(r: LeaveRequestApi): boolean {
+  return r.status === "APPROVED" && !r.halfDay;
+}
+
+/**
+ * Pick a day of an approved leave and the weekly off to work in its place: any weekly off in that
+ * month, or one within a week of the leave day (before or after) across a month end. Past weekly
+ * offs are offered only when worked in full; upcoming ones are approved now and applied once worked.
+ */
+export function AdjustWithSundayDialog({
+  userId,
+  leaves,
+  initialLeaveId,
+  adjustments,
+  onClose,
+  onDone,
+}: {
+  userId: number;
+  /** The member's approved, full-day leaves. */
+  leaves: LeaveRequestApi[];
+  initialLeaveId?: number;
+  /** The member's own adjustments, to skip days already used. */
+  adjustments: DayAdjustment[];
+  onClose: () => void;
+  onDone: (a: DayAdjustment) => void;
+}) {
+  const { shifts } = useShifts();
+  const { holidayPolicies } = useHolidayPolicies();
+  const [profile, setProfile] = useState<{ shiftId: number | null; holidayPolicyId: number | null } | null>(null);
+  // Attendance for the range around the chosen leave, tagged with the range it was loaded for.
+  const [loaded, setLoaded] = useState<{ range: string; rows: AttendanceApiResponse[] } | null>(null);
+  const [leaveId, setLeaveId] = useState<number>(initialLeaveId ?? leaves[0]?.id ?? 0);
+  const [pickedLeaveDate, setLeaveDate] = useState("");
+  const [pickedWorked, setWorked] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const today = todayIST();
+
+  const leave = leaves.find((l) => l.id === leaveId) ?? null;
+  const rangeFrom = leave ? addDays(monthStart(leave.fromDate), -CROSS_MONTH_DAYS) : "";
+  const rangeTo = leave ? addDays(monthEnd(leave.toDate), CROSS_MONTH_DAYS) : "";
+  const range = `${rangeFrom}|${rangeTo}`;
+  const rows = loaded?.range === range ? loaded.rows : null;
+
+  useEffect(() => {
+    getPayrollProfile(userId)
+      .then((p) => setProfile({ shiftId: p.shiftId ?? null, holidayPolicyId: p.holidayPolicyId ?? null }))
+      .catch(() => setProfile({ shiftId: null, holidayPolicyId: null }));
+  }, [userId]);
+  useEffect(() => {
+    if (!rangeFrom || !rangeTo) return;
+    let live = true;
+    getMemberAttendance(userId, rangeFrom, rangeTo)
+      .then((r) => { if (live) setLoaded({ range: `${rangeFrom}|${rangeTo}`, rows: r }); })
+      .catch(() => { if (live) setLoaded({ range: `${rangeFrom}|${rangeTo}`, rows: [] }); });
+    return () => { live = false; };
+  }, [userId, rangeFrom, rangeTo]);
+
+  const shift = shifts.find((x) => x.id === profile?.shiftId) ?? null;
+  // Holidays of the member's calendar, in every year it covers (a month end may cross into the next).
+  const holidays = useMemo(() => {
+    const assigned = holidayPolicies.find((p) => p.id === profile?.holidayPolicyId);
+    const out = new Set<string>();
+    if (!assigned) return out;
+    for (const p of holidayPolicies) {
+      if (p.name !== assigned.name) continue;
+      for (const h of p.holidays) if (h.type !== "OPTIONAL") out.add(h.date);
+    }
+    return out;
+  }, [holidayPolicies, profile?.holidayPolicyId]);
+  const byDate = useMemo(() => new Map((rows ?? []).map((r) => [r.date, r])), [rows]);
+
+  // Days of the leave that can be covered: working days, not already adjusted.
+  const leaveDays = useMemo(() => {
+    if (!leave || !rows) return [];
+    const out: string[] = [];
+    for (let d = leave.fromDate; d <= leave.toDate; d = addDays(d, 1)) {
+      if (isWeeklyOff(shift, d) || holidays.has(d) || adjustmentOn(adjustments, d)) continue;
+      const code = byDate.get(d)?.code ?? "NM";
+      if (code === "A" || code === "L" || code === "PL" || code === "NM") out.push(d);
+    }
+    return out;
+  }, [leave, rows, shift, holidays, adjustments, byDate]);
+
+  // The picked day while it is still on offer, else the first one.
+  const leaveDate = leaveDays.includes(pickedLeaveDate) ? pickedLeaveDate : leaveDays[0] ?? "";
+
+  // Weekly offs that may cover the chosen leave day.
+  const sundays = useMemo(() => {
+    if (!leaveDate || !rows) return [] as { date: string; label: string }[];
+    const from = [monthStart(leaveDate), addDays(leaveDate, -CROSS_MONTH_DAYS)].sort()[0];
+    const to = [monthEnd(leaveDate), addDays(leaveDate, CROSS_MONTH_DAYS)].sort()[1];
+    const out: { date: string; label: string }[] = [];
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const sameMonth = d.slice(0, 7) === leaveDate.slice(0, 7);
+      if (!sameMonth && daysApart(d, leaveDate) > CROSS_MONTH_DAYS) continue;
+      if (!isWeeklyOff(shift, d) || holidays.has(d) || adjustmentOn(adjustments, d)) continue;
+      const where = sameMonth ? "" : d < leaveDate ? " · week before" : " · week after";
+      if (d < today) {
+        const r = byDate.get(d);
+        if (!workedInFull(r, shift)) continue;
+        out.push({ date: d, label: `${dayLabel(d)} · worked ${r?.inTime}–${r?.outTime}${where}` });
+      } else {
+        out.push({ date: d, label: `${dayLabel(d)} · ${d === today ? "today" : "upcoming"}${where}` });
+      }
+    }
+    // Nearest to the leave day first.
+    return out.sort((a, b) => daysApart(a.date, leaveDate) - daysApart(b.date, leaveDate) || a.date.localeCompare(b.date));
+  }, [leaveDate, rows, shift, holidays, adjustments, byDate, today]);
+
+  const worked = sundays.some((x) => x.date === pickedWorked) ? pickedWorked : sundays[0]?.date ?? "";
+
+  async function submit() {
+    if (!leave || !leaveDate || !worked) return;
+    setBusy(true);
+    setError("");
+    try {
+      const a = await requestAdjustment({ workedDate: worked, leaveDate, reason: reason.trim() || undefined, leaveRequestId: leave.id });
+      void refreshAdjustments();
+      onDone(a);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Unable to send the request.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const leaveCode = byDate.get(leaveDate)?.code ?? "NM";
+  const loading = rows === null || profile === null;
+  return (
+    <Modal onClose={onClose}>
+      <div className="space-y-4 p-6">
+        <div>
+          <h3 className="text-base font-semibold text-gray-800">Adjust leave with a Sunday</h3>
+          <p className="mt-0.5 text-xs text-gray-500">
+            Work a weekly off instead of a leave day. Any weekly off in the same month, or the week before / after when the
+            month ends in between.
+          </p>
+        </div>
+        {leaves.length === 0 ? (
+          <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
+            You have no approved full-day leave to adjust. Apply for leave first; once it is approved you can cover it with a
+            Sunday.
+          </p>
+        ) : (
+          <>
+            <label className="block text-xs text-gray-500">
+              Leave
+              <div className="mt-1">
+                <Select
+                  value={String(leaveId)}
+                  onChange={(v) => setLeaveId(Number(v))}
+                  options={leaves.map((l) => ({
+                    value: String(l.id),
+                    label: `${l.leaveTypeName} · ${l.fromDate === l.toDate ? dayLabel(l.fromDate) : `${dayLabel(l.fromDate)} – ${dayLabel(l.toDate)}`}`,
+                  }))}
+                />
+              </div>
+            </label>
+            {loading ? (
+              <p className="text-sm text-gray-400">Loading…</p>
+            ) : !shift ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                You have no shift assigned, so there is no weekly off to work. Ask HR to set your shift.
+              </p>
+            ) : leaveDays.length === 0 ? (
+              <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">Every working day of this leave is already adjusted.</p>
+            ) : (
+              <>
+                <label className="block text-xs text-gray-500">
+                  Leave day to cover
+                  <div className="mt-1">
+                    <Select
+                      value={leaveDate}
+                      onChange={setLeaveDate}
+                      options={leaveDays.map((d) => ({ value: d, label: `${dayLabel(d)} · ${CODE_NAME[byDate.get(d)?.code ?? "NM"] ?? "Not marked"}` }))}
+                    />
+                  </div>
+                </label>
+                {sundays.length === 0 ? (
+                  <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
+                    No weekly off is free for {dayLabel(leaveDate)}: past ones need a full day punched, and each can cover only one
+                    leave day.
+                  </p>
+                ) : (
+                  <label className="block text-xs text-gray-500">
+                    Weekly off to work
+                    <div className="mt-1">
+                      <Select value={worked} onChange={setWorked} options={sundays.map((x) => ({ value: x.date, label: x.label }))} />
+                    </div>
+                  </label>
+                )}
+                {worked && (
+                  <div className="rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-800">
+                    {worked >= today ? (
+                      <>Once approved, work a full day on <b>{dayLabel(worked)}</b>; then <b>{dayLabel(leaveDate)}</b> counts as a working day.</>
+                    ) : (
+                      <>Once approved, <b>{dayLabel(leaveDate)}</b> counts as a working day straight away.</>
+                    )}
+                    {leaveCode === "PL" && <> The paid leave day goes back to your balance.</>}
+                    {leaveCode === "L" && <> It is no longer loss of pay.</>}
+                  </div>
+                )}
+              </>
+            )}
+            <label className="block text-xs text-gray-500">
+              Reason
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                rows={2}
+                placeholder="e.g. Will cover the site work on Sunday"
+                className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800 outline-none focus:border-cyan-500"
+              />
+            </label>
+            <p className="text-xs text-gray-500">
+              Goes to <b>{leave?.approverName || "your reporting manager"}</b>
+              {leave?.approverName ? ", who approved this leave." : "."}
+            </p>
+          </>
+        )}
+        {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</div>}
+        <div className="flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 hover:bg-gray-50">Cancel</button>
+          <button
+            onClick={submit}
+            disabled={busy || !leaveDate || !worked}
+            className="rounded-lg bg-brand-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {busy ? "Sending…" : "Send request"}
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

@@ -623,11 +623,11 @@ function DayView({
 }
 
 interface MusterSummary {
-  present: number; absent: number; halfDay: number; paidLeave: number;
+  present: number; absent: number; halfDay: number; paidLeave: number; adjusted: number;
   weekOff: number; unmarked: number; overtime: number; fine: number; payableDays: number;
 }
 function summarize(rows: AttendanceApiResponse[]): MusterSummary {
-  const s: MusterSummary = { present: 0, absent: 0, halfDay: 0, paidLeave: 0, weekOff: 0, unmarked: 0, overtime: 0, fine: 0, payableDays: 0 };
+  const s: MusterSummary = { present: 0, absent: 0, halfDay: 0, paidLeave: 0, adjusted: 0, weekOff: 0, unmarked: 0, overtime: 0, fine: 0, payableDays: 0 };
   for (const r of rows) {
     s.overtime += Number(r.overtimeHours ?? 0);
     s.fine += Number(r.fineHours ?? 0);
@@ -643,6 +643,9 @@ function summarize(rows: AttendanceApiResponse[]): MusterSummary {
       // Paid or not per the member's shift / holiday calendar — the server's figure, as the run.
       case "WO": s.weekOff++; s.payableDays += Number(r.payableDays ?? 0); break;
       case "H": s.payableDays += Number(r.payableDays ?? 0); break;
+      // A leave day covered by a worked weekly off: paid as a working day (that weekly off's own
+      // Present then reports 0 from the server, so the day isn't paid twice).
+      case "AD": s.adjusted++; s.payableDays += Number(r.payableDays ?? 1); break;
       case "NM": s.unmarked++; break;
     }
   }
@@ -708,8 +711,8 @@ function MonthView({
   }, [rows, beforeRows, members, monthKey, monthFrom, profiles, shifts, holidayPolicies]);
 
   const { sorted: musterRows, sortKey, sortDir, toggle: sortBy } = useTableSort(byMember, MUSTER_SORT, { key: "name" });
-  const exportHead = ["Member", "Present", "Absent", "Half Day", "Paid Leave", "Week Off", "Unmarked", "Overtime", "Fine", "Payable Days"];
-  const exportRows = byMember.map(({ member, s }) => [member.fullName, s.present, s.absent, s.halfDay, s.paidLeave, s.weekOff, s.unmarked, s.overtime, s.fine, s.payableDays]);
+  const exportHead = ["Member", "Present", "Absent", "Half Day", "Paid Leave", "Adjusted", "Week Off", "Unmarked", "Overtime", "Fine", "Payable Days"];
+  const exportRows = byMember.map(({ member, s }) => [member.fullName, s.present, s.absent, s.halfDay, s.paidLeave, s.adjusted, s.weekOff, s.unmarked, s.overtime, s.fine, s.payableDays]);
 
   return (
     <>
@@ -727,6 +730,7 @@ function MonthView({
               <SortTh label="A" sortKey="absent" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
               <SortTh label="HD" sortKey="halfDay" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
               <SortTh label="PL" sortKey="paidLeave" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
+              <SortTh label="Adj" sortKey="adjusted" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
               <SortTh label="WO" sortKey="weekOff" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
               <SortTh label="NM" sortKey="unmarked" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
               <SortTh label="OT (hrs)" sortKey="overtime" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
@@ -758,6 +762,7 @@ function MonthView({
                 <MusterCell code="A" value={s.absent} />
                 <MusterCell code="HD" value={s.halfDay} />
                 <MusterCell code="PL" value={s.paidLeave} />
+                <MusterCell code="AD" value={s.adjusted} />
                 <MusterCell code="WO" value={s.weekOff} />
                 <MusterCell code="NM" value={s.unmarked} />
                 <td className="px-3 py-2.5 text-right text-gray-700">{s.overtime.toFixed(1)}</td>
@@ -784,6 +789,7 @@ const MUSTER_SORT = {
   absent: (r: MusterRow) => r.s.absent,
   halfDay: (r: MusterRow) => r.s.halfDay,
   paidLeave: (r: MusterRow) => r.s.paidLeave,
+  adjusted: (r: MusterRow) => r.s.adjusted,
   weekOff: (r: MusterRow) => r.s.weekOff,
   unmarked: (r: MusterRow) => r.s.unmarked,
   overtime: (r: MusterRow) => r.s.overtime,

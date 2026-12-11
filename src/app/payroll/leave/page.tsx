@@ -5,12 +5,13 @@ import { PayrollShell, PayrollEmpty } from "@/components/payroll/PayrollShell";
 import { Spinner } from "@/components/Spinner";
 import { LeaveStatusPill } from "@/components/payroll/LeaveStatusPill";
 import { ApprovalTrail, ApprovalProgressPill } from "@/components/approval/ApprovalTrail";
-import { allLeave, decideLeave, ApiError, leavePaySplit } from "@/lib/api";
-import type { LeaveRequestApi, LeaveStatus } from "@/lib/api";
+import { allLeave, decideLeave, ApiError, leavePaySplit, getAdjustmentApprovals, decideAdjustment } from "@/lib/api";
+import type { ApprovalState, DayAdjustment, LeaveRequestApi, LeaveStatus } from "@/lib/api";
+import { AdjustmentStatusPill } from "@/components/payroll/DayAdjustments";
 import { Select } from "@/components/Select";
 import { bookDate } from "@/lib/format";
 import { dateKeyIST, formatTimeIST } from "@/lib/datetime";
-import { CalendarDays, Check, ClipboardList, Search, UserRound, X } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, Check, ClipboardList, Search, UserRound, X } from "lucide-react";
 import { isBackgroundRefresh, useAutoRefresh } from "@/lib/autoRefresh";
 
 /**
@@ -37,15 +38,47 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "CANCELLED", label: "Cancelled" },
 ];
 
+/**
+ * One row of the list: a leave request, or a Sunday adjustment request (a leave day covered by
+ * working a weekly off). Both go up the same leave approval chain, so both are decided here.
+ */
+type Item =
+  | { kind: "leave"; key: string; r: LeaveRequestApi }
+  | { kind: "adj"; key: string; a: DayAdjustment };
+
+/** Which of the filter tabs an item counts under. */
+function bucket(it: Item): string {
+  if (it.kind === "leave") return it.r.status;
+  switch (it.a.status) {
+    case "SCHEDULED":
+    case "APPROVED":
+      return "APPROVED";
+    case "LAPSED":
+    case "REVERSED":
+      return "CANCELLED";
+    default:
+      return it.a.status;
+  }
+}
+const canAct = (it: Item) => (it.kind === "leave" ? it.r.canActNow : !!it.a.canActNow);
+const memberOf = (it: Item) => (it.kind === "leave" ? it.r.memberName : it.a.memberName ?? "Member");
+const approvalOf = (it: Item): ApprovalState | null => (it.kind === "leave" ? it.r.approval : it.a.approval ?? null);
+const createdOf = (it: Item) => (it.kind === "leave" ? it.r.createdAt : it.a.createdAt) ?? "";
+const dayOf = (it: Item) => (it.kind === "leave" ? it.r.fromDate : it.a.leaveDate);
+
+const ADJ = "__adj";
+const LEAVE_ONLY = "__leave";
+
 export default function LeavePage() {
   const [rows, setRows] = useState<LeaveRequestApi[]>([]);
+  const [adjs, setAdjs] = useState<DayAdjustment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("AWAITING_ME");
   const [q, setQ] = useState("");
   const [type, setType] = useState("all");
   const [order, setOrder] = useState("newest");
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const asideRef = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
@@ -54,7 +87,11 @@ export default function LeavePage() {
   const load = useCallback(async () => {
     if (!isBackgroundRefresh()) setLoading(true);
     try {
-      setRows(await allLeave());
+      // A role may hold only one of the two (Team Leave, or Sunday Adjustments): show what it can see.
+      const [leave, adj] = await Promise.allSettled([allLeave(), getAdjustmentApprovals()]);
+      setRows(leave.status === "fulfilled" ? leave.value : []);
+      setAdjs(adj.status === "fulfilled" ? adj.value : []);
+      if (leave.status === "rejected" && adj.status === "rejected") throw leave.reason;
       setError("");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Unable to load leave requests.");
@@ -68,34 +105,42 @@ export default function LeavePage() {
     void load();
   }, [load]);
 
-  const awaitingMe = useMemo(() => rows.filter((r) => r.canActNow).length, [rows]);
+  const items = useMemo<Item[]>(
+    () => [
+      ...rows.map((r) => ({ kind: "leave" as const, key: `L${r.id}`, r })),
+      ...adjs.map((a) => ({ kind: "adj" as const, key: `A${a.id}`, a })),
+    ],
+    [rows, adjs]
+  );
+  const awaitingMe = useMemo(() => items.filter(canAct).length, [items]);
 
   const types = useMemo(() => [...new Set(rows.map((r) => r.leaveTypeName))].sort(), [rows]);
   const visible = useMemo(() => {
     const query = q.trim().toLowerCase();
-    const by: Record<string, (a: LeaveRequestApi, b: LeaveRequestApi) => number> = {
-      newest: (a, b) => b.id - a.id,
-      oldest: (a, b) => a.id - b.id,
-      from: (a, b) => a.fromDate.localeCompare(b.fromDate),
-      days: (a, b) => Number(b.days) - Number(a.days),
-      member: (a, b) => a.memberName.localeCompare(b.memberName),
+    const by: Record<string, (a: Item, b: Item) => number> = {
+      newest: (a, b) => createdOf(b).localeCompare(createdOf(a)),
+      oldest: (a, b) => createdOf(a).localeCompare(createdOf(b)),
+      from: (a, b) => dayOf(a).localeCompare(dayOf(b)),
+      days: (a, b) => (b.kind === "leave" ? Number(b.r.days) : 1) - (a.kind === "leave" ? Number(a.r.days) : 1),
+      member: (a, b) => memberOf(a).localeCompare(memberOf(b)),
     };
-    return rows.filter((r) => {
-      if (type !== "all" && r.leaveTypeName !== type) return false;
-      if (filter === "AWAITING_ME" && !r.canActNow) return false;
-      if (filter !== "AWAITING_ME" && filter !== "ALL" && r.status !== filter) return false;
+    return items.filter((it) => {
+      if (type === ADJ && it.kind !== "adj") return false;
+      if (type === LEAVE_ONLY && it.kind !== "leave") return false;
+      if (type !== "all" && type !== ADJ && type !== LEAVE_ONLY && (it.kind !== "leave" || it.r.leaveTypeName !== type)) return false;
+      if (filter === "AWAITING_ME" && !canAct(it)) return false;
+      if (filter !== "AWAITING_ME" && filter !== "ALL" && bucket(it) !== filter) return false;
       if (!query) return true;
-      return (
-        r.memberName.toLowerCase().includes(query) ||
-        r.leaveTypeName.toLowerCase().includes(query) ||
-        (r.reason ?? "").toLowerCase().includes(query)
-      );
+      const text = it.kind === "leave"
+        ? `${it.r.memberName} ${it.r.leaveTypeName} ${it.r.reason ?? ""}`
+        : `${it.a.memberName ?? ""} sunday adjustment ${it.a.reason ?? ""}`;
+      return text.toLowerCase().includes(query);
     }).sort(by[order]);
-  }, [rows, filter, q, type, order]);
+  }, [items, filter, q, type, order]);
 
   // Keep a selection alive across refreshes, and fall back to the first visible row.
   const selected = useMemo(
-    () => visible.find((r) => r.id === selectedId) ?? visible[0] ?? null,
+    () => visible.find((it) => it.key === selectedId) ?? visible[0] ?? null,
     [visible, selectedId]
   );
 
@@ -104,7 +149,8 @@ export default function LeavePage() {
     setBusy(true);
     setActionError("");
     try {
-      await decideLeave(selected.id, { action, note: note.trim() || undefined });
+      if (selected.kind === "adj") await decideAdjustment(selected.a.id, action === "APPROVE", note.trim() || undefined);
+      else await decideLeave(selected.r.id, { action, note: note.trim() || undefined });
       setNote("");
       await load();
     } catch (err) {
@@ -121,7 +167,8 @@ export default function LeavePage() {
           <div>
             <h2 className="text-lg font-semibold text-gray-800">Leave</h2>
             <p className="mt-0.5 text-sm text-gray-500">
-              {rows.length} request{rows.length === 1 ? "" : "s"}
+              {rows.length} leave request{rows.length === 1 ? "" : "s"}
+              {adjs.length > 0 && <> · {adjs.length} Sunday adjustment{adjs.length === 1 ? "" : "s"}</>}
               {awaitingMe > 0 && <span className="text-amber-600"> · {awaitingMe} waiting on you</span>}
             </p>
           </div>
@@ -138,7 +185,7 @@ export default function LeavePage() {
 
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="order-last ml-auto flex flex-wrap gap-2">
-            <div className="w-40"><Select value={type} onChange={setType} options={[{ value: "all", label: "All leave types" }, ...types.map((t) => ({ value: t, label: t }))]} /></div>
+            <div className="w-40"><Select value={type} onChange={setType} options={[{ value: "all", label: "All requests" }, { value: LEAVE_ONLY, label: "Leave only" }, { value: ADJ, label: "Sunday adjustments" }, ...types.map((t) => ({ value: t, label: t }))]} /></div>
             <div className="w-44"><Select value={order} onChange={setOrder} options={[{ value: "newest", label: "Sort: Newest first" }, { value: "oldest", label: "Sort: Oldest first" }, { value: "from", label: "Sort: Leave date" }, { value: "days", label: "Sort: Most days" }, { value: "member", label: "Sort: Member A–Z" }]} /></div>
           </div>
           {FILTERS.map((f) => {
@@ -146,8 +193,8 @@ export default function LeavePage() {
               f.key === "AWAITING_ME"
                 ? awaitingMe
                 : f.key === "ALL"
-                  ? rows.length
-                  : rows.filter((r) => r.status === f.key).length;
+                  ? items.length
+                  : items.filter((it) => bucket(it) === f.key).length;
             const active = filter === f.key;
             return (
               <button
@@ -174,7 +221,7 @@ export default function LeavePage() {
           <div className="flex justify-center py-16">
             <Spinner />
           </div>
-        ) : rows.length === 0 ? (
+        ) : items.length === 0 ? (
           <PayrollEmpty icon={ClipboardList} title="No leave requests yet" hint="Applications appear here as members submit them." />
         ) : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -184,13 +231,13 @@ export default function LeavePage() {
                 <div className="py-12 text-center text-sm text-slate-400">Nothing matches this filter.</div>
               ) : (
                 <ul className="divide-y divide-gray-100">
-                  {visible.map((r) => {
-                    const active = selected?.id === r.id;
+                  {visible.map((it) => {
+                    const active = selected?.key === it.key;
                     return (
-                      <li key={r.id}>
+                      <li key={it.key}>
                         <button
                           onClick={() => {
-                            setSelectedId(r.id);
+                            setSelectedId(it.key);
                             setNote("");
                             setActionError("");
                             // One column on a phone: the panel is below the whole list — bring it up.
@@ -202,34 +249,46 @@ export default function LeavePage() {
                             active ? "bg-cyan-50/60 ring-1 ring-inset ring-cyan-500/20" : "hover:bg-slate-50"
                           }`}
                         >
-                          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                            <UserRound size={15} />
+                          <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${it.kind === "adj" ? "bg-sky-50 text-sky-500" : "bg-slate-100 text-slate-400"}`}>
+                            {it.kind === "adj" ? <ArrowLeftRight size={15} /> : <UserRound size={15} />}
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <span className="text-sm font-medium text-slate-800">{r.memberName}</span>
-                              <LeaveStatusPill status={r.status} />
-                              {r.canActNow && (
+                              <span className="text-sm font-medium text-slate-800">{memberOf(it)}</span>
+                              {it.kind === "leave" ? <LeaveStatusPill status={it.r.status} /> : <AdjustmentStatusPill status={it.a.status} />}
+                              {it.kind === "adj" && (
+                                <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">SUNDAY ADJUSTMENT</span>
+                              )}
+                              {canAct(it) && (
                                 <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                   YOUR TURN
                                 </span>
                               )}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
-                              <span>{r.leaveTypeName}</span>
-                              <span className="text-slate-300">·</span>
-                              <span className="inline-flex items-center gap-1">
-                                <CalendarDays size={11} className="text-slate-400" />
-                                {bookDate(r.fromDate)} → {bookDate(r.toDate)}
-                              </span>
-                              <span className="text-slate-300">·</span>
-                              <span>{r.days}d</span>
-                              {leavePaySplit(r) && (
-                                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">{leavePaySplit(r)}</span>
+                              {it.kind === "leave" ? (
+                                <>
+                                  <span>{it.r.leaveTypeName}</span>
+                                  <span className="text-slate-300">·</span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <CalendarDays size={11} className="text-slate-400" />
+                                    {bookDate(it.r.fromDate)} → {bookDate(it.r.toDate)}
+                                  </span>
+                                  <span className="text-slate-300">·</span>
+                                  <span>{it.r.days}d</span>
+                                  {leavePaySplit(it.r) && (
+                                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">{leavePaySplit(it.r)}</span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1">
+                                  <CalendarDays size={11} className="text-slate-400" />
+                                  {weekday(it.a.leaveDate)} leave ↔ work {weekday(it.a.workedDate)}
+                                </span>
                               )}
                             </div>
                             <div className="mt-1">
-                              <ApprovalProgressPill approval={r.approval} />
+                              <ApprovalProgressPill approval={approvalOf(it)} />
                             </div>
                           </div>
                         </button>
@@ -252,32 +311,41 @@ export default function LeavePage() {
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col">
                   <div className="border-b border-gray-100 p-4">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-sm font-semibold text-slate-900">{selected.memberName}</div>
-                        <div className="text-xs text-slate-500">{selected.leaveTypeName}</div>
-                      </div>
-                      <LeaveStatusPill status={selected.status} />
-                    </div>
-                    <dl className="mt-3 space-y-1.5 text-xs">
-                      <Row label="Dates" value={`${bookDate(selected.fromDate)} → ${bookDate(selected.toDate)}`} />
-                      <Row label="Days" value={String(selected.days)} />
-                      <Row label="Pay" value={leavePaySplit(selected) ?? "Paid"} />
-                      <Row label="Applied" value={selected.createdAt ? formatWhen(selected.createdAt) : "—"} />
-                    </dl>
-                    {selected.reason && (
-                      <p className="mt-3 rounded-md bg-slate-50 px-2.5 py-2 text-xs text-slate-600">{selected.reason}</p>
+                    {selected.kind === "leave" ? (
+                      <>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-sm font-semibold text-slate-900">{selected.r.memberName}</div>
+                            <div className="text-xs text-slate-500">{selected.r.leaveTypeName}</div>
+                          </div>
+                          <LeaveStatusPill status={selected.r.status} />
+                        </div>
+                        <dl className="mt-3 space-y-1.5 text-xs">
+                          <Row label="Dates" value={`${bookDate(selected.r.fromDate)} → ${bookDate(selected.r.toDate)}`} />
+                          <Row label="Days" value={String(selected.r.days)} />
+                          <Row label="Pay" value={leavePaySplit(selected.r) ?? "Paid"} />
+                          {Number(selected.r.adjustedPaidDays ?? 0) > 0 && (
+                            <Row label="Covered by Sundays" value={`${selected.r.adjustedPaidDays} day(s) back in balance`} />
+                          )}
+                          <Row label="Applied" value={selected.r.createdAt ? formatWhen(selected.r.createdAt) : "—"} />
+                        </dl>
+                        {selected.r.reason && (
+                          <p className="mt-3 rounded-md bg-slate-50 px-2.5 py-2 text-xs text-slate-600">{selected.r.reason}</p>
+                        )}
+                      </>
+                    ) : (
+                      <AdjustmentDetail a={selected.a} leave={rows.find((r) => r.id === selected.a.leaveRequestId) ?? null} />
                     )}
                   </div>
 
                   <div className="flex-1 overflow-y-auto p-4">
-                    <ApprovalTrail approval={selected.approval} />
+                    <ApprovalTrail approval={approvalOf(selected)} />
                   </div>
 
                   {/* Actions live beside the history, not on a separate screen. */}
-                  {selected.status === "PENDING" && (
+                  {bucket(selected) === "PENDING" && (
                     <div className="border-t border-gray-100 p-4">
-                      {selected.canActNow ? (
+                      {canAct(selected) ? (
                         <>
                           <textarea
                             value={note}
@@ -306,9 +374,11 @@ export default function LeavePage() {
                         </>
                       ) : (
                         <p className="text-xs text-slate-400">
-                          {selected.approval?.awaitingRoleNames
-                            ? `Waiting on ${selected.approval.awaitingRoleNames}. You can't act at this level.`
-                            : "You can't act on this request."}
+                          {approvalOf(selected)?.awaitingRoleNames
+                            ? `Waiting on ${approvalOf(selected)!.awaitingRoleNames}. You can't act at this level.`
+                            : selected.kind === "adj" && selected.a.assignedApproverName
+                              ? `Waiting for ${selected.a.assignedApproverName}.`
+                              : "You can't act on this request."}
                         </p>
                       )}
                     </div>
@@ -321,6 +391,49 @@ export default function LeavePage() {
       </div>
     </PayrollShell>
   );
+}
+
+/** "Thu 17 Dec" */
+function weekday(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** The request side of a Sunday adjustment: which leave day, which Sunday, and what approval does. */
+function AdjustmentDetail({ a, leave }: { a: DayAdjustment; leave: LeaveRequestApi | null }) {
+  const prev = a.leavePrevCode === "PL" ? "Paid leave" : a.leavePrevCode === "L" ? "Unpaid leave" : a.leavePrevCode === "A" ? "Absent" : a.leavePrevCode ?? leave?.leaveTypeName ?? "—";
+  const sundayState =
+    a.status === "APPROVED" ? "Worked — leave day now Adjusted (AD)"
+      : a.status === "LAPSED" ? "Not worked — request lapsed"
+        : a.workedDate < todayIso() ? "Already passed" : "Still ahead";
+  return (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-sm font-semibold text-slate-900">{a.memberName}</div>
+          <div className="text-xs text-sky-700">Sunday adjustment</div>
+        </div>
+        <AdjustmentStatusPill status={a.status} />
+      </div>
+      <dl className="mt-3 space-y-1.5 text-xs">
+        <Row label="Leave day" value={`${weekday(a.leaveDate)} · ${prev}`} />
+        <Row label="Works instead" value={`${weekday(a.workedDate)} · ${sundayState}`} />
+        {leave && <Row label="Leave" value={`${leave.leaveTypeName} · ${bookDate(leave.fromDate)} → ${bookDate(leave.toDate)}`} />}
+        <Row label="Requested by" value={a.requestedByName ?? a.memberName ?? "—"} />
+        <Row label="Applied" value={a.createdAt ? formatWhen(a.createdAt) : "—"} />
+      </dl>
+      {a.reason && <p className="mt-3 rounded-md bg-slate-50 px-2.5 py-2 text-xs text-slate-600">{a.reason}</p>}
+      <p className="mt-3 rounded-md bg-sky-50 px-2.5 py-2 text-[11px] leading-relaxed text-sky-800">
+        Once approved and the Sunday is worked, {weekday(a.leaveDate)} counts as an Adjusted day and is paid as a
+        working day{a.leavePrevCode === "PL" ? "; the paid leave goes back to the balance" : ""}. The Sunday is then
+        paid as a normal weekly off.
+      </p>
+    </>
+  );
+}
+
+function todayIso(): string {
+  return dateKeyIST();
 }
 
 function Row({ label, value }: { label: string; value: string }) {

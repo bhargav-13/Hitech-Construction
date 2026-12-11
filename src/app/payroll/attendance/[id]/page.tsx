@@ -44,7 +44,9 @@ const isShortDay = (r: AttendanceApiResponse) => r.code === "A" && Number(r.work
 function rowPayable(r: AttendanceApiResponse): number {
   if (r.payableDays != null) return Number(r.payableDays);
   // Weekly offs and holidays: paid per the shift / holiday calendar, which only the server knows.
-  return ["P", "PL", "OD"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
+  // AD (leave covered by a worked weekly off) pays a day; that weekly off's own Present pays nothing more.
+  if (r.code === "P" && r.adjustmentId != null) return 0;
+  return ["P", "PL", "OD", "AD"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
 }
 
 function summarize(rows: AttendanceApiResponse[]): Stats {
@@ -57,7 +59,7 @@ function summarize(rows: AttendanceApiResponse[]): Stats {
       case "HD": s.halfDay++; break;
       case "PL": s.paidLeave++; break;
       case "WO": s.weekOff++; break;
-      case "AD": break; // covered by a worked weekly off
+      case "AD": break; // covered by a worked weekly off; paid as a working day (rowPayable)
       case "A": case "L": s.absent++; break;
       case "NM": s.unmarked++; break;
     }

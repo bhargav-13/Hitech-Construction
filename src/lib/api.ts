@@ -995,6 +995,8 @@ export interface AttendanceApiResponse {
   punchStatus?: "PENDING" | "APPROVED" | "REJECTED" | null;
   /** Site photos taken at the punches (thumbnails). Wide date ranges leave the selfies out. */
   sitePhotos?: SitePhotoMetaApi[];
+  /** Set on both days of an approved day adjustment (the AD day and the weekly off worked). */
+  adjustmentId?: number | null;
 }
 
 export interface PunchRequestBody {
@@ -1060,11 +1062,15 @@ export function getPendingPunches() {
 }
 // ---- Payroll: day adjustments (AD) ----
 /**
- * A worked weekly off paired with a weekday leave in the same month. Once approved by the payroll
- * preparer the leave day shows AD (covered, 0 payable, no loss of pay) and the weekly off stays
- * Present (1), so the pair pays exactly one day.
+ * A leave day covered by working a weekly off — in the same month, or the week before / after
+ * across a month end. Goes up the leave approval chain; with none, decided by whoever approved the
+ * leave (else the reporting manager) or a Sunday Adjustments "Approve" holder. Once the weekly off is
+ * worked in full the leave day shows AD and is paid as a working day (paid leave goes back to the
+ * balance); the weekly off is then paid as a weekly off only.
+ *
+ * SCHEDULED = approved, weekly off still to be worked; LAPSED = it passed without a full day.
  */
-export type DayAdjustmentStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "REVERSED";
+export type DayAdjustmentStatus = "PENDING" | "SCHEDULED" | "APPROVED" | "LAPSED" | "REJECTED" | "CANCELLED" | "REVERSED";
 export interface DayAdjustment {
   id: number;
   userId: number;
@@ -1083,6 +1089,40 @@ export interface DayAdjustment {
   createdAt: string | null;
   /** The caller may approve / reject (pending) or reverse (approved) it. */
   canDecide: boolean;
+  /** The approved leave the day belongs to, when there is one. */
+  leaveRequestId?: number | null;
+  /** Who is asked to decide; null = the payroll preparer. */
+  assignedApproverId?: number | null;
+  assignedApproverName?: string | null;
+  /** The caller may withdraw it (pending or scheduled). */
+  canCancel?: boolean;
+  /** Its place on the leave approval chain (Sunday adjustments follow it); null when not on one. */
+  approval?: ApprovalState | null;
+  /** True when it is the caller's turn to approve / reject. */
+  canActNow?: boolean;
+}
+export interface DayAdjustmentSummary {
+  adjusted: number;
+  scheduled: number;
+  pending: number;
+  lapsed: number;
+  adjustedThisYear: number;
+}
+/** Payroll → Leave: adjustment requests the caller approves (every one, for leave approvers). */
+export function getAdjustmentApprovals() {
+  return request<DayAdjustment[]>("/api/v1/payroll/adjustments/approvals");
+}
+/** Requests the signed-in person was asked to decide (as the leave approver / reporting manager). */
+export function getTeamAdjustments() {
+  return request<DayAdjustment[]>("/api/v1/payroll/adjustments/team");
+}
+/** Counts for a member (default: me) and month "yyyy-MM" (default: this month). */
+export function getAdjustmentSummary(month?: string, userId?: number) {
+  const q = new URLSearchParams();
+  if (month) q.set("month", month);
+  if (userId != null) q.set("userId", String(userId));
+  const qs = q.toString();
+  return request<DayAdjustmentSummary>(`/api/v1/payroll/adjustments/summary${qs ? `?${qs}` : ""}`);
 }
 export function getMyAdjustments() {
   return request<DayAdjustment[]>("/api/v1/payroll/adjustments/mine");
@@ -1093,7 +1133,7 @@ export function getMemberAdjustments(userId: number) {
 export function getAllAdjustments() {
   return request<DayAdjustment[]>("/api/v1/payroll/adjustments");
 }
-export function requestAdjustment(body: { userId?: number; workedDate: string; leaveDate: string; reason?: string }) {
+export function requestAdjustment(body: { userId?: number; workedDate: string; leaveDate: string; reason?: string; leaveRequestId?: number }) {
   return request<DayAdjustment>("/api/v1/payroll/adjustments", { method: "POST", body });
 }
 export function decideAdjustment(id: number, approve: boolean, note?: string) {
@@ -1301,6 +1341,8 @@ export interface LeaveRequestApi {
   unpaidDays?: number;
   /** False for an unpaid leave type — the whole request is unpaid. */
   paidType?: boolean;
+  /** Paid days given back to the balance by day adjustments (a weekly off worked instead). */
+  adjustedPaidDays?: number;
 }
 
 /** "2 paid · 1 unpaid", "Unpaid", or null when the whole request is paid. */
