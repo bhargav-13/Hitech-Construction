@@ -2,8 +2,8 @@
  * KAN-98: the Help module's content — one entry per ERP module, the concept in plain words, the
  * steps people actually ask about, and a video slot.
  *
- * `video` takes a YouTube / Vimeo / MP4 link. Until the client's videos are recorded the slot reads
- * "Video coming soon"; adding one is a one-line change here.
+ * `video` takes a YouTube / Vimeo / MP4 link (an empty slot reads "Video coming soon"). The clips in
+ * public/help/videos are parts of the full ERP tour (ERP_TOUR_VIDEO), one per module.
  */
 export interface HelpTopic {
   key: string;
@@ -16,9 +16,13 @@ export interface HelpTopic {
   video?: string | null;
 }
 
+/** The full narrated walkthrough of every module, shown at the top of Help. */
+export const ERP_TOUR_VIDEO = "/help/videos/erp-tour.mp4";
+
 export const HELP_TOPICS: HelpTopic[] = [
   {
     key: "tender",
+    video: "/help/videos/tender.mp4",
     module: "Tender",
     href: "/tender",
     summary: "Every tender from the portal to the work order: sort, research, apply, then win or lose — and hand a won tender over to a project.",
@@ -36,6 +40,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "project",
+    video: "/help/videos/project.mp4",
     module: "Project",
     href: "/project",
     summary: "One page per site: BOQ, targets and progress, transactions, parties, material, staff, attendance and files.",
@@ -52,6 +57,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "taskopad",
+    video: "/help/videos/taskopad.mp4",
     module: "Taskopad",
     href: "/taskopad",
     summary: "Tasks with assignees, due dates, checklists and approval of completion — plus a daily checklist that must be ticked before punch-out.",
@@ -63,6 +69,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "vyapar",
+    video: "/help/videos/vyapar.mp4",
     module: "Vyapar (Accounts)",
     href: "/vyapar",
     summary: "Sales, purchases, expenses, payments, bank and reports — the books of the company, project-wise.",
@@ -81,6 +88,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "procurement",
+    video: "/help/videos/procurement.mp4",
     module: "Procurement",
     href: "/procurement",
     summary: "Material requests → RFQ → quotes comparison → purchase order → receipt, and subcontract work orders with running bills.",
@@ -96,6 +104,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "payroll",
+    video: "/help/videos/payroll.mp4",
     module: "Payroll",
     href: "/payroll",
     summary: "Staff, attendance by punch (with selfie and location), leave, loans, reimbursements, salary runs and payslips.",
@@ -122,6 +131,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "warehouse",
+    video: "/help/videos/warehouse.mp4",
     module: "Warehouse",
     href: "/warehouse",
     summary: "Stores and stock: receipts, issues, transfers between stores and sites, and material requests.",
@@ -130,6 +140,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "approvals",
+    video: "/help/videos/approvals.mp4",
     module: "Approvals",
     href: "/approvals",
     summary: "Everything waiting on you — POs, bills, payments, leave, payroll runs, tender moves — and everything you raised.",
@@ -142,6 +153,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "settings",
+    video: "/help/videos/settings.mp4",
     module: "Settings",
     href: "/settings",
     summary: "Users, roles & access, companies, approval chains and company profile.",

@@ -2,9 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CirclePlay, LifeBuoy, Search } from "lucide-react";
+import { ArrowRight, CirclePlay, Clapperboard, LifeBuoy, Search } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { HELP_TOPICS, type HelpTopic } from "@/lib/helpContent";
+import { ERP_TOUR_VIDEO, HELP_TOPICS, type HelpTopic } from "@/lib/helpContent";
+
+const TOUR = "__tour";
 
 /**
  * KAN-98: Help — every module of the ERP explained, with how-to steps and a video for each (as
@@ -12,7 +14,8 @@ import { HELP_TOPICS, type HelpTopic } from "@/lib/helpContent";
  */
 export default function HelpPage() {
   const [q, setQ] = useState("");
-  const [openKey, setOpenKey] = useState<string>(HELP_TOPICS[0].key);
+  // Help opens on the full ERP tour; each module below has its own short clip.
+  const [openKey, setOpenKey] = useState<string>(TOUR);
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -21,6 +24,7 @@ export default function HelpPage() {
       [t.module, t.summary, ...t.concepts, ...t.howTo.flatMap((h) => [h.q, ...h.steps])].some((x) => x.toLowerCase().includes(s)),
     );
   }, [q]);
+  const showTour = openKey === TOUR && !q.trim();
   const topic = shown.find((t) => t.key === openKey) ?? shown[0];
 
   return (
@@ -41,12 +45,23 @@ export default function HelpPage() {
 
         <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
           <nav className="h-fit rounded-xl border border-gray-200 bg-white p-2">
+            {!q.trim() && (
+              <button
+                onClick={() => setOpenKey(TOUR)}
+                className={`mb-1 flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
+                  showTour ? "bg-cyan-50 font-medium text-brand-accent" : "text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                Full ERP tour
+                <Clapperboard size={13} className="opacity-60" />
+              </button>
+            )}
             {shown.map((t) => (
               <button
                 key={t.key}
                 onClick={() => setOpenKey(t.key)}
                 className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                  topic?.key === t.key ? "bg-cyan-50 font-medium text-brand-accent" : "text-gray-600 hover:bg-gray-50"
+                  !showTour && topic?.key === t.key ? "bg-cyan-50 font-medium text-brand-accent" : "text-gray-600 hover:bg-gray-50"
                 }`}
               >
                 {t.module}
@@ -56,10 +71,37 @@ export default function HelpPage() {
             {shown.length === 0 && <p className="px-3 py-4 text-sm text-gray-400">Nothing matches.</p>}
           </nav>
 
-          {topic && <TopicView topic={topic} />}
+          {showTour ? <TourView onOpen={setOpenKey} /> : topic && <TopicView topic={topic} />}
         </div>
       </div>
     </AppShell>
+  );
+}
+
+/** The full walkthrough: every module in about seven minutes, with voice-over and subtitles. */
+function TourView({ onOpen }: { onOpen: (key: string) => void }) {
+  return (
+    <article className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
+      <header>
+        <h2 className="text-base font-semibold text-gray-800">Full ERP tour</h2>
+        <p className="mt-1 max-w-2xl text-sm text-gray-600">
+          Every module in about seven minutes: tenders, projects, tasks, accounts, procurement, payroll, stores,
+          assets, approvals and settings. Each module on the left also has its own short clip.
+        </p>
+      </header>
+      <Video url={ERP_TOUR_VIDEO} title="Full ERP tour" />
+      <div className="flex flex-wrap gap-2">
+        {HELP_TOPICS.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => onOpen(t.key)}
+            className="flex items-center gap-1 rounded-full border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 hover:border-brand-accent hover:text-brand-accent"
+          >
+            {t.video && <CirclePlay size={12} className="opacity-60" />} {t.module}
+          </button>
+        ))}
+      </div>
+    </article>
   );
 }
 
@@ -122,6 +164,14 @@ function Video({ url, title }: { url?: string | null; title: string }) {
   return embed ? (
     <iframe src={embed} title={title} className="aspect-video w-full max-w-3xl rounded-lg" allowFullScreen />
   ) : (
-    <video src={url} controls className="aspect-video w-full max-w-3xl rounded-lg bg-black" />
+    <video
+      key={url}
+      src={url}
+      // Our own clips ship a still beside them (same name, .jpg) so the player isn't a black box.
+      poster={url.startsWith("/help/videos/") ? url.replace(/\.mp4$/, ".jpg") : undefined}
+      controls
+      preload="metadata"
+      className="aspect-video w-full max-w-3xl rounded-lg bg-black"
+    />
   );
 }
