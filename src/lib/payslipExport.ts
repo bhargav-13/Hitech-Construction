@@ -234,7 +234,6 @@ export async function downloadPayslip(s: PayslipApi, memberName: string, ctx: Pa
   const profile = ctx.profile;
   const f = t.fields;
   const details: [string, string][] = [["Employee", memberName]];
-  if (f.staffCode) details.push(["Staff ID", profile?.details?.staffCode || "—"]);
   if (f.designation) details.push(["Designation", profile?.designation || "—"]);
   if (f.department) details.push(["Department", ctx.member?.departmentName || "—"]);
   if (f.joiningDate) details.push(["Date of joining", profile?.joiningDate || "—"]);

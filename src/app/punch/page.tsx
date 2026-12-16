@@ -16,8 +16,10 @@ import { PunchPhotoThumbs } from "@/components/payroll/PunchPhotos";
 import { MapPolygonPreview } from "@/components/payroll/MapPolygonPreview";
 import { LiveTrackingCard } from "@/components/payroll/LiveTrackingCard";
 import { LocationGate } from "@/components/payroll/LocationGate";
+import { MissedPunchOutDialog, shortDay, time12 } from "@/components/payroll/MissedPunchOutDialog";
 import { requestCoords, useLocationPermission } from "@/lib/useLocationPermission";
 import {
+  AlertTriangle,
   CheckCircle,
   Clock,
   Loader2,
@@ -87,7 +89,9 @@ export default function PunchPage() {
   const { profile, loading: profileLoading } = useMyProfile(user?.id ?? null);
   /** KAN-79: today's unticked checklist items when a punch-out was refused. */
   const [checklistBlock, setChecklistBlock] = useState<string[] | null>(null);
-  const { today, punch, refresh: refreshToday } = useTodayAttendance();
+  const { today, openPunch, punch, punchOutMissed, refresh: refreshToday } = useTodayAttendance();
+  // The "punch out for an earlier day" dialog — a day punched in on and never punched out.
+  const [missedOpen, setMissedOpen] = useState(false);
 
   // Enrolled reference face, loaded from the backend so it works on any device the member signs into.
   const [descriptor, setDescriptor] = useState<number[] | null>(null);
@@ -274,7 +278,19 @@ export default function PunchPage() {
       setModal(null);
       setStatus("error");
       setMessage(err instanceof ApiError ? err.message : "Unable to record punch — check your connection and try again.");
+      // An earlier day is still open (closed elsewhere, or opened on another device): show it.
+      if (err instanceof ApiError && err.status === 409 && type === "in") {
+        await refreshToday();
+        setMissedOpen(true);
+      }
     }
+  }
+
+  async function submitMissedOut(body: Parameters<typeof punchOutMissed>[0]) {
+    await punchOutMissed(body);
+    setMissedOpen(false);
+    setStatus("success");
+    setMessage(`Punch-out for ${shortDay(body.date)} saved at ${time12(body.outTime)} and sent for approval. You can punch in now.`);
   }
 
   const punchedIn = today?.inTime != null;
@@ -370,6 +386,23 @@ export default function PunchPage() {
           </div>
         )}
 
+        {/* An earlier day punched in on and never punched out — close it before today's punch-in. */}
+        {openPunch && !punchedIn && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+            <div className="flex items-start gap-3">
+              <AlertTriangle size={20} className="mt-0.5 shrink-0 text-amber-600" />
+              <div className="flex-1">
+                <div className="text-sm font-semibold text-amber-900">
+                  You didn&apos;t punch out on {shortDay(openPunch.date)}
+                </div>
+                <p className="mt-0.5 text-xs text-amber-800">
+                  You punched in at {time12(openPunch.inTime)}. Punch out for that day first, then you can punch in for today.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Today's status */}
         {punchedIn && (
           <div className="rounded-xl border border-gray-200 bg-white p-4">
@@ -420,10 +453,19 @@ export default function PunchPage() {
 
         {/* Punch buttons */}
         <div className="space-y-3">
+          {!punchedIn && openPunch && (
+            <button
+              onClick={() => { setStatus("idle"); setMessage(""); setMissedOpen(true); }}
+              className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-rose-500 to-rose-600 px-6 py-5 text-lg font-bold text-white shadow-lg shadow-rose-200 transition-all duration-200 hover:shadow-xl hover:shadow-rose-300 active:scale-[0.98]"
+            >
+              <LogOut size={24} /> Punch out for {shortDay(openPunch.date)}
+            </button>
+          )}
           {!punchedIn && (
             <button
               onClick={() => beginPunch("in")}
-              disabled={status === "detecting" || !enrolled || locationBlocked}
+              disabled={status === "detecting" || !enrolled || locationBlocked || !!openPunch}
+              title={openPunch ? `Punch out for ${shortDay(openPunch.date)} first` : undefined}
               className="flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-emerald-600 px-6 py-5 text-lg font-bold text-white shadow-lg shadow-emerald-200 transition-all duration-200 hover:shadow-xl hover:shadow-emerald-300 active:scale-[0.98] disabled:opacity-60"
             >
               {status === "detecting" ? <Loader2 size={24} className="animate-spin" /> : <LogIn size={24} />}
@@ -533,6 +575,9 @@ export default function PunchPage() {
         </div>
       )}
 
+      {missedOpen && openPunch && (
+        <MissedPunchOutDialog open={openPunch} onSubmit={submitMissedOut} onClose={() => setMissedOpen(false)} />
+      )}
       {modal?.kind === "enroll" && (
         <FaceCapture
           title="Register your face"

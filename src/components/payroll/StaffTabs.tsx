@@ -110,7 +110,6 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
   {
     title: "Profile Information",
     fields: [
-      { key: "staffCode", label: "Staff ID" },
       { key: "designation", label: "Designation" },
       { key: "reportingManagerId", label: "Reporting Manager", type: "select" },
     ],
@@ -123,7 +122,7 @@ const SECTIONS: { title: string; fields: FieldDef[] }[] = [
       { key: "bloodGroup", label: "Blood Group", type: "select", options: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] },
       { key: "maritalStatus", label: "Marital Status", type: "select", options: ["SINGLE", "MARRIED", "OTHER"] },
       { key: "emergencyContact", label: "Emergency Contact" },
-      { key: "fatherName", label: "Father's Name" },
+      { key: "fatherName", label: "Person's Name" },
       { key: "currentAddress", label: "Current Address", type: "textarea" },
       { key: "permanentAddress", label: "Permanent Address", type: "textarea" },
     ],
@@ -516,6 +515,13 @@ export function AttendanceTab({ member, leaveTypes }: { member: UserResponse; le
                         <span className={`rounded px-1.5 py-0.5 font-medium ${ATTENDANCE_META[r.code].className}`}>{ATTENDANCE_META[r.code].label}</span>
                       ) : <span className="text-gray-400">Not Marked</span>}
                       {r?.inTime && <div className="mt-1 text-gray-500">{r.inTime} – {r.outTime ?? "--"}{r.workedHours != null ? ` · ${Number(r.workedHours).toFixed(2)} h` : ""}</div>}
+                      {r?.missedOut && (
+                        <div className="mt-1">
+                          <span title="Punch-out added the next day. Capped at a normal day, no overtime." className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">
+                            Missed punch-out{r.punchStatus === "PENDING" ? " · pending" : ""}
+                          </span>
+                        </div>
+                      )}
                       {r && <div className="mt-1"><PunchPhotoThumbs row={r} name={member.fullName} size={22} /></div>}
                     </td>
                     <td className="px-3 py-2.5">

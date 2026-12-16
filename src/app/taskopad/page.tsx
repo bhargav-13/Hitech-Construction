@@ -27,11 +27,25 @@ import { useUsers } from "@/lib/useUsers";
 import { useProjects } from "@/lib/useProjects";
 import { useProjectScope } from "@/lib/projectScope";
 import { useTaskStore } from "@/lib/taskStore";
+import { useWidgetLayout, type WidgetDef } from "@/lib/dashboardWidgets";
+import { CustomizeButton, DashboardWidgetGrid } from "@/components/DashboardWidgetGrid";
+import { CustomizeWidgetsPanel } from "@/components/CustomizeWidgetsPanel";
 import { PRIORITY_STYLE, formatTaskDate, formatTaskDateTime, isDueToday, isOverdue, toIso } from "@/lib/taskTypes";
 import type { Task } from "@/lib/taskTypes";
 import { FitText } from "@/components/FitText";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** The Taskopad dashboard's widgets, in their default order and width (Customize). */
+const TASKOPAD_WIDGETS: WidgetDef[] = [
+  { id: "kpis", label: "Task counts", span: "full" },
+  { id: "stats", label: "Statistics", span: "two-thirds" },
+  { id: "priority", label: "Priority Task Summary", span: "third" },
+  { id: "upcoming", label: "Upcoming & Overdue", span: "full" },
+  { id: "team", label: "Team Incomplete Task", span: "third" },
+  { id: "recent", label: "Recent Projects", span: "half" },
+  { id: "activity", label: "Activity", span: "half" },
+];
 
 export default function TaskopadDashboardPage() {
   const allTasks = useTaskStore((s) => s.tasks);
@@ -139,42 +153,23 @@ export default function TaskopadDashboardPage() {
     [live]
   );
 
+  // Customize: which widgets show, in what order — per person. Team Incomplete Task is offered
+  // only in a manager's team view, where it shows.
+  const widgets = useWidgetLayout("taskopad", TASKOPAD_WIDGETS, (w) => w.id !== "team" || teamView);
+  const [customizing, setCustomizing] = useState(false);
+  // Upcoming & Overdue shares its row with Team Incomplete Task when that shows, else takes the row.
+  const shownWidgets = widgets.visible();
+  const teamShown = shownWidgets.some((w) => w.id === "team");
+  const gridItems = shownWidgets.map((w) => (w.id === "upcoming" ? { ...w, span: teamShown ? ("two-thirds" as const) : ("full" as const) } : w));
+
   const userName = (id: string) => users.find((u) => u.id === id)?.name ?? "Unknown";
   const totalPriority = priorityData.reduce((s, p) => s + p.value, 0);
 
-  return (
-    <TaskopadShell>
-      <div className="animate-fade-in space-y-5">
-        {/* My / team switch — only for people with someone reporting to them. */}
-        {canSeeTeam && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-gray-500">
-              {teamView
-                ? access?.superAdmin
-                  ? "Showing everyone's tasks"
-                  : "Showing tasks assigned to you and your team"
-                : "Showing tasks assigned to you"}
-            </p>
-            <div className="flex rounded-lg bg-gray-100 p-0.5 text-xs">
-              {([
-                ["MINE", "My tasks"],
-                ["ALL", access?.superAdmin ? "All users" : "My team"],
-              ] as const).map(([value, label]) => (
-                <button
-                  key={value}
-                  onClick={() => void setStoreScope(value)}
-                  className={`rounded-md px-2.5 py-1 font-medium transition-all duration-150 ${
-                    storeScope === value ? "bg-white text-gray-800 shadow-sm" : "text-gray-500"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* KPI strip */}
+  /** One widget's content (Customize decides which show, and in what order). */
+  const renderWidget = (id: string): React.ReactNode => {
+    switch (id) {
+      case "kpis":
+        return (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Kpi
             label="Total Task"
@@ -216,191 +211,242 @@ export default function TaskopadDashboardPage() {
             drill={{ ...mineDrill, dueTo: yesterdayIso }}
           />
         </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {/* Statistics */}
-          <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md lg:col-span-2">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-gray-800">Statistics</h3>
-              <div className="flex items-center gap-2">
-                <div className="flex rounded-lg bg-gray-100 p-0.5 text-xs">
-                  {(["Monthly", "Weekly"] as const).map((r) => (
-                    <button
-                      key={r}
-                      onClick={() => setRange(r)}
-                      className={`rounded-md px-2.5 py-1 font-medium transition-all duration-150 ${
-                        range === r ? "bg-white text-gray-800 shadow-sm" : "text-gray-500"
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
+        );
+      case "stats":
+        // Statistics
+        return (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold text-gray-800">Statistics</h3>
+            <div className="flex items-center gap-2">
+              <div className="flex rounded-lg bg-gray-100 p-0.5 text-xs">
+                {(["Monthly", "Weekly"] as const).map((r) => (
+                  <button
+                    key={r}
+                    onClick={() => setRange(r)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-all duration-150 ${
+                      range === r ? "bg-white text-gray-800 shadow-sm" : "text-gray-500"
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
               </div>
-            </div>
-            <div className="h-60">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={statsData} margin={{ top: 5, right: 8, left: -20, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke="#f1f1ef" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#898781" }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: "#898781" }} axisLine={false} tickLine={false} allowDecimals={false} />
-                  <Tooltip contentStyle={{ borderRadius: 8, border: "1px solid #eee", fontSize: 12 }} />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                  <Line type="monotone" dataKey="Completed" stroke="#0ca30c" strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="Incomplete" stroke="#d03b3b" strokeWidth={2} dot={{ r: 3 }} />
-                </LineChart>
-              </ResponsiveContainer>
             </div>
           </div>
-
-          {/* Priority summary */}
-          <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
-            <h3 className="mb-3 text-sm font-semibold text-gray-800">Priority Task Summary</h3>
-            <div className="relative h-40">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={priorityData}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={48}
-                    outerRadius={70}
-                    paddingAngle={2}
-                    stroke="#fff"
-                    strokeWidth={2}
-                  >
-                    {priorityData.map((p) => (
-                      <Cell
-                        key={p.name}
-                        fill={PRIORITY_STYLE[p.name].hex}
-                        className="cursor-pointer outline-none"
-                        onClick={() => router.push(`/taskopad/tasks?priority=${encodeURIComponent(p.name)}`)}
-                      />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={{ borderRadius: 8, border: "1px solid #eee", fontSize: 12 }} />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-xl font-semibold text-gray-800">{totalPriority}</span>
-                <span className="text-[10px] text-gray-400">tasks</span>
-              </div>
+          <div className="h-60">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={statsData} margin={{ top: 5, right: 8, left: -20, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke="#f1f1ef" />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#898781" }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: "#898781" }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <Tooltip contentStyle={{ borderRadius: 8, border: "1px solid #eee", fontSize: 12 }} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
+                <Line type="monotone" dataKey="Completed" stroke="#0ca30c" strokeWidth={2} dot={{ r: 3 }} />
+                <Line type="monotone" dataKey="Incomplete" stroke="#d03b3b" strokeWidth={2} dot={{ r: 3 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+        );
+      case "priority":
+        // Priority summary
+        return (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
+          <h3 className="mb-3 text-sm font-semibold text-gray-800">Priority Task Summary</h3>
+          <div className="relative h-40">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={priorityData}
+                  dataKey="value"
+                  nameKey="name"
+                  innerRadius={48}
+                  outerRadius={70}
+                  paddingAngle={2}
+                  stroke="#fff"
+                  strokeWidth={2}
+                >
+                  {priorityData.map((p) => (
+                    <Cell
+                      key={p.name}
+                      fill={PRIORITY_STYLE[p.name].hex}
+                      className="cursor-pointer outline-none"
+                      onClick={() => router.push(`/taskopad/tasks?priority=${encodeURIComponent(p.name)}`)}
+                    />
+                  ))}
+                </Pie>
+                <Tooltip contentStyle={{ borderRadius: 8, border: "1px solid #eee", fontSize: 12 }} />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="text-xl font-semibold text-gray-800">{totalPriority}</span>
+              <span className="text-[10px] text-gray-400">tasks</span>
             </div>
-            <div className="mt-2 flex justify-center gap-4">
-              {priorityData.map((p) => (
-                <div key={p.name} className="flex items-center gap-1.5 text-xs">
-                  <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: PRIORITY_STYLE[p.name].hex }} />
-                  <span className="text-gray-500">{p.name}</span>
-                  <span className="font-semibold text-gray-800">{p.value}</span>
-                </div>
+          </div>
+          <div className="mt-2 flex justify-center gap-4">
+            {priorityData.map((p) => (
+              <div key={p.name} className="flex items-center gap-1.5 text-xs">
+                <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: PRIORITY_STYLE[p.name].hex }} />
+                <span className="text-gray-500">{p.name}</span>
+                <span className="font-semibold text-gray-800">{p.value}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        );
+      case "upcoming":
+        // Upcoming (replaces TaskOPad's empty calendar with something useful)
+        return (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-gray-800">Upcoming & Overdue</h3>
+            <Link
+              href={`/taskopad/tasks?${new URLSearchParams(mineDrill).toString()}`}
+              className="text-xs font-medium text-brand-accent hover:underline"
+            >
+              View all
+            </Link>
+          </div>
+          <UpcomingList tasks={live} userName={userName} />
+        </div>
+        );
+      case "team":
+        // Managers' team view only (Customize does not offer it otherwise).
+        if (!teamView) return null;
+        return (
+          <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
+            <h3 className="mb-3 text-sm font-semibold text-gray-800">Team Incomplete Task</h3>
+            {/* Cap the height so a large team scrolls instead of pushing the page down. */}
+            <div className="max-h-[280px] space-y-2.5 overflow-y-auto pr-1">
+              {teamIncomplete.map((u) => (
+                <Link
+                  key={u.id}
+                  href={`/taskopad/tasks?assignee=${encodeURIComponent(u.id)}`}
+                  className="-mx-1.5 flex items-center gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-gray-50"
+                >
+                  <UserAvatar id={u.id} name={u.name} size={30} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium text-gray-800">{u.name}</div>
+                    <div className="truncate text-xs text-gray-400">{u.role}</div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                      u.count > 0 ? "bg-cyan-50 text-brand-accent" : "bg-gray-100 text-gray-400"
+                    }`}
+                  >
+                    {u.count}
+                  </span>
+                </Link>
               ))}
             </div>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {/* Upcoming (replaces TaskOPad's empty calendar with something useful) */}
-          <div
-            className={`rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md ${
-              teamView ? "lg:col-span-2" : "lg:col-span-3"
-            }`}
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-gray-800">Upcoming & Overdue</h3>
-              <Link
-                href={`/taskopad/tasks?${new URLSearchParams(mineDrill).toString()}`}
-                className="text-xs font-medium text-brand-accent hover:underline"
-              >
-                View all
-              </Link>
-            </div>
-            <UpcomingList tasks={live} userName={userName} />
-          </div>
-
-          {/* Team incomplete — managers' team view only. self-start so it sizes to its content
-              instead of stretching to match the taller card beside it. */}
-          {teamView && (
-            <div className="self-start rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
-              <h3 className="mb-3 text-sm font-semibold text-gray-800">Team Incomplete Task</h3>
-              {/* Cap the height so a large team scrolls instead of pushing the page down. */}
-              <div className="max-h-[280px] space-y-2.5 overflow-y-auto pr-1">
-                {teamIncomplete.map((u) => (
-                  <Link
-                    key={u.id}
-                    href={`/taskopad/tasks?assignee=${encodeURIComponent(u.id)}`}
-                    className="-mx-1.5 flex items-center gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-gray-50"
-                  >
-                    <UserAvatar id={u.id} name={u.name} size={30} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-gray-800">{u.name}</div>
-                      <div className="truncate text-xs text-gray-400">{u.role}</div>
-                    </div>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        u.count > 0 ? "bg-cyan-50 text-brand-accent" : "bg-gray-100 text-gray-400"
-                      }`}
-                    >
-                      {u.count}
-                    </span>
-                  </Link>
-                ))}
-              </div>
+        );
+      case "recent":
+        // Recent projects
+        return (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
+          <h3 className="mb-3 text-sm font-semibold text-gray-800">Recent Projects</h3>
+          {recentProjects.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-400">No incomplete tasks yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {recentProjects.map((p) => (
+                <Link
+                  key={p.id}
+                  href={`/project/${p.id}`}
+                  className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2 transition-colors duration-150 hover:bg-gray-50"
+                >
+                  <span className="truncate text-sm text-gray-700">{p.name}</span>
+                  <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                    {p.open} open
+                  </span>
+                </Link>
+              ))}
             </div>
           )}
         </div>
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Recent projects */}
-          <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
-            <h3 className="mb-3 text-sm font-semibold text-gray-800">Recent Projects</h3>
-            {recentProjects.length === 0 ? (
-              <p className="py-8 text-center text-sm text-gray-400">No incomplete tasks yet.</p>
-            ) : (
-              <div className="space-y-2">
-                {recentProjects.map((p) => (
-                  <Link
-                    key={p.id}
-                    href={`/project/${p.id}`}
-                    className="flex items-center justify-between rounded-lg border border-gray-100 px-3 py-2 transition-colors duration-150 hover:bg-gray-50"
-                  >
-                    <span className="truncate text-sm text-gray-700">{p.name}</span>
-                    <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
-                      {p.open} open
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Activity */}
-          <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
-            <h3 className="mb-3 text-sm font-semibold text-gray-800">Activity</h3>
-            {activity.length === 0 ? (
-              <p className="py-8 text-center text-sm text-gray-400">No activity yet.</p>
-            ) : (
-              <div className="space-y-3">
-                {activity.map((a) => (
-                  <Link
-                    key={a.id}
-                    href={`/taskopad/tasks?task=${encodeURIComponent(a.taskId)}`}
-                    className="-mx-1.5 flex gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-gray-50"
-                  >
-                    <UserAvatar id={a.userId} name={userName(a.userId)} size={26} />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm text-gray-700">
-                        <span className="font-medium">{userName(a.userId)}</span> · {a.text}
-                      </div>
-                      <div className="truncate text-xs text-gray-400">{a.task}</div>
-                      <div className="text-[10px] text-gray-400">{formatTaskDateTime(a.at)}</div>
+        );
+      case "activity":
+        // Activity
+        return (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
+          <h3 className="mb-3 text-sm font-semibold text-gray-800">Activity</h3>
+          {activity.length === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-400">No activity yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {activity.map((a) => (
+                <Link
+                  key={a.id}
+                  href={`/taskopad/tasks?task=${encodeURIComponent(a.taskId)}`}
+                  className="-mx-1.5 flex gap-2.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-gray-50"
+                >
+                  <UserAvatar id={a.userId} name={userName(a.userId)} size={26} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm text-gray-700">
+                      <span className="font-medium">{userName(a.userId)}</span> · {a.text}
                     </div>
-                  </Link>
+                    <div className="truncate text-xs text-gray-400">{a.task}</div>
+                    <div className="text-[10px] text-gray-400">{formatTaskDateTime(a.at)}</div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+        );
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <TaskopadShell>
+      <div className="animate-fade-in space-y-5">
+        {/* My / team switch — only for people with someone reporting to them — and Customize. */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-gray-500">
+            {!canSeeTeam
+              ? null
+              : teamView
+                ? access?.superAdmin
+                  ? "Showing everyone's tasks"
+                  : "Showing tasks assigned to you and your team"
+                : "Showing tasks assigned to you"}
+          </p>
+          <div className="flex items-center gap-2">
+            {canSeeTeam && (
+              <div className="flex rounded-lg bg-gray-100 p-0.5 text-xs">
+                {([
+                  ["MINE", "My tasks"],
+                  ["ALL", access?.superAdmin ? "All users" : "My team"],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    onClick={() => void setStoreScope(value)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-all duration-150 ${
+                      storeScope === value ? "bg-white text-gray-800 shadow-sm" : "text-gray-500"
+                    }`}
+                  >
+                    {label}
+                  </button>
                 ))}
               </div>
             )}
+            <CustomizeButton onClick={() => setCustomizing(true)} />
           </div>
         </div>
+
+        <DashboardWidgetGrid
+          items={gridItems}
+          render={renderWidget}
+          onCustomize={() => setCustomizing(true)}
+          cellClassName={(w) => (w.id === "team" ? "self-start" : undefined)}
+        />
       </div>
+
+      {customizing && <CustomizeWidgetsPanel widgets={widgets} onClose={() => setCustomizing(false)} />}
     </TaskopadShell>
   );
 }

@@ -41,10 +41,9 @@ export const LETTER_FIELDS: { key: string; label: string; auto: boolean; type?: 
   { key: "firstName", label: "First name", auto: true },
   { key: "designation", label: "Designation", auto: true },
   { key: "department", label: "Department", auto: true },
-  { key: "staffId", label: "Staff ID", auto: true },
   { key: "joiningDate", label: "Date of joining", auto: true, type: "date" },
   { key: "address", label: "Address", auto: true },
-  { key: "fatherName", label: "Father's name", auto: true },
+  { key: "fatherName", label: "Person's name", auto: true },
   { key: "monthlyCtc", label: "Monthly CTC", auto: true, type: "money" },
   { key: "annualCtc", label: "Annual CTC", auto: true, type: "money" },
   { key: "basic", label: "Basic (monthly)", auto: true, type: "money" },
@@ -189,7 +188,7 @@ Please acknowledge receipt of this letter.`,
     hint: "For bank / visa / loan",
     title: "SALARY CERTIFICATE",
     subject: "To whom it may concern",
-    body: `This is to certify that {{name}}, {{designation}} (Staff ID {{staffId}}), has been working with {{company}} since {{joiningDate}}.
+    body: `This is to certify that {{name}}, {{designation}}, has been working with {{company}} since {{joiningDate}}.
 
 Their present monthly cost to company is {{monthlyCtc}} ({{annualCtc}} per annum).
 
@@ -283,7 +282,6 @@ export const SAMPLE_LETTER_VALUES: Record<string, string> = {
   firstName: "Aniket",
   designation: "Site Engineer",
   department: "Civil",
-  staffId: "HT-0142",
   joiningDate: "1 June 2024",
   address: "12, Shanti Nagar, Rajkot, Gujarat 360005",
   fatherName: "Ramesh Rami",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SrNoTd, SrNoTh } from "@/components/SrNo";
 import { PayrollShell, PayrollEmpty } from "@/components/payroll/PayrollShell";
 import { Spinner } from "@/components/Spinner";
 import { LiveStaffMap } from "@/components/payroll/LiveStaffMap";
@@ -24,8 +25,8 @@ import {
   Settings2, Smartphone, Unlink, Users,
 } from "lucide-react";
 
-/** The map re-reads positions this often. Phones report every 1-5 minutes, so faster gains nothing. */
-const POLL_MS = 20_000;
+/** The map re-reads positions every second: a phone on the website sends one every second. */
+const POLL_MS = 1_000;
 
 // ---- Status: one word per person, shared by the map colours, the list and the filters ----
 
@@ -45,6 +46,7 @@ const STATE_TEXT: Record<TrackingState, string> = {
   PERMISSION_DENIED: "Location permission denied",
   PERMISSION_FOREGROUND_ONLY: "Tracks only while the app is open",
   LOCATION_OFF: "GPS turned off",
+  PAUSED: "Hitech closed or phone locked",
 };
 
 const FILTERS: { key: "all" | StatusKey; label: string }[] = [
@@ -92,7 +94,24 @@ function statusOf(r: LiveLocationApi, sites: LiveSite[], now: number): Status {
     r.trackingState && r.trackingState !== "TRACKING" && r.trackingState !== "STOPPED" ? STATE_TEXT[r.trackingState] : undefined;
   if (!r.trackingEnabled) return { key: "trackingoff", tone: "grey", label: "Tracking set to No" };
   if (r.trackingState === "PERMISSION_DENIED" || r.trackingState === "LOCATION_OFF") {
-    return { key: "trackingoff", tone: r.punchedIn ? "amber" : "grey", label: STATE_TEXT[r.trackingState] };
+    return {
+      key: "trackingoff",
+      tone: r.punchedIn ? "amber" : "grey",
+      label: STATE_TEXT[r.trackingState],
+      warning: r.punchedIn
+        ? r.trackingState === "LOCATION_OFF"
+          ? "GPS is off on their phone. The map goes live again within a second of turning it on."
+          : "They blocked location for Hitech. Ask them to allow Location for the site in the browser."
+        : undefined,
+    };
+  }
+  if (r.punchedIn && r.trackingState === "PAUSED") {
+    return {
+      key: "stale",
+      tone: "amber",
+      label: r.recordedAt ? `Paused · last ${ago(r.recordedAt, now)}` : STATE_TEXT.PAUSED,
+      warning: "Hitech was closed or the phone was locked, so the browser can't read the location. It goes live again the moment they open Hitech.",
+    };
   }
   if (!r.punchedIn) {
     return { key: "offshift", tone: "grey", label: r.outTime ? `Punched out at ${r.outTime}` : "Not punched in", warning: phoneProblem };
@@ -215,30 +234,41 @@ function MapTab({ onManage }: { onManage: () => void }) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [showOffShift, setShowOffShift] = useState(false);
 
-  const load = useCallback(
-    () =>
-      getLiveLocations()
-        .then((list) => {
-          setRows(list);
-          setError("");
-          setLoadedAt(Date.now());
-        })
-        .catch((err) => setError(err instanceof ApiError ? err.message : "Unable to load live locations."))
-        .finally(() => setLoading(false)),
-    [],
-  );
+  // Polled every second: never start a read while the last one is still on its way.
+  const loading$ = useRef(false);
+  const lastKey$ = useRef("");
+  const load = useCallback(async () => {
+    if (loading$.current) return;
+    loading$.current = true;
+    try {
+      const list = await getLiveLocations();
+      // Redraw only when something moved, so an open tooltip isn't closed every second.
+      const key = JSON.stringify(list);
+      if (key !== lastKey$.current) {
+        lastKey$.current = key;
+        setRows(list);
+      }
+      setError("");
+      setLoadedAt(Date.now());
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Unable to load live locations.");
+    } finally {
+      loading$.current = false;
+      setLoading(false);
+    }
+  }, []);
 
   // Poll while the tab is visible; catch up at once when it comes back.
   useEffect(() => {
-    void load();
+    const first = window.setTimeout(() => void load(), 0);
     const t = window.setInterval(() => { if (!document.hidden) void load(); }, POLL_MS);
     const onVisible = () => { if (!document.hidden) void load(); };
     document.addEventListener("visibilitychange", onVisible);
-    return () => { window.clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
+    return () => { window.clearTimeout(first); window.clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [load]);
 
   useEffect(() => {
-    const t = window.setInterval(() => setNow(Date.now()), 15_000);
+    const t = window.setInterval(() => setNow(Date.now()), 5_000);
     return () => window.clearInterval(t);
   }, []);
 
@@ -685,6 +715,7 @@ function TrackingTab({ canEdit }: { canEdit: boolean }) {
                       />
                     </th>
                   )}
+                  <SrNoTh className="px-2 py-2" />
                   <th className="px-4 py-2">Name</th>
                   <th className="px-4 py-2">Location tracking</th>
                   <th className="px-4 py-2">Phone</th>
@@ -695,9 +726,9 @@ function TrackingTab({ canEdit }: { canEdit: boolean }) {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {shown.length === 0 && (
-                  <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-gray-400">No one matches.</td></tr>
+                  <tr><td colSpan={8} className="px-4 py-8 text-center text-sm text-gray-400">No one matches.</td></tr>
                 )}
-                {shown.map((p) => (
+                {shown.map((p, i) => (
                   <tr key={p.userId} className="hover:bg-gray-50/60">
                     {canEdit && (
                       <td className="px-4 py-2">
@@ -709,6 +740,7 @@ function TrackingTab({ canEdit }: { canEdit: boolean }) {
                         />
                       </td>
                     )}
+                    <SrNoTd n={i + 1} className="px-2 py-2" />
                     <td className="px-4 py-2 font-medium text-gray-800">{p.name}</td>
                     <td className="px-4 py-2">
                       <div role="radiogroup" aria-label={`Location tracking for ${p.name}`} className="flex items-center gap-4">

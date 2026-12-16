@@ -24,6 +24,28 @@ export interface ReportData {
   rightAlignFrom?: number;
 }
 
+/**
+ * Whether a report gets the "Sr. No." column: one that lists staff (a "Staff" or employee "Name"
+ * column), unless it already numbers its rows (statutory registers start with "Sl", the ranking
+ * with "Rank"), is the bank's upload file (fixed columns) or a summary of components.
+ */
+export function hasSrNo(r: Pick<ReportData, "head">): boolean {
+  const first = r.head[0];
+  if (["Sl", "Rank", "Beneficiary", "Component", "Deduction"].includes(first)) return false;
+  return r.head.includes("Staff") || first === "Name";
+}
+
+/** The report with "Sr. No." as its first column (1, 2, 3 … in row order), for export. */
+export function withSrNo(r: ReportData): ReportData {
+  if (!hasSrNo(r)) return r;
+  return {
+    ...r,
+    head: ["Sr. No.", ...r.head],
+    rows: r.rows.map((row, i) => [i + 1, ...row]),
+    rightAlignFrom: r.rightAlignFrom == null ? undefined : r.rightAlignFrom + 1,
+  };
+}
+
 export interface ReportContext {
   /** Everyone on payroll. */
   members: UserResponse[];
@@ -125,7 +147,6 @@ function tally(ctx: ReportContext) {
 
 const nameOf = (ctx: ReportContext, id: number) => ctx.members.find((m) => m.id === id)?.fullName ?? `#${id}`;
 const deptOf = (m: UserResponse | undefined) => m?.departmentName ?? "—";
-const codeOf = (ctx: ReportContext, id: number) => ctx.profiles.get(id)?.details?.staffCode ?? String(id);
 const d = (v: string | null | undefined) => v ?? "—";
 
 function dateRange(ctx: ReportContext) {
@@ -159,9 +180,9 @@ export const REPORT_CATALOGUE: ReportCategory[] = [
           const t = tally(ctx);
           return {
             title: `Attendance Report — ${ctx.month}`,
-            head: ["Staff ID", "Staff", "Department", "Present", "Absent", "Half Day", "Paid Leave", "Unpaid Leave", "On Duty", "Week Off", "Payable Days", "OT (hrs)", "Fine (hrs)"],
-            rows: ctx.members.map((m) => { const x = t.get(m.id)!; return [codeOf(ctx, m.id), m.fullName, deptOf(m), x.p, x.a, x.hd, x.pl, x.l, x.od, x.wo, num(x.payable), num(x.ot), num(x.fineH)]; }),
-            rightAlignFrom: 3,
+            head: ["Staff", "Department", "Present", "Absent", "Half Day", "Paid Leave", "Unpaid Leave", "On Duty", "Week Off", "Payable Days", "OT (hrs)", "Fine (hrs)"],
+            rows: ctx.members.map((m) => { const x = t.get(m.id)!; return [m.fullName, deptOf(m), x.p, x.a, x.hd, x.pl, x.l, x.od, x.wo, num(x.payable), num(x.ot), num(x.fineH)]; }),
+            rightAlignFrom: 2,
           };
         },
       },
@@ -292,13 +313,13 @@ export const REPORT_CATALOGUE: ReportCategory[] = [
         name: "Staff Payroll Report", desc: "Complete payroll of all staff for the cycle",
         build: (ctx) => ({
           title: `Staff Payroll — ${ctx.month}`,
-          head: ["Staff ID", "Staff", "Staff Type", "Payable Days", "Gross", "OT", "Piece work", "One-off +", "PF", "ESIC", "PT", "Other", "Fines", "One-off −", "Advance", "Loan EMI", "Reimb.", "Net", "Status"],
+          head: ["Staff", "Staff Type", "Payable Days", "Gross", "OT", "Piece work", "One-off +", "PF", "ESIC", "PT", "Other", "Fines", "One-off −", "Advance", "Loan EMI", "Reimb.", "Net", "Status"],
           rows: ctx.payslips.map((s) => [
-            codeOf(ctx, s.userId), s.memberName, payGroupOf(ctx.profiles.get(s.userId)), num(s.payableDays), num(s.gross), num(s.otAmount), num(s.workAmount), num(s.variableEarnings),
+            s.memberName, payGroupOf(ctx.profiles.get(s.userId)), num(s.payableDays), num(s.gross), num(s.otAmount), num(s.workAmount), num(s.variableEarnings),
             num(s.pf), num(s.esic), num(s.pt), num(s.otherDeductions), num(s.fineAmount), num(s.variableDeductions), num(s.advanceDeduction), num(s.loanEmi), num(s.reimbursements), num(s.net),
             s.payStatus === "PAID" ? "Paid" : s.holdStatus ?? "Unpaid",
           ]),
-          rightAlignFrom: 3,
+          rightAlignFrom: 2,
         }),
       },
       {
@@ -434,11 +455,11 @@ export const REPORT_CATALOGUE: ReportCategory[] = [
         name: "Register of Employees (Form A)", desc: "Statutory register of employee details",
         build: (ctx) => ({
           title: "Register of Employees (Form A)",
-          head: ["Sl", "Staff ID", "Name", "Gender", "Father's Name", "Date of Birth", "Designation", "Date of Joining", "UAN", "ESI No", "PAN", "Address"],
+          head: ["Sl", "Name", "Gender", "Person's Name", "Date of Birth", "Designation", "Date of Joining", "UAN", "ESI No", "PAN", "Address"],
           rows: ctx.members.map((m, i) => {
             const p = ctx.profiles.get(m.id);
             const x = p?.details;
-            return [i + 1, codeOf(ctx, m.id), m.fullName, d(x?.gender), d(x?.fatherName), d(x?.dateOfBirth), d(p?.designation), d(p?.joiningDate), d(x?.uan), d(x?.esiNumber), d(p?.pan), d(x?.permanentAddress ?? x?.currentAddress)];
+            return [i + 1, m.fullName, d(x?.gender), d(x?.fatherName), d(x?.dateOfBirth), d(p?.designation), d(p?.joiningDate), d(x?.uan), d(x?.esiNumber), d(p?.pan), d(x?.permanentAddress ?? x?.currentAddress)];
           }),
         }),
       },
@@ -520,10 +541,10 @@ export const REPORT_CATALOGUE: ReportCategory[] = [
         name: "Staff Details", desc: "Personal details of all staff",
         build: (ctx) => ({
           title: "Staff Details",
-          head: ["Staff ID", "Name", "Email", "Phone", "Department", "Designation", "Staff Type", "Gender", "DOB", "Blood Group", "Emergency Contact", "Status"],
+          head: ["Name", "Email", "Phone", "Department", "Designation", "Staff Type", "Gender", "DOB", "Blood Group", "Emergency Contact", "Status"],
           rows: ctx.members.map((m) => {
             const p = ctx.profiles.get(m.id); const x = p?.details;
-            return [codeOf(ctx, m.id), m.fullName, d(m.email), d(m.phoneNumber), deptOf(m), d(p?.designation), payGroupOf(p), d(x?.gender), d(x?.dateOfBirth), d(x?.bloodGroup), d(x?.emergencyContact), x?.staffStatus === "DEACTIVATED" ? "Deactivated" : "Active"];
+            return [m.fullName, d(m.email), d(m.phoneNumber), deptOf(m), d(p?.designation), payGroupOf(p), d(x?.gender), d(x?.dateOfBirth), d(x?.bloodGroup), d(x?.emergencyContact), x?.staffStatus === "DEACTIVATED" ? "Deactivated" : "Active"];
           }),
         }),
       },

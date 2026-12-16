@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { readSheetGrid } from "@/lib/sheetGrid";
 import { Modal } from "@/components/Modal";
 import { Spinner } from "@/components/Spinner";
 import { ApiError, bulkEditAttendance } from "@/lib/api";
@@ -10,7 +11,7 @@ import { exportRowsToXlsx } from "@/lib/vyaparExport";
 import { Download, FileUp } from "lucide-react";
 
 const CODES = Object.keys(ATTENDANCE_META) as AttendanceCodeApi[];
-const HEAD = ["Staff ID", "Name", "Email", "Date (YYYY-MM-DD)", "Status (P/A/HD/PL/L/OD/WO/H)", "In (HH:MM)", "Out (HH:MM)", "OT hours", "Note"];
+const HEAD = ["Name", "Email", "Date (YYYY-MM-DD)", "Status (P/A/HD/PL/L/OD/WO/H)", "In (HH:MM)", "Out (HH:MM)", "OT hours", "Note"];
 
 interface ParsedRow {
   line: number;
@@ -21,9 +22,12 @@ interface ParsedRow {
 
 /**
  * PagarBook's "Bulk Add Attendance": 1) download the XLSX template (one row per staff for the day),
- * 2) fill it in, 3) upload. Rows are matched to staff by ID or email, validated, previewed, and
+ * 2) fill it in, 3) upload. Rows are matched to staff by email (or name), validated, previewed, and
  * written in one call.
  */
+/** A leading serial-number column ("Sr. No.", "S.No.", "Sl", "#"), which an import skips. */
+const SERIAL_HEADER = /^(sr\.?\s*no\.?|s\.?\s*no\.?|sl\.?(\s*no\.?)?|serial(\s*no\.?)?|#)$/;
+
 export function AttendanceImportDialog({
   members,
   defaultDate,
@@ -43,7 +47,7 @@ export function AttendanceImportDialog({
     exportRowsToXlsx(
       `attendance-template-${defaultDate}`,
       HEAD,
-      members.map((m) => [m.id, m.fullName, m.email ?? "", defaultDate, "P", "", "", "", ""]),
+      members.map((m) => [m.fullName, m.email ?? "", defaultDate, "P", "", "", "", ""]),
     );
   }
 
@@ -51,33 +55,40 @@ export function AttendanceImportDialog({
     setError("");
     if (file.size > 20 * 1024 * 1024) { setError("Maximum upload size is 20 MB."); return; }
     try {
-      const XLSX = await import("xlsx");
-      const book = XLSX.read(await file.arrayBuffer(), { type: "array" });
-      const sheet = book.Sheets[book.SheetNames[0]];
-      const grid = XLSX.utils.sheet_to_json<(string | number)[]>(sheet, { header: 1, raw: false, blankrows: false });
-      const headerAt = grid.findIndex((r) => String(r[0] ?? "").toLowerCase().includes("staff id"));
+      // Dates come back as YYYY-MM-DD whether the file is CSV or Excel.
+      const grid = await readSheetGrid(file);
+      const first = (r: (string | number)[]) => String(r[0] ?? "").trim().toLowerCase();
+      const headerAt = grid.findIndex((r) => /staff id|name/.test(first(r)) || SERIAL_HEADER.test(first(r)));
+      // A sheet may start with a "Sr. No." column (our exports do), or the "Staff ID" column of older
+      // templates; skip it so those sheets still import.
+      const lead = grid[headerAt] ? first(grid[headerAt]) : "";
+      const skip = lead.includes("staff id") || SERIAL_HEADER.test(lead) ? 1 : 0;
       const body = grid.slice(headerAt + 1);
-      const byId = new Map(members.map((m) => [String(m.id), m]));
       const byEmail = new Map(members.filter((m) => m.email).map((m) => [m.email!.toLowerCase(), m]));
-      setRows(body.map((r, i) => {
+      // Names match only when exactly one member has that name.
+      const nameCount = new Map<string, number>();
+      for (const m of members) nameCount.set(m.fullName.trim().toLowerCase(), (nameCount.get(m.fullName.trim().toLowerCase()) ?? 0) + 1);
+      const byName = new Map(members.filter((m) => nameCount.get(m.fullName.trim().toLowerCase()) === 1).map((m) => [m.fullName.trim().toLowerCase(), m]));
+      setRows(body.map((row, i) => {
+        const r = row.slice(skip);
         const line = headerAt + i + 2;
-        const member = byId.get(String(r[0] ?? "").trim()) ?? byEmail.get(String(r[2] ?? "").trim().toLowerCase());
-        const label = member?.fullName ?? String(r[1] ?? `Row ${line}`);
-        if (!member) return { line, label, error: "No staff with this ID / email" };
-        const date = String(r[3] ?? "").trim();
+        const member = byEmail.get(String(r[1] ?? "").trim().toLowerCase()) ?? byName.get(String(r[0] ?? "").trim().toLowerCase());
+        const label = member?.fullName ?? String(r[0] ?? `Row ${line}`);
+        if (!member) return { line, label, error: "No staff with this email / name" };
+        const date = String(r[2] ?? "").trim();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { line, label, error: `Date "${date}" is not YYYY-MM-DD` };
-        const code = String(r[4] ?? "").trim().toUpperCase() as AttendanceCodeApi;
-        if (!CODES.includes(code)) return { line, label, error: `Unknown status "${r[4] ?? ""}"` };
+        const code = String(r[3] ?? "").trim().toUpperCase() as AttendanceCodeApi;
+        if (!CODES.includes(code)) return { line, label, error: `Unknown status "${r[3] ?? ""}"` };
         const time = (v: unknown) => {
           const t = String(v ?? "").trim();
           return /^\d{1,2}:\d{2}$/.test(t) ? t.padStart(5, "0") : undefined;
         };
         const b: AttendanceEditRequestBody = { userId: member.id, date, code };
-        const inT = time(r[5]); const outT = time(r[6]);
+        const inT = time(r[4]); const outT = time(r[5]);
         if (inT) b.inTime = inT;
         if (outT) b.outTime = outT;
-        if (r[7] !== undefined && String(r[7]).trim() !== "") b.overtimeHours = Number(r[7]) || 0;
-        if (r[8]) b.note = String(r[8]).trim();
+        if (r[6] !== undefined && String(r[6]).trim() !== "") b.overtimeHours = Number(r[6]) || 0;
+        if (r[7]) b.note = String(r[7]).trim();
         return { line, label, body: b };
       }));
     } catch {

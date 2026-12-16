@@ -6,7 +6,8 @@ import { useAuthStore } from "@/lib/authStore";
 import { useMyProfile } from "@/lib/usePayrollLive";
 import { categoryConfig } from "@/lib/payrollConfig";
 import { inr } from "@/lib/format";
-import { Banknote, BadgeIndianRupee, IdCard, ShieldCheck, UserRound } from "lucide-react";
+import { Banknote, BadgeIndianRupee, Gift, IdCard, ShieldCheck, UserRound } from "lucide-react";
+import Link from "next/link";
 
 /** My Profile — the signed-in employee's own record (real payroll profile: salary, statutory, bank). */
 export default function MyProfilePage() {
@@ -89,6 +90,14 @@ export default function MyProfilePage() {
           <Row label="IFSC" value={profile.ifsc ?? "—"} mono />
           <Row label="Bank" value={profile.bankName ?? "—"} />
         </Card>
+
+        <Link href="/payroll/me/greetings" className="flex items-center justify-between rounded-xl border border-gray-200 bg-white p-5 hover:border-brand-accent">
+          <span className="flex items-center gap-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-cyan-50 text-brand-accent"><Gift size={16} /></span>
+            <span className="text-sm font-semibold text-gray-800">My Greetings</span>
+          </span>
+          <span className="text-xs text-brand-accent">Open →</span>
+        </Link>
 
         <p className="text-center text-[11px] text-gray-400">To update these details, contact your HR / admin.</p>
       </div>

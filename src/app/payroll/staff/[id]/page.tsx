@@ -141,7 +141,7 @@ export default function StaffProfilePage() {
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-lg font-semibold text-gray-800">{member.fullName}</h2>
             <p className="text-xs text-gray-500">
-              ID {profile?.details?.staffCode ?? `#${member.id}`} | {profile ? `${categoryConfig(profile.category).title.toUpperCase()} (${payGroupOf(profile)})` : "Payroll not set up"}
+              {profile ? `${categoryConfig(profile.category).title.toUpperCase()} (${payGroupOf(profile)})` : "Payroll not set up"}
               {inactive && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600">Deactivated</span>}
               {profile?.details?.exitDate && <span className="ml-2 rounded bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-700">Exited {profile.details.exitDate}</span>}
             </p>

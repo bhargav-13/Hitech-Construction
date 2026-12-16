@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
-import type { ReportData } from "@/lib/payrollReports";
+import { hasSrNo, type ReportData } from "@/lib/payrollReports";
+import { SrNoTd, SrNoTh } from "@/components/SrNo";
 
 /** Rows shown on screen; the download always carries every row. */
 export const PREVIEW_ROW_CAP = 200;
@@ -18,6 +19,8 @@ export function ReportTable({ report }: { report: Pick<ReportData, "head" | "row
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
   const right = report.rightAlignFrom ?? report.head.length;
+  // Staff reports number their rows as shown, after filtering and sorting.
+  const numbered = hasSrNo(report);
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase();
     const list = t ? report.rows.filter((r) => r.some((c) => String(c).toLowerCase().includes(t))) : report.rows;
@@ -42,6 +45,7 @@ export function ReportTable({ report }: { report: Pick<ReportData, "head" | "row
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50 text-left text-[11px] font-medium uppercase tracking-wide text-gray-500">
+              {numbered && <SrNoTh className="px-3 py-2" />}
               {report.head.map((h, i) => (
                 <th key={`${h}-${i}`} className={`px-3 py-2 ${i >= right ? "text-right" : ""}`}>
                   <button type="button" onClick={() => click(i)} className={`inline-flex items-center gap-1 uppercase hover:text-gray-700 ${sort?.col === i ? "text-brand-accent" : ""}`}>
@@ -55,6 +59,7 @@ export function ReportTable({ report }: { report: Pick<ReportData, "head" | "row
           <tbody>
             {shown.map((row, i) => (
               <tr key={i} className="border-b border-gray-50 last:border-b-0 even:bg-gray-50/40">
+                {numbered && <SrNoTd n={i + 1} />}
                 {row.map((cell, j) => <td key={j} className={`whitespace-nowrap px-3 py-2 ${j >= right ? "text-right tabular-nums" : "text-gray-700"}`}>{cell}</td>)}
               </tr>
             ))}

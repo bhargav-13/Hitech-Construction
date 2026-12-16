@@ -25,7 +25,8 @@ export function useRolesAndUsers(): { roles: RoleResponse[]; users: UserResponse
         const [r, u] = await Promise.all([api.getRoles().catch(() => []), api.getUsers(0, 200).catch(() => ({ content: [] as UserResponse[], page: 0, size: 0, totalElements: 0, totalPages: 0 }))]);
         if (!cancelled) {
           setRoles(r);
-          setUsers(u.content);
+          // An inactive member is hidden everywhere until made Active again — not offered to link or pick.
+          setUsers(u.content.filter((x) => !x.isInactive));
         }
       } finally {
         if (!cancelled) setLoading(false);

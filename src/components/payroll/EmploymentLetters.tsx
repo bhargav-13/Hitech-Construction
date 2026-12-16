@@ -182,7 +182,6 @@ function autoValues(member: UserResponse, profile: PayrollProfileResponse | null
     firstName: member.fullName.split(/\s+/)[0] ?? member.fullName,
     designation: profile?.designation ?? "",
     department: member.departmentName ?? "",
-    staffId: d?.staffCode ?? "",
     joiningDate: letterDate(profile?.joiningDate),
     address: d?.currentAddress || d?.permanentAddress || "",
     fatherName: d?.fatherName ?? "",

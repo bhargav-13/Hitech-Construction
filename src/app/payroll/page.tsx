@@ -1,5 +1,6 @@
 "use client";
 
+import { getCelebrations } from "@/lib/greetingsApi";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -21,6 +22,9 @@ import { PayrollShell, StatCard } from "@/components/payroll/PayrollShell";
 import { MyPayrollHome } from "@/components/payroll/self/MyPayrollHome";
 import { DatePicker } from "@/components/DatePicker";
 import { Spinner } from "@/components/Spinner";
+import { useWidgetLayout, type WidgetDef } from "@/lib/dashboardWidgets";
+import { CustomizeButton, DashboardWidgetGrid } from "@/components/DashboardWidgetGrid";
+import { CustomizeWidgetsPanel } from "@/components/CustomizeWidgetsPanel";
 import { usePayrollAccess } from "@/lib/payrollApi";
 import { useCan } from "@/lib/permissions";
 import { useMuster } from "@/lib/usePayrollLive";
@@ -83,6 +87,22 @@ export default function PayrollLanding() {
  * screen reads the month: a split donut, a daily trend, a department bar chart and three ranked
  * lists that name the people a payroll admin actually has to chase.
  */
+/** The Payroll (attendance) dashboard's widgets, in their default order and width (Customize). */
+const PAYROLL_WIDGETS: WidgetDef[] = [
+  { id: "kpis", label: "Day counts", span: "full" },
+  { id: "celebrations", label: "Celebrations · next 7 days", span: "third" },
+  { id: "joinees", label: "New Joinees · this month", span: "third" },
+  { id: "waiting", label: "Waiting for you", span: "third" },
+  { id: "split", label: "Split on the day", span: "third" },
+  { id: "trend", label: "Daily trend", span: "two-thirds" },
+  { id: "month", label: "Month so far", span: "full" },
+  { id: "deptchart", label: "Department-wise chart", span: "half" },
+  { id: "depttable", label: "Department-wise Attendance", span: "half" },
+  { id: "absent", label: "Most absent this month", span: "third" },
+  { id: "overtime", label: "Most overtime this month", span: "third" },
+  { id: "missed", label: "Missed punch-outs", span: "third" },
+];
+
 function AdminAttendanceDashboard() {
   const [date, setDate] = useState(iso(new Date()));
   /** The attendance board for the selected day, filtered to one kind of row. */
@@ -257,6 +277,225 @@ function AdminAttendanceDashboard() {
   // A share of the roster, so "42 present" reads as "of 60".
   const attendanceRate = active.length > 0 ? Math.round(((totals.present + totals.halfDay * 0.5) / active.length) * 100) : 0;
 
+  // Customize: which widgets show, in what order — per person (PLAN-dashboard-customize.md).
+  const widgets = useWidgetLayout("payroll", PAYROLL_WIDGETS);
+  const [customizing, setCustomizing] = useState(false);
+  const todo = useThingsToDo();
+
+  /** One widget's content (Customize decides which show, and in what order). */
+  const renderWidget = (id: string): React.ReactNode => {
+    switch (id) {
+      case "kpis":
+        return (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <StatCard label="On roll" value={active.length} accent="cyan" icon={Users} hint={notOnPayroll > 0 ? `${notOnPayroll} not on payroll` : undefined} href="/payroll/staff" />
+          <StatCard label="Present" value={totals.present} accent="green" icon={CircleCheck} hint={`${attendanceRate}% of roster`} href={att("present")} />
+          <StatCard label="Absent" value={totals.absent} accent="rose" icon={CircleX} href={att("absent")} />
+          <StatCard label="Half Day" value={totals.halfDay} accent="amber" icon={Clock} href={att("half")} />
+          <StatCard label="On Leave" value={totals.paidLeave} accent="blue" icon={Plane} href={att("leave")} />
+          <StatCard label="Not Marked" value={totals.notMarked} accent="gray" icon={TimerReset} hint="Needs marking" href={att("unmarked")} />
+          <StatCard label="Punched In" value={totals.punchedIn} accent="cyan" icon={LogIn} href={att("punched")} />
+          <StatCard label="Punched Out" value={totals.punchedOut} accent="cyan" icon={LogOut} href={att("punched")} />
+          <StatCard label="Missed Punch-Out" value={totals.missedPunchOut} accent="amber" icon={TriangleAlert} hint="Counts as half a day" href={att("punched")} />
+          <StatCard label="Week Off" value={totals.weekOff} accent="gray" href={att("all")} />
+          <StatCard label="Overtime Hrs" value={totals.overtime.toFixed(1)} accent="green" icon={TimerReset} href={att("ot")} />
+          <StatCard label="Fine Hrs" value={totals.fine.toFixed(1)} accent="rose" icon={TriangleAlert} href={att("fine")} />
+        </div>
+        );
+      case "celebrations":
+        if (!todo) return null;
+        return (
+        <Panel title="Celebrations · next 7 days">
+          {todo.celebrations.length === 0 ? <p className="text-sm text-gray-400">No celebrations in upcoming days.</p> : (
+            <ul className="space-y-1 text-sm text-gray-700">{todo.celebrations.map((c) => <li key={c}>{c}</li>)}</ul>
+          )}
+        </Panel>
+        );
+      case "joinees":
+        if (!todo) return null;
+        return (
+        <Panel title="New Joinees · this month">
+          {todo.joinees.length === 0 ? <p className="text-sm text-gray-400">No new joinees this month.</p> : (
+            <ul className="space-y-1 text-sm text-gray-700">{todo.joinees.map((c) => <li key={c}>{c}</li>)}</ul>
+          )}
+        </Panel>
+        );
+      case "waiting":
+        if (!todo) return null;
+        return (
+        <Panel title="Waiting for you">
+          <div className="space-y-1.5 text-sm">
+            <Link href="/payroll/leave" className="flex justify-between rounded-lg bg-gray-50 px-3 py-1.5 hover:bg-cyan-50"><span>Leave requests</span><b>{todo.leave}</b></Link>
+            <Link href="/payroll/reimbursements" className="flex justify-between rounded-lg bg-gray-50 px-3 py-1.5 hover:bg-cyan-50"><span>Expense claims</span><b>{todo.claims}</b></Link>
+            <Link href="/payroll/run" className="flex justify-between rounded-lg bg-gray-50 px-3 py-1.5 hover:bg-cyan-50"><span>Process this month&apos;s payroll</span><span className="text-brand-accent">Open →</span></Link>
+          </div>
+        </Panel>
+        );
+      case "split":
+        if (loading) return null;
+        return (
+        <Panel title={`Split on ${date}`}>
+          {daySplit.length === 0 ? (
+            <EmptyChart hint="Nothing marked for this day yet." />
+          ) : (
+            <ResponsiveContainer width="100%" height={230}>
+              <PieChart>
+                <Pie data={daySplit} dataKey="value" nameKey="name" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
+                  {daySplit.map((d) => (
+                    <Cell key={d.code} fill={CODE_COLOR[d.code]} />
+                  ))}
+                </Pie>
+                <Tooltip contentStyle={TOOLTIP_STYLE} />
+                <Legend verticalAlign="bottom" height={28} iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+              </PieChart>
+            </ResponsiveContainer>
+          )}
+        </Panel>
+        );
+      case "trend":
+        if (loading) return null;
+        return (
+        <Panel title={`Daily trend · ${monthLabel}`}>
+          {monthStats.markedDays === 0 ? (
+            <EmptyChart hint="No attendance marked this month yet." />
+          ) : (
+            <ResponsiveContainer width="100%" height={230}>
+              <LineChart data={trend} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                <XAxis dataKey="day" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} interval={1} />
+                <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => `Day ${d}`} />
+                <Legend verticalAlign="top" height={24} iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="P" name="Present" stroke={CODE_COLOR.P} strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="A" name="Absent" stroke={CODE_COLOR.A} strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="HD" name="Half day" stroke={CODE_COLOR.HD} strokeWidth={2} dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </Panel>
+        );
+      case "month":
+        if (loading) return null;
+        return (
+        <Panel title={`${monthLabel} so far`}>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+            <Mini label="Present days" value={monthStats.present} tone="text-emerald-600" />
+            <Mini label="Absent days" value={monthStats.absent} tone="text-rose-600" />
+            <Mini label="Half days" value={monthStats.halfDay} tone="text-amber-600" />
+            <Mini label="Leave days" value={monthStats.paidLeave} tone="text-blue-600" />
+            <Mini label="Week offs" value={monthStats.weekOff} tone="text-slate-500" />
+            <Mini label="Overtime hrs" value={monthStats.overtime.toFixed(1)} tone="text-emerald-600" />
+            <Mini label="Missed punch-outs" value={monthStats.missedPunchOut} tone="text-amber-600" />
+          </div>
+        </Panel>
+        );
+      case "deptchart":
+        if (loading) return null;
+        return (
+        <Panel title={`Department-wise · ${date}`}>
+          {byDept.length === 0 ? (
+            <EmptyChart hint="No members on payroll yet." />
+          ) : (
+            <ResponsiveContainer width="100%" height={Math.max(200, byDept.length * 38)}>
+              <BarChart data={byDept} layout="vertical" margin={{ top: 4, right: 12, left: 8, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
+                <XAxis type="number" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} allowDecimals={false} />
+                <YAxis type="category" dataKey="dept" width={110} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "#f8fafc" }} />
+                <Legend verticalAlign="top" height={24} iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="P" name="Present" stackId="a" fill={CODE_COLOR.P} radius={[0, 0, 0, 0]} />
+                <Bar dataKey="HD" name="Half day" stackId="a" fill={CODE_COLOR.HD} />
+                <Bar dataKey="A" name="Absent" stackId="a" fill={CODE_COLOR.A} />
+                <Bar dataKey="NM" name="Not marked" stackId="a" fill={CODE_COLOR.NM} radius={[0, 4, 4, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
+        </Panel>
+        );
+      case "depttable":
+        if (loading) return null;
+        return (
+        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+          <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
+            <h3 className="text-sm font-semibold text-gray-800">Department-wise Attendance</h3>
+            <Link href="/payroll/attendance" className="text-xs font-medium text-brand-accent hover:underline">
+              Open the muster →
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
+                  <th className="px-4 py-2 font-medium">Department</th>
+                  <Th>P</Th>
+                  <Th>A</Th>
+                  <Th>NM</Th>
+                  <Th>HD</Th>
+                  <Th>OT</Th>
+                  <Th>F</Th>
+                  <Th>L</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {byDept.length === 0 ? (
+                  <tr><td colSpan={8} className="px-4 py-6 text-center text-sm text-gray-400">No members on payroll yet.</td></tr>
+                ) : byDept.map((c) => (
+                  <tr key={c.dept} className="border-b border-gray-50 last:border-b-0 hover:bg-cyan-50/40">
+                    <td className="px-4 py-2.5 font-medium text-gray-700">{c.dept}</td>
+                    <Td className="text-emerald-600">{c.P}</Td>
+                    <Td className="text-rose-600">{c.A}</Td>
+                    <Td className="text-gray-400">{c.NM}</Td>
+                    <Td className="text-amber-600">{c.HD}</Td>
+                    <Td>{c.OT}</Td>
+                    <Td className="text-rose-500">{c.F}</Td>
+                    <Td className="text-blue-600">{c.L}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        );
+      case "absent":
+        if (loading) return null;
+        return (
+        <RankList
+          title="Most absent this month"
+          icon={CircleX}
+          empty="Nobody was marked absent."
+          rows={monthStats.topAbsent.map((p) => ({
+            href: `/payroll/attendance/${p.userId}`,
+            name: p.name,
+            value: `${p.absent}A${p.halfDay ? ` · ${p.halfDay}HD` : ""}`,
+            tone: "text-rose-600",
+          }))}
+        />
+        );
+      case "overtime":
+        if (loading) return null;
+        return (
+        <RankList
+          title="Most overtime this month"
+          icon={TrendingUp}
+          empty="No overtime logged."
+          rows={monthStats.topOvertime.map((p) => ({ href: `/payroll/attendance/${p.userId}`, name: p.name, value: `${p.overtime.toFixed(1)} hrs`, tone: "text-emerald-600" }))}
+        />
+        );
+      case "missed":
+        if (loading) return null;
+        return (
+        <RankList
+          title="Missed punch-outs"
+          icon={TriangleAlert}
+          empty="Every punch pair is complete."
+          rows={monthStats.topMissed.map((p) => ({ href: `/payroll/attendance/${p.userId}`, name: p.name, value: `${p.missedPunchOut} day${p.missedPunchOut === 1 ? "" : "s"}`, tone: "text-amber-600" }))}
+        />
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <PayrollShell>
       <div className="space-y-5">
@@ -277,181 +516,27 @@ function AdminAttendanceDashboard() {
             >
               <CalendarDays size={15} /> Mark Attendance
             </Link>
+            <CustomizeButton onClick={() => setCustomizing(true)} />
           </div>
         </div>
 
         {error && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</div>}
 
-        {/* ---- The selected day ---- */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <StatCard label="On roll" value={active.length} accent="cyan" icon={Users} hint={notOnPayroll > 0 ? `${notOnPayroll} not on payroll` : undefined} href="/payroll/staff" />
-          <StatCard label="Present" value={totals.present} accent="green" icon={CircleCheck} hint={`${attendanceRate}% of roster`} href={att("present")} />
-          <StatCard label="Absent" value={totals.absent} accent="rose" icon={CircleX} href={att("absent")} />
-          <StatCard label="Half Day" value={totals.halfDay} accent="amber" icon={Clock} href={att("half")} />
-          <StatCard label="On Leave" value={totals.paidLeave} accent="blue" icon={Plane} href={att("leave")} />
-          <StatCard label="Not Marked" value={totals.notMarked} accent="gray" icon={TimerReset} hint="Needs marking" href={att("unmarked")} />
-          <StatCard label="Punched In" value={totals.punchedIn} accent="cyan" icon={LogIn} href={att("punched")} />
-          <StatCard label="Punched Out" value={totals.punchedOut} accent="cyan" icon={LogOut} href={att("punched")} />
-          <StatCard label="Missed Punch-Out" value={totals.missedPunchOut} accent="amber" icon={TriangleAlert} hint="Counts as half a day" href={att("punched")} />
-          <StatCard label="Week Off" value={totals.weekOff} accent="gray" href={att("all")} />
-          <StatCard label="Overtime Hrs" value={totals.overtime.toFixed(1)} accent="green" icon={TimerReset} href={att("ot")} />
-          <StatCard label="Fine Hrs" value={totals.fine.toFixed(1)} accent="rose" icon={TriangleAlert} href={att("fine")} />
-        </div>
+        <DashboardWidgetGrid
+          items={widgets.visible()}
+          render={renderWidget}
+          onCustomize={() => setCustomizing(true)}
+        />
 
-        <ThingsToDo />
-
-        {loading ? (
+        {/* The charts below the day's counts wait for the month's attendance. */}
+        {loading && (
           <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white py-16 text-sm text-gray-400">
             <Spinner size={16} className="text-brand-accent" /> Loading…
           </div>
-        ) : (
-          <>
-            {/* ---- Day split + month trend ---- */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <Panel title={`Split on ${date}`}>
-                {daySplit.length === 0 ? (
-                  <EmptyChart hint="Nothing marked for this day yet." />
-                ) : (
-                  <ResponsiveContainer width="100%" height={230}>
-                    <PieChart>
-                      <Pie data={daySplit} dataKey="value" nameKey="name" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="none">
-                        {daySplit.map((d) => (
-                          <Cell key={d.code} fill={CODE_COLOR[d.code]} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
-                      <Legend verticalAlign="bottom" height={28} iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                )}
-              </Panel>
-
-              <Panel title={`Daily trend · ${monthLabel}`} className="lg:col-span-2">
-                {monthStats.markedDays === 0 ? (
-                  <EmptyChart hint="No attendance marked this month yet." />
-                ) : (
-                  <ResponsiveContainer width="100%" height={230}>
-                    <LineChart data={trend} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                      <XAxis dataKey="day" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} interval={1} />
-                      <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} allowDecimals={false} />
-                      <Tooltip contentStyle={TOOLTIP_STYLE} labelFormatter={(d) => `Day ${d}`} />
-                      <Legend verticalAlign="top" height={24} iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-                      <Line type="monotone" dataKey="P" name="Present" stroke={CODE_COLOR.P} strokeWidth={2} dot={false} />
-                      <Line type="monotone" dataKey="A" name="Absent" stroke={CODE_COLOR.A} strokeWidth={2} dot={false} />
-                      <Line type="monotone" dataKey="HD" name="Half day" stroke={CODE_COLOR.HD} strokeWidth={2} dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                )}
-              </Panel>
-            </div>
-
-            {/* ---- Month to date ---- */}
-            <Panel title={`${monthLabel} so far`}>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-                <Mini label="Present days" value={monthStats.present} tone="text-emerald-600" />
-                <Mini label="Absent days" value={monthStats.absent} tone="text-rose-600" />
-                <Mini label="Half days" value={monthStats.halfDay} tone="text-amber-600" />
-                <Mini label="Leave days" value={monthStats.paidLeave} tone="text-blue-600" />
-                <Mini label="Week offs" value={monthStats.weekOff} tone="text-slate-500" />
-                <Mini label="Overtime hrs" value={monthStats.overtime.toFixed(1)} tone="text-emerald-600" />
-                <Mini label="Missed punch-outs" value={monthStats.missedPunchOut} tone="text-amber-600" />
-              </div>
-            </Panel>
-
-            {/* ---- Department-wise (chart + table) ---- */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              <Panel title={`Department-wise · ${date}`}>
-                {byDept.length === 0 ? (
-                  <EmptyChart hint="No members on payroll yet." />
-                ) : (
-                  <ResponsiveContainer width="100%" height={Math.max(200, byDept.length * 38)}>
-                    <BarChart data={byDept} layout="vertical" margin={{ top: 4, right: 12, left: 8, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" horizontal={false} />
-                      <XAxis type="number" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} allowDecimals={false} />
-                      <YAxis type="category" dataKey="dept" width={110} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
-                      <Tooltip contentStyle={TOOLTIP_STYLE} cursor={{ fill: "#f8fafc" }} />
-                      <Legend verticalAlign="top" height={24} iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-                      <Bar dataKey="P" name="Present" stackId="a" fill={CODE_COLOR.P} radius={[0, 0, 0, 0]} />
-                      <Bar dataKey="HD" name="Half day" stackId="a" fill={CODE_COLOR.HD} />
-                      <Bar dataKey="A" name="Absent" stackId="a" fill={CODE_COLOR.A} />
-                      <Bar dataKey="NM" name="Not marked" stackId="a" fill={CODE_COLOR.NM} radius={[0, 4, 4, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                )}
-              </Panel>
-
-              <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-                <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
-                  <h3 className="text-sm font-semibold text-gray-800">Department-wise Attendance</h3>
-                  <Link href="/payroll/attendance" className="text-xs font-medium text-brand-accent hover:underline">
-                    Open the muster →
-                  </Link>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[560px] border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
-                        <th className="px-4 py-2 font-medium">Department</th>
-                        <Th>P</Th>
-                        <Th>A</Th>
-                        <Th>NM</Th>
-                        <Th>HD</Th>
-                        <Th>OT</Th>
-                        <Th>F</Th>
-                        <Th>L</Th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {byDept.length === 0 ? (
-                        <tr><td colSpan={8} className="px-4 py-6 text-center text-sm text-gray-400">No members on payroll yet.</td></tr>
-                      ) : byDept.map((c) => (
-                        <tr key={c.dept} className="border-b border-gray-50 last:border-b-0 hover:bg-cyan-50/40">
-                          <td className="px-4 py-2.5 font-medium text-gray-700">{c.dept}</td>
-                          <Td className="text-emerald-600">{c.P}</Td>
-                          <Td className="text-rose-600">{c.A}</Td>
-                          <Td className="text-gray-400">{c.NM}</Td>
-                          <Td className="text-amber-600">{c.HD}</Td>
-                          <Td>{c.OT}</Td>
-                          <Td className="text-rose-500">{c.F}</Td>
-                          <Td className="text-blue-600">{c.L}</Td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-
-            {/* ---- Who to chase ---- */}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <RankList
-                title="Most absent this month"
-                icon={CircleX}
-                empty="Nobody was marked absent."
-                rows={monthStats.topAbsent.map((p) => ({
-                  href: `/payroll/attendance/${p.userId}`,
-                  name: p.name,
-                  value: `${p.absent}A${p.halfDay ? ` · ${p.halfDay}HD` : ""}`,
-                  tone: "text-rose-600",
-                }))}
-              />
-              <RankList
-                title="Most overtime this month"
-                icon={TrendingUp}
-                empty="No overtime logged."
-                rows={monthStats.topOvertime.map((p) => ({ href: `/payroll/attendance/${p.userId}`, name: p.name, value: `${p.overtime.toFixed(1)} hrs`, tone: "text-emerald-600" }))}
-              />
-              <RankList
-                title="Missed punch-outs"
-                icon={TriangleAlert}
-                empty="Every punch pair is complete."
-                rows={monthStats.topMissed.map((p) => ({ href: `/payroll/attendance/${p.userId}`, name: p.name, value: `${p.missedPunchOut} day${p.missedPunchOut === 1 ? "" : "s"}`, tone: "text-amber-600" }))}
-              />
-            </div>
-          </>
         )}
       </div>
+
+      {customizing && <CustomizeWidgetsPanel widgets={widgets} onClose={() => setCustomizing(false)} />}
     </PayrollShell>
   );
 }
@@ -464,20 +549,21 @@ const TOOLTIP_STYLE = {
 } as const;
 
 /**
- * PagarBook's "Things to do": celebrations in the next 7 days (birthdays from the staff profile,
+ * PagarBook's "Things to do" (three widgets on the dashboard): celebrations in the next 7 days (birthdays from the staff profile,
  * work anniversaries from the joining date), this month's new joinees and approvals waiting.
  */
-function ThingsToDo() {
+function useThingsToDo() {
   const [items, setItems] = useState<{ celebrations: string[]; joinees: string[]; leave: number; claims: number } | null>(null);
   const tick = useRefreshTick(); // silent re-load on the module auto-refresh
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [users, profiles, leave, claims] = await Promise.all([
+      const [users, profiles, leave, claims, overview] = await Promise.all([
         getPayrollPeople().then((r) => r.content.filter((u) => u.onPayroll)).catch(() => []),
         getPayrollProfiles().catch(() => []),
         pendingLeave().catch(() => []),
         getReimbursementsApi().catch(() => []),
+        getCelebrations().catch(() => null),
       ]);
       const name = new Map(users.map((u) => [u.id, u.fullName]));
       const today = todayIST();
@@ -488,6 +574,13 @@ function ThingsToDo() {
       }
       const celebrations: string[] = [];
       const joinees: string[] = [];
+      // Festivals and company days added under Others → Celebrations.
+      for (const c of overview?.upcoming ?? []) {
+        if (c.kind === "CELEBRATION" && soon.has(c.date.slice(5)) && c.date >= today) {
+          const n = c.recipients?.length ?? 0;
+          celebrations.push(`${c.emoji} ${c.title} · ${c.date.slice(8)}/${c.date.slice(5, 7)}${n ? ` · for ${n === 1 ? c.recipients[0].name : `${n} people`}` : ""}`);
+        }
+      }
       for (const p of profiles) {
         const n = name.get(p.userId);
         if (!n) continue;
@@ -501,28 +594,7 @@ function ThingsToDo() {
     })();
     return () => { cancelled = true; };
   }, [tick]);
-  if (!items) return null;
-  return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-      <Panel title="Celebrations · next 7 days">
-        {items.celebrations.length === 0 ? <p className="text-sm text-gray-400">No celebrations in upcoming days.</p> : (
-          <ul className="space-y-1 text-sm text-gray-700">{items.celebrations.map((c) => <li key={c}>{c}</li>)}</ul>
-        )}
-      </Panel>
-      <Panel title="New Joinees · this month">
-        {items.joinees.length === 0 ? <p className="text-sm text-gray-400">No new joinees this month.</p> : (
-          <ul className="space-y-1 text-sm text-gray-700">{items.joinees.map((c) => <li key={c}>{c}</li>)}</ul>
-        )}
-      </Panel>
-      <Panel title="Waiting for you">
-        <div className="space-y-1.5 text-sm">
-          <Link href="/payroll/leave" className="flex justify-between rounded-lg bg-gray-50 px-3 py-1.5 hover:bg-cyan-50"><span>Leave requests</span><b>{items.leave}</b></Link>
-          <Link href="/payroll/reimbursements" className="flex justify-between rounded-lg bg-gray-50 px-3 py-1.5 hover:bg-cyan-50"><span>Expense claims</span><b>{items.claims}</b></Link>
-          <Link href="/payroll/run" className="flex justify-between rounded-lg bg-gray-50 px-3 py-1.5 hover:bg-cyan-50"><span>Process this month&apos;s payroll</span><span className="text-brand-accent">Open →</span></Link>
-        </div>
-      </Panel>
-    </div>
-  );
+  return items;
 }
 
 function Panel({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {

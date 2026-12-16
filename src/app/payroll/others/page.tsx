@@ -9,20 +9,22 @@ import { loadRows, saveRows, type RegisterRow } from "@/lib/localRegister";
 import { getRegister, saveRegister } from "@/lib/hrDeskApi";
 import { ApiError } from "@/lib/api";
 import { loadReportContext, buildReport } from "@/lib/payrollReports";
-import { getPayrollPeople, getPayrollProfiles } from "@/lib/api";
+import { getPayrollPeople } from "@/lib/api";
 import { inr } from "@/lib/format";
 import {
-  CheckSquare, FileText, Gift, LayoutGrid, Plus, Shield, Trophy, Trash2, Users, Wallet, X,
+  CheckSquare, FileText, Gift, LayoutGrid, Mail, Plus, Shield, Trophy, Trash2, Users, Wallet, X,
 } from "lucide-react";
 import { ReportTable } from "@/components/payroll/ReportTable";
 import { EmploymentLetters } from "@/components/payroll/EmploymentLetters";
 import { todayIST } from "@/lib/datetime";
+import { CelebrationsAdmin } from "@/components/greetings/CelebrationsAdmin";
+import { GreetingCardsAdmin } from "@/components/greetings/GreetingCardsAdmin";
 
 const ICON: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
-  file: FileText, shield: Shield, grid: LayoutGrid, wallet: Wallet, trophy: Trophy, check: CheckSquare, users: Users, gift: Gift,
+  file: FileText, shield: Shield, grid: LayoutGrid, wallet: Wallet, trophy: Trophy, check: CheckSquare, users: Users, gift: Gift, mail: Mail,
 };
 
-type TileKind = "register" | "cashbook" | "scorecard" | "celebrations" | "letters";
+type TileKind = "register" | "cashbook" | "scorecard" | "celebrations" | "greetings" | "letters";
 interface TileCfg { kind: TileKind; columns?: string[] }
 
 /** How each Others tile behaves. Register/cashbook persist locally; the rest use live data. */
@@ -36,6 +38,7 @@ const TILE_CFG: Record<string, TileCfg> = {
   "Scorecard": { kind: "scorecard" },
   "Job Posts": { kind: "register", columns: ["Title", "Department", "Status", "Applications"] },
   "Celebrations": { kind: "celebrations" },
+  "Greeting Cards": { kind: "greetings" },
 };
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
@@ -76,7 +79,8 @@ export default function OthersPage() {
           {cfg.kind === "register" && <Register title={open} columns={cfg.columns!} />}
           {cfg.kind === "cashbook" && <Cashbook />}
           {cfg.kind === "scorecard" && <Scorecard />}
-          {cfg.kind === "celebrations" && <Celebrations />}
+          {cfg.kind === "celebrations" && <CelebrationsAdmin />}
+          {cfg.kind === "greetings" && <GreetingCardsAdmin />}
           {cfg.kind === "letters" && <EmploymentLetters />}
         </Modal>
       )}
@@ -307,48 +311,3 @@ function Scorecard() {
 }
 
 /** Upcoming work anniversaries from members' joining dates. */
-function Celebrations() {
-  const [items, setItems] = useState<{ name: string; date: string; years: number; inDays: number }[] | null>(null);
-  useEffect(() => {
-    (async () => {
-      try {
-        const users = (await getPayrollPeople()).content.filter((u) => u.onPayroll);
-        const profiles = users.length ? await getPayrollProfiles(users.map((u) => u.id)).catch(() => []) : [];
-        const byId = new Map(users.map((u) => [u.id, u.fullName]));
-        const today = new Date();
-        const out = profiles
-          .filter((p) => p.joiningDate)
-          .map((p) => {
-            const jd = new Date(p.joiningDate!);
-            const next = new Date(today.getFullYear(), jd.getMonth(), jd.getDate());
-            if (next < today) next.setFullYear(today.getFullYear() + 1);
-            const inDays = Math.round((next.getTime() - today.getTime()) / 86400000);
-            return { name: byId.get(p.userId) ?? "—", date: next.toISOString().slice(0, 10), years: next.getFullYear() - jd.getFullYear(), inDays };
-          })
-          .filter((x) => x.inDays <= 60)
-          .sort((a, b) => a.inDays - b.inDays);
-        setItems(out);
-      } catch {
-        setItems([]);
-      }
-    })();
-  }, []);
-  if (!items) return <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-400"><Spinner size={16} className="text-brand-accent" /> Loading…</div>;
-  if (items.length === 0) return <p className="py-8 text-center text-sm text-gray-400">No work anniversaries in the next 60 days.</p>;
-  return (
-    <div className="space-y-2">
-      {items.map((x, i) => (
-        <div key={i} className="flex items-center justify-between rounded-lg border border-gray-200 px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <Gift size={16} className="text-brand-accent" />
-            <div>
-              <div className="text-sm font-medium text-gray-800">{x.name}</div>
-              <div className="text-xs text-gray-400">{x.years}-year work anniversary · {x.date}</div>
-            </div>
-          </div>
-          <span className="text-xs font-medium text-brand-accent">{x.inDays === 0 ? "Today" : `in ${x.inDays} day${x.inDays === 1 ? "" : "s"}`}</span>
-        </div>
-      ))}
-    </div>
-  );
-}

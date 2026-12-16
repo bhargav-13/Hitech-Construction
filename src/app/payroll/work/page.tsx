@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { SrNoTd, SrNoTh } from "@/components/SrNo";
 import Link from "next/link";
 import { PayrollShell, PayrollEmpty, StatCard } from "@/components/payroll/PayrollShell";
 import { Spinner } from "@/components/Spinner";
@@ -253,12 +254,14 @@ function LogTable({ rows: all, onDelete }: { rows: WorkLogApi[]; onDelete: (id: 
     <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
       <table className="w-full min-w-[820px] text-sm">
         <thead><tr className="bg-gray-50 text-left text-xs text-gray-500">
+          <SrNoTh className="py-2 pl-4 pr-1" />
           <SortTh label="Staff Name" sortKey="staff" activeKey={sortKey} dir={sortDir} onSort={toggle} /><SortTh label="Date Logged" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} /><th className="px-4 py-2 font-medium">Source</th><SortTh label="Operation" sortKey="operation" activeKey={sortKey} dir={sortDir} onSort={toggle} />
           <SortTh label="Units" sortKey="units" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" /><SortTh label="Rate" sortKey="rate" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" /><SortTh label="Amount" sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" /><SortTh label="Logged By" sortKey="by" activeKey={sortKey} dir={sortDir} onSort={toggle} /><th />
         </tr></thead>
         <tbody>
-          {sorted.map((l) => (
+          {sorted.map((l, i) => (
             <tr key={l.id} className="border-t border-gray-50">
+              <SrNoTd n={i + 1} className="py-2 pl-4 pr-1" />
               <td className="px-4 py-2 font-medium text-gray-800">{l.memberName}</td>
               <td className="px-4 py-2">{formatDateIST(l.date)}</td>
               <td className="px-4 py-2 text-xs text-gray-500">General Work</td>

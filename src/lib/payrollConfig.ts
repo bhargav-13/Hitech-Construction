@@ -213,7 +213,8 @@ export const OTHERS_TILES: { name: string; desc: string; icon: string }[] = [
   { name: "Performance Templates", desc: "Build evaluation templates and run structured review cycles.", icon: "check" },
   { name: "Scorecard", desc: "Live leaderboard ranking staff on punctuality and discipline.", icon: "trophy" },
   { name: "Job Posts", desc: "Publish job openings, share links and track applications.", icon: "users" },
-  { name: "Celebrations", desc: "Alerts for upcoming birthdays and work anniversaries.", icon: "gift" },
+  { name: "Celebrations", desc: "Add festivals and company days; see upcoming birthdays and work anniversaries.", icon: "gift" },
+  { name: "Greeting Cards", desc: "Design birthday, anniversary and festival greetings sent on the day.", icon: "mail" },
 ];
 
 /** Departments used to seed and group a construction company's workforce. */

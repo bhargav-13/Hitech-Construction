@@ -22,6 +22,7 @@ import { payGroupOf, staffStatusOf, PAY_GROUP_ORDER } from "@/lib/payrollGroups"
 import { inr } from "@/lib/format";
 import { formatDateIST, todayIST } from "@/lib/datetime";
 import { exportRowsToCsv, exportRowsToXlsx } from "@/lib/vyaparExport";
+import { SR_NO_LABEL, SrNoTd, SrNoTh } from "@/components/SrNo";
 import { downloadPayslip, leaveSummary, restDaySummary } from "@/lib/payslipExport";
 import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
@@ -142,9 +143,9 @@ export default function PayrollRunPage() {
     };
   }, [run]);
 
-  const head = ["Member", "Staff Type", "Payable Days", "LOP", "Earnings", "OT", "Piece work", "One-off +", "PF", "ESIC", "PT", "Fines", "One-off −", "Advance", "Loan EMI", "Reimb.", "Net", "Hold", "Payment"];
-  const data = useMemo(() => (run?.payslips ?? []).map((p) => [
-    p.memberName, payGroupOf(profiles[p.userId]), `${days(p.payableDays)} / ${p.totalDays}`, n(p.lopOverride ?? p.lopDays),
+  const head = [SR_NO_LABEL, "Member", "Staff Type", "Payable Days", "LOP", "Earnings", "OT", "Piece work", "One-off +", "PF", "ESIC", "PT", "Fines", "One-off −", "Advance", "Loan EMI", "Reimb.", "Net", "Hold", "Payment"];
+  const data = useMemo(() => (run?.payslips ?? []).map((p, i) => [
+    i + 1, p.memberName, payGroupOf(profiles[p.userId]), `${days(p.payableDays)} / ${p.totalDays}`, n(p.lopOverride ?? p.lopDays),
     n(p.gross), n(p.otAmount), n(p.workAmount), n(p.variableEarnings), n(p.pf), n(p.esic), n(p.pt), n(p.fineAmount),
     n(p.variableDeductions), n(p.advanceDeduction), n(p.loanEmi), n(p.reimbursements), n(p.net), p.holdStatus ?? "", p.payStatus ?? "",
   ]), [run, profiles]);
@@ -534,6 +535,7 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
       <table className={`w-full ${hourView ? "min-w-[1520px]" : "min-w-[1180px]"} border-collapse text-sm`}>
         <thead>
           <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
+            <SrNoTh className="py-2 pl-4 pr-1 text-xs" />
             {th("Name", "name", "left")}
             {th("Net Payable Days", "days")}
             <th className="px-3 py-2 text-right text-xs font-medium" title="Monthly salary ÷ total days of the month, or the day / hour rate">Per Day Salary</th>
@@ -550,12 +552,16 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
           </tr>
         </thead>
         <tbody>
-          {groups.map(({ group, list }) => [
-            <tr key={`g-${group}`} className="bg-gray-50/70"><td colSpan={hourView ? 13 : 10} className="px-4 py-1.5 text-xs font-semibold text-gray-600">{group} <span className="ml-1 text-gray-400">{list.length}</span></td></tr>,
-            ...list.map((p) => {
+          {groups.map(({ group, list }, gi) => {
+            // Sr. No. runs straight through the staff-type groups.
+            const start = groups.slice(0, gi).reduce((n, g) => n + g.list.length, 0);
+            return [
+            <tr key={`g-${group}`} className="bg-gray-50/70"><td colSpan={hourView ? 14 : 11} className="px-4 py-1.5 text-xs font-semibold text-gray-600">{group} <span className="ml-1 text-gray-400">{list.length}</span></td></tr>,
+            ...list.map((p, i) => {
               const adj = n(p.reimbursements) - n(p.variableDeductions);
               return (
                 <tr key={p.id} className={`border-b border-gray-50 last:border-b-0 ${p.holdStatus === "STOP" ? "opacity-60" : ""}`}>
+                  <SrNoTd n={start + i + 1} className="py-2.5 pl-4 pr-1" />
                   <td className="px-4 py-2.5">
                     <Link href={`/payroll/staff/${p.userId}#salary`} className="font-medium text-gray-800 hover:text-brand-accent hover:underline">{p.memberName}</Link>
                     {(n(p.otAmount) > 0 || n(p.workAmount) > 0 || n(p.variableEarnings) > 0) && (
@@ -603,11 +609,13 @@ function SummaryTable({ grouped, editable, onEdit, profiles }: {
                 </tr>
               );
             }),
-          ])}
+          ];
+          })}
         </tbody>
         {flat.length > 1 && (
           <tfoot>
             <tr className="border-t border-gray-200 bg-gray-50 text-sm font-semibold text-gray-800">
+              <td />
               <td className="px-4 py-2">{flat.length} staff</td>
               <td />
               <td />
@@ -824,17 +832,19 @@ function PaymentPanel({ monthKey, slips, status, profiles, onChanged }: {
         <table className="w-full min-w-[720px] text-sm">
           <thead><tr className="bg-gray-50 text-left text-xs text-gray-500">
             <th className="w-10 px-3 py-2"><input type="checkbox" checked={payable.length > 0 && payable.every((p) => sel.has(p.userId))} onChange={() => setSel(payable.every((p) => sel.has(p.userId)) ? new Set() : new Set(payable.map((p) => p.userId)))} /></th>
+            <SrNoTh className="px-2 py-2" />
             <SortTh label="Name" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" />
             <SortTh label="Net Pay" sortKey="net" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
             <SortTh label="Payment Status" sortKey="status" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" />
             <SortTh label="Paid On" sortKey="paidAt" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><th />
           </tr></thead>
           <tbody>
-            {payRows.map((p) => {
+            {payRows.map((p, i) => {
               const canPay = p.payStatus !== "PAID" && !p.holdStatus && !ownLock(p.userId);
               return (
                 <tr key={p.id} className="border-t border-gray-50">
                   <td className="px-3 py-2">{canPay && <input type="checkbox" checked={sel.has(p.userId)} onChange={() => toggle(p.userId)} />}</td>
+                  <SrNoTd n={i + 1} className="px-2 py-2" />
                   <td className="px-3 py-2">{p.memberName}</td>
                   <td className="px-3 py-2 text-right font-medium">{inr(p.net)}</td>
                   <td className="px-3 py-2"><SlipStatus p={p} />{p.payStatus !== "PAID" && !p.holdStatus && <span className="ml-1 text-xs text-gray-500">Yet to pay</span>}</td>

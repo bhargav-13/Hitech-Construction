@@ -5,7 +5,7 @@ import { PayrollShell } from "@/components/payroll/PayrollShell";
 import { Drawer } from "@/components/Drawer";
 import { Spinner } from "@/components/Spinner";
 import { Select } from "@/components/Select";
-import {
+import { withSrNo,
   loadReportContext, buildReport, buildCustomReport, currentReportMonth, REPORT_CATALOGUE, REPORT_COUNT,
   CUSTOM_DIMENSIONS, CUSTOM_METRICS,
   type CustomDimension, type CustomMetric, type ReportContext, type ReportData,
@@ -70,8 +70,9 @@ export default function ReportsPage() {
   };
   const monthLabel = (() => { const [y, m] = month.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" }); })();
 
-  async function download(r: ReportData, mode: "pdf" | "xlsx" | "csv", name: string) {
+  async function download(report: ReportData, mode: "pdf" | "xlsx" | "csv", name: string) {
     setBusy(name + mode);
+    const r = withSrNo(report);
     try {
       if (mode === "csv") exportRowsToCsv(slug(name), r.head, r.rows);
       else if (mode === "xlsx") await exportRowsToXlsx(slug(name), r.head, r.rows, [], { title: r.title });

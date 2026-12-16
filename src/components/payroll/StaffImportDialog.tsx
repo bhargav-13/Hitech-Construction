@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { readSheetGrid } from "@/lib/sheetGrid";
 import { Modal } from "@/components/Modal";
 import { Spinner } from "@/components/Spinner";
 import { ApiError, createUser, getRoles, savePayrollProfile } from "@/lib/api";
@@ -12,7 +13,7 @@ import { exportRowsToXlsx } from "@/lib/vyaparExport";
 import { Download, FileUp } from "lucide-react";
 
 const HEAD = [
-  "Name *", "Phone", "Staff ID", "Department", "Posting (OFFICE/SITE)", "Designation", "Joining date (YYYY-MM-DD)",
+  "Name *", "Phone", "Department", "Posting (OFFICE/SITE)", "Designation", "Joining date (YYYY-MM-DD)",
   "Salary type (MONTHLY/DAILY/HOURLY/PIECE)", "Salary (₹ per month / day / hour / piece)", "PAN", "Bank name", "IFSC", "Account number",
 ];
 const TYPES = ["MONTHLY", "DAILY", "HOURLY", "PIECE"] as const;
@@ -21,7 +22,6 @@ interface Row {
   line: number;
   name: string;
   phone: string;
-  staffCode: string;
   departmentId: number | null;
   posting: "OFFICE" | "SITE" | null;
   designation: string;
@@ -42,6 +42,9 @@ interface Row {
  * Each row becomes a Member on payroll (no login — one can be given later in Settings) with a
  * payroll profile carrying the salary, joining date and bank details.
  */
+/** A leading serial-number column ("Sr. No.", "S.No.", "Sl", "#"), which an import skips. */
+const SERIAL_HEADER = /^(sr\.?\s*no\.?|s\.?\s*no\.?|sl\.?(\s*no\.?)?|serial(\s*no\.?)?|#)$/;
+
 export function StaffImportDialog({ onClose, onImported }: { onClose: () => void; onImported: () => void | Promise<void> }) {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [roles, setRoles] = useState<RoleResponse[]>([]);
@@ -56,36 +59,40 @@ export function StaffImportDialog({ onClose, onImported }: { onClose: () => void
 
   function downloadTemplate() {
     exportRowsToXlsx("staff-import-template", HEAD, [
-      ["Ramesh Kumar", "9876543210", "EMP101", departments[0]?.name ?? "", "SITE", "Mason", "2026-10-01", "DAILY", 800, "", "", "", ""],
+      ["Ramesh Kumar", "9876543210", departments[0]?.name ?? "", "SITE", "Mason", "2026-10-01", "DAILY", 800, "", "", "", ""],
     ]);
   }
 
   async function onFile(file: File) {
     setError("");
     try {
-      const XLSX = await import("xlsx");
-      const book = XLSX.read(await file.arrayBuffer(), { type: "array" });
-      const grid = XLSX.utils.sheet_to_json<(string | number)[]>(book.Sheets[book.SheetNames[0]], { header: 1, raw: false, blankrows: false });
-      const headerAt = grid.findIndex((r) => String(r[0] ?? "").toLowerCase().startsWith("name"));
+      // Dates come back as YYYY-MM-DD whether the file is CSV or Excel.
+      const grid = await readSheetGrid(file);
+      const lc = (v: unknown) => String(v ?? "").trim().toLowerCase();
+      // A sheet may start with a "Sr. No." column (our exports do); everything shifts one place right.
+      const headerAt = grid.findIndex((r) => lc(r[0]).startsWith("name") || (SERIAL_HEADER.test(lc(r[0])) && lc(r[1]).startsWith("name")));
+      const lead = headerAt >= 0 && SERIAL_HEADER.test(lc(grid[headerAt][0])) ? 1 : 0;
       const body = grid.slice(headerAt + 1).filter((r) => r.some((c) => String(c ?? "").trim()));
       const deptByName = new Map(departments.map((d) => [d.name.trim().toLowerCase(), d.id]));
+      // Older templates had a "Staff ID" third column; skip it so those sheets still import.
+      const legacy = String(grid[headerAt]?.[2 + lead] ?? "").toLowerCase().includes("staff id");
       setRows(body.map((r, i) => {
-        const cell = (n: number) => String(r[n] ?? "").trim();
-        const type = (cell(7).toUpperCase() || "MONTHLY") as Row["type"];
-        const postingRaw = cell(4).toUpperCase();
+        const cell = (n: number) => String(r[lead + (legacy && n >= 2 ? n + 1 : n)] ?? "").trim();
+        const type = (cell(6).toUpperCase() || "MONTHLY") as Row["type"];
+        const postingRaw = cell(3).toUpperCase();
         const row: Row = {
           line: headerAt + 2 + i,
-          name: cell(0), phone: cell(1), staffCode: cell(2),
-          departmentId: cell(3) ? deptByName.get(cell(3).toLowerCase()) ?? null : null,
+          name: cell(0), phone: cell(1),
+          departmentId: cell(2) ? deptByName.get(cell(2).toLowerCase()) ?? null : null,
           posting: postingRaw === "SITE" || postingRaw === "OFFICE" ? postingRaw : null,
-          designation: cell(5), joiningDate: cell(6) || null, type,
-          salary: Number(cell(8).replace(/[,₹\s]/g, "")) || 0,
-          pan: cell(9).toUpperCase(), bankName: cell(10), ifsc: cell(11).toUpperCase(), account: cell(12),
+          designation: cell(4), joiningDate: cell(5) || null, type,
+          salary: Number(cell(7).replace(/[,₹\s]/g, "")) || 0,
+          pan: cell(8).toUpperCase(), bankName: cell(9), ifsc: cell(10).toUpperCase(), account: cell(11),
         };
         if (!row.name) row.error = "Name is missing";
         else if (!TYPES.includes(type)) row.error = `Salary type must be one of ${TYPES.join(", ")}`;
         else if (row.joiningDate && !/^\d{4}-\d{2}-\d{2}$/.test(row.joiningDate)) row.error = "Joining date must be YYYY-MM-DD";
-        else if (cell(3) && row.departmentId == null) row.error = `Unknown department "${cell(3)}"`;
+        else if (cell(2) && row.departmentId == null) row.error = `Unknown department "${cell(2)}"`;
         else if (row.phone && !/^\d{10}$/.test(row.phone.replace(/\D/g, "").slice(-10))) row.error = "Phone should be 10 digits";
         return row;
       }));
@@ -123,12 +130,7 @@ export function StaffImportDialog({ onClose, onImported }: { onClose: () => void
           },
           bankAccount: r.account || null, ifsc: r.ifsc || null, bankName: r.bankName || null, pan: r.pan || null,
           documents: null, components: null, shiftId: null, holidayPolicyId: null, leavePolicyId: null,
-          details: r.staffCode ? {
-            staffCode: r.staffCode, reportingManagerId: null, probationDays: null, uan: null, pfNumber: null, esiNumber: null,
-            upiId: null, accountHolder: null, gender: null, dateOfBirth: null, bloodGroup: null, maritalStatus: null,
-            emergencyContact: null, fatherName: null, currentAddress: null, permanentAddress: null, salaryAccess: true,
-            staffStatus: "ACTIVE", openingLeave: null,
-          } : null,
+          details: null,
         };
         await savePayrollProfile(profile);
         out[i] = { ...r, status: "done", message: "Added" };

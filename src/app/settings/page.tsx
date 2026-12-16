@@ -1,6 +1,7 @@
 "use client";
 
 import { type ChangeEvent, type ComponentType, useEffect, useMemo, useState } from "react";
+import { SrNoTd, SrNoTh } from "@/components/SrNo";
 import { AppShell } from "@/components/AppShell";
 import { MultiLevelApproval } from "@/components/settings/MultiLevelApproval";
 import { CompanySettings } from "@/components/settings/CompanySettings";
@@ -13,6 +14,8 @@ import { projectAvatarColor } from "@/lib/projectHelpers";
 import * as api from "@/lib/api";
 import type { ModuleResponse, RoleResponse, UserResponse } from "@/lib/api";
 import {
+  ArrowDownAZ,
+  ArrowUpZA,
   Camera,
   ChevronRight,
   LayoutGrid,
@@ -155,7 +158,8 @@ function RolesAndAccess() {
   const usersByRoleId = useMemo(() => {
     const map = new Map<number, UserResponse[]>();
     for (const user of users) {
-      if (user.role.id == null) continue;
+      // The org chart shows who is working now; inactive members stay only in the Members list.
+      if (user.role.id == null || user.isInactive) continue;
       const list = map.get(user.role.id) ?? [];
       list.push(user);
       map.set(user.role.id, list);
@@ -180,7 +184,7 @@ function RolesAndAccess() {
         modules={modules}
         roles={roles}
         existing={roleDrawer.mode === "edit" ? roleDrawer.role : undefined}
-        memberCount={roleDrawer.mode === "edit" ? usersByRoleId.get(roleDrawer.role.id)?.length ?? 0 : 0}
+        memberCount={roleDrawer.mode === "edit" ? users.filter((u) => u.role.id === roleDrawer.role.id).length : 0}
         onCancel={() => setRoleDrawer(null)}
         onSaved={() => {
           setRoleDrawer(null);
@@ -518,6 +522,8 @@ function AccountsSection({
   const [statusFilter, setStatusFilter] = useState<"active" | "inactive" | "all">("all");
   const inactiveCount = users.filter((u) => u.isInactive).length;
   const [view, setView] = useState<"table" | "grid">("table");
+  // Members are listed by name; the Account header flips A→Z / Z→A.
+  const [nameSort, setNameSort] = useState<"asc" | "desc">("asc");
 
   const filtered = users.filter((user) => {
     if (roleFilter !== "all" && user.role.id !== roleFilter) return false;
@@ -526,6 +532,9 @@ function AccountsSection({
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return user.fullName.toLowerCase().includes(q) || (user.email ?? "").toLowerCase().includes(q);
+  }).sort((a, b) => {
+    const byName = a.fullName.localeCompare(b.fullName, undefined, { sensitivity: "base" });
+    return nameSort === "asc" ? byName : -byName;
   });
 
   return (
@@ -619,7 +628,18 @@ function AccountsSection({
         <table className="w-full min-w-[860px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
-              <th className="px-4 py-2 font-medium">Account</th>
+              <SrNoTh className="py-2 pl-4 pr-1" />
+              <th className="px-4 py-2 font-medium">
+                <button
+                  type="button"
+                  onClick={() => setNameSort((d) => (d === "asc" ? "desc" : "asc"))}
+                  title={nameSort === "asc" ? "Sorted A → Z — click for Z → A" : "Sorted Z → A — click for A → Z"}
+                  className="inline-flex items-center gap-1.5 rounded-md px-1 -mx-1 hover:bg-gray-100 hover:text-gray-700"
+                >
+                  Account
+                  {nameSort === "asc" ? <ArrowDownAZ size={14} className="text-brand-accent" /> : <ArrowUpZA size={14} className="text-brand-accent" />}
+                </button>
+              </th>
               <th className="px-4 py-2 font-medium">Role</th>
               <th className="px-4 py-2 font-medium">Department</th>
               <th className="px-4 py-2 font-medium">Posting</th>
@@ -629,12 +649,13 @@ function AccountsSection({
             </tr>
           </thead>
           <tbody>
-            {filtered.map((user) => (
+            {filtered.map((user, i) => (
               <tr
                 key={user.id}
                 onClick={() => onEditUser(user)}
                 className="cursor-pointer border-b border-gray-50 transition-colors duration-150 last:border-b-0 even:bg-gray-50/50 hover:bg-cyan-50/40"
               >
+                <SrNoTd n={i + 1} className="py-2 pl-4 pr-1" />
                 <td className="px-4 py-2">
                   <div className="flex items-center gap-2.5">
                     <Avatar name={user.fullName} id={String(user.id)} photoUrl={user.photoUrl} size={30} />

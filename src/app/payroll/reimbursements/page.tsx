@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { SrNoTd, SrNoTh } from "@/components/SrNo";
 import { PayrollShell, StatCard } from "@/components/payroll/PayrollShell";
 import { Drawer } from "@/components/Drawer";
 import { Spinner } from "@/components/Spinner";
@@ -126,6 +127,7 @@ export default function ReimbursementsPage() {
             <table className="w-full min-w-[900px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
+                  <SrNoTh className="py-2 pl-4 pr-1" />
                   <SortTh label="Expense / Claim" sortKey="type" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <SortTh label="Member" sortKey="member" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <SortTh label="Expense Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} />
@@ -137,13 +139,14 @@ export default function ReimbursementsPage() {
                 </tr>
               </thead>
               <tbody>
-                {visible.map((r) => (
+                {visible.map((r, i) => (
                   <tr
                     key={r.id}
                     onClick={() => setOpenClaim(r)}
                     title="Open this claim"
                     className="cursor-pointer border-b border-gray-50 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/30"
                   >
+                    <SrNoTd n={i + 1} className="py-2.5 pl-4 pr-1" />
                     <td className="max-w-[260px] px-4 py-2.5">
                       <div className="font-medium text-gray-800">{r.expenseType}</div>
                       {r.description && <div className="truncate text-xs text-gray-500" title={r.description}>{r.description}</div>}
@@ -189,7 +192,7 @@ export default function ReimbursementsPage() {
                   </tr>
                 ))}
                 {visible.length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-12 text-center text-sm text-gray-400"><Receipt size={22} className="mx-auto mb-2 text-gray-300" />No claims here.</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-12 text-center text-sm text-gray-400"><Receipt size={22} className="mx-auto mb-2 text-gray-300" />No claims here.</td></tr>
                 )}
               </tbody>
             </table>
