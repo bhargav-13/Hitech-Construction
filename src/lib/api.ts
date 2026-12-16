@@ -997,6 +997,8 @@ export interface AttendanceApiResponse {
   sitePhotos?: SitePhotoMetaApi[];
   /** Set on both days of an approved day adjustment (the AD day and the weekly off worked). */
   adjustmentId?: number | null;
+  /** The punch-out was added the next day (missed punch-out): capped at a full day, no overtime. */
+  missedOut?: boolean;
 }
 
 export interface PunchRequestBody {
@@ -1156,6 +1158,23 @@ export function decidePunch(userId: number, date: string, approve: boolean) {
 export function getLocations() {
   return request<LocationApi[]>("/api/v1/payroll/locations");
 }
+/** A place found by name for the Edit Location map. The box (south/west/north/east) is set for areas. */
+export interface PlaceResult {
+  name: string;
+  area: string;
+  lat: number;
+  lng: number;
+  south: number | null;
+  west: number | null;
+  north: number | null;
+  east: number | null;
+  kind: string;
+}
+/** Search OpenStreetMap (through our server) for a place in India, nearest to {@code near} first. */
+export function searchPlaces(q: string, near?: { lat: number; lng: number }) {
+  const nearQs = near ? `&near=${near.lat.toFixed(4)},${near.lng.toFixed(4)}` : "";
+  return request<PlaceResult[]>(`/api/v1/payroll/locations/search?q=${encodeURIComponent(q)}${nearQs}`);
+}
 export function getMyLocations() {
   return request<LocationApi[]>("/api/v1/payroll/locations/mine");
 }
@@ -1172,7 +1191,7 @@ export function deleteLocation(id: number) {
 // ---- Live staff location (backend V91/V92) ----
 
 /** What the phone last said about tracking. */
-export type TrackingState = "TRACKING" | "STOPPED" | "PERMISSION_DENIED" | "PERMISSION_FOREGROUND_ONLY" | "LOCATION_OFF";
+export type TrackingState = "TRACKING" | "STOPPED" | "PERMISSION_DENIED" | "PERMISSION_FOREGROUND_ONLY" | "LOCATION_OFF" | "PAUSED";
 
 /** One person on the live map. Times are zone-less IST — read them through lib/datetime. */
 export interface LiveLocationApi {
@@ -1276,6 +1295,32 @@ export interface AttendanceLogApi {
 export async function punchAttendance(body: PunchRequestBody) {
   const res = await request<AttendanceApiResponse>("/api/v1/payroll/attendance/punch", { method: "POST", body });
   // Live tracking in the browser starts (or stops) on a punch — see WebLocationReporter.
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("hitech:punch"));
+  return res;
+}
+/** An earlier day punched in on and never punched out. Today's punch-in waits until it is closed. */
+export interface OpenPunchApi {
+  date: string;
+  inTime: string;
+  /** Latest out-time allowed — the shift end (no overtime is counted for a missed punch-out). */
+  maxOutTime: string;
+}
+export interface MissedPunchOutBody {
+  date: string;
+  outTime: string;
+  reason: string;
+  lat?: number | null;
+  lng?: number | null;
+  faceScore?: number | null;
+  photo?: string | null;
+}
+/** The signed-in member's open earlier day, or null when there is none. */
+export async function getOpenPunch() {
+  return (await request<OpenPunchApi | undefined>("/api/v1/payroll/attendance/open-punch")) ?? null;
+}
+/** Close a missed punch-out with the time the member left that day; it goes for approval. */
+export async function punchOutMissed(body: MissedPunchOutBody) {
+  const res = await request<AttendanceApiResponse>("/api/v1/payroll/attendance/punch/missed-out", { method: "POST", body });
   if (typeof window !== "undefined") window.dispatchEvent(new Event("hitech:punch"));
   return res;
 }
@@ -1566,6 +1611,22 @@ export interface LeaveBalanceApi {
   entitled?: number;
   earned?: number;
   halfDayAllowed?: boolean;
+  /**
+   * The member's current leave cycle (yyyy-mm-dd). On a Yearly policy it runs 12 months from their
+   * joining month; on a Monthly one it is the calendar month.
+   */
+  periodStart?: string;
+  periodEnd?: string;
+}
+
+/** "Oct 2026 – Sep 2027" (or "Dec 2026" for a one-month cycle). */
+export function leaveYearLabel(start?: string, end?: string): string | null {
+  if (!start || !end) return null;
+  const fmt = (iso: string) => {
+    const [y, m] = iso.split("-").map(Number);
+    return `${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m - 1]} ${y}`;
+  };
+  return fmt(start) === fmt(end) ? fmt(start) : `${fmt(start)} – ${fmt(end)}`;
 }
 
 export function myLeave() {

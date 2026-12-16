@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, GripVertical, RotateCcw } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
-import type { DashboardTab, useDashboardWidgets } from "@/lib/dashboardWidgets";
+import type { DashboardTab, useWidgetLayout } from "@/lib/dashboardWidgets";
 
 /**
  * KAN-148: "Customize widgets" — switch each Dashboard widget on or off and drag it into the order
@@ -14,11 +14,12 @@ export function CustomizeWidgetsPanel({
   initialTab,
   onClose,
 }: {
-  widgets: ReturnType<typeof useDashboardWidgets>;
-  initialTab: DashboardTab;
+  widgets: ReturnType<typeof useWidgetLayout>;
+  /** The Company Dashboard's tab to open on; leave out on a dashboard without tabs. */
+  initialTab?: DashboardTab;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<DashboardTab>(initialTab);
+  const [tab, setTab] = useState<DashboardTab | undefined>(initialTab);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const list = widgets.ordered(tab);
@@ -26,6 +27,7 @@ export function CustomizeWidgetsPanel({
   return (
     <Drawer title="Customize widgets" onClose={onClose} width="max-w-md" guardOnClose={false}>
       <div className="space-y-4">
+        {tab && (
         <div className="flex gap-5 border-b border-gray-200">
           {(["Operational", "Financial"] as const).map((t) => (
             <button
@@ -40,6 +42,7 @@ export function CustomizeWidgetsPanel({
             </button>
           ))}
         </div>
+        )}
 
         <p className="text-xs text-gray-500">Switch a widget off to hide it. Drag the handle (or use the arrows) to change the order.</p>
 

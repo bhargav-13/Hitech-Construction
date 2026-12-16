@@ -14,6 +14,7 @@ import { DEPARTMENTS, categoryConfig } from "@/lib/payrollConfig";
 import { payGroupOf, staffStatusOf, PAY_GROUP_ORDER } from "@/lib/payrollGroups";
 import { inr } from "@/lib/format";
 import { exportRowsToCsv } from "@/lib/vyaparExport";
+import { SR_NO_LABEL, SrNoTd, SrNoTh } from "@/components/SrNo";
 import { AddPaymentDialog, ReviseSalaryDialog, VariableDialog } from "@/components/payroll/PayrollDialogs";
 import { ChevronDown, FileSpreadsheet, FileUp, Filter, Search, Settings2, UserRoundPlus, Users, X } from "lucide-react";
 import { StaffImportDialog } from "@/components/payroll/StaffImportDialog";
@@ -106,7 +107,7 @@ export default function PayrollPeoplePage() {
       if (manager !== "all" && String(p?.details?.reportingManagerId ?? "") !== (manager === "me" ? String(meId) : manager)) return false;
       if (setup !== "all" && (profileProgress(p).percent === 100) !== (setup === "DONE")) return false;
       if (!q) return true;
-      return [m.fullName, m.email ?? "", m.phoneNumber ?? "", p?.details?.staffCode ?? ""].some((f) => f.toLowerCase().includes(q));
+      return [m.fullName, m.email ?? "", m.phoneNumber ?? ""].some((f) => f.toLowerCase().includes(q));
     });
   }, [members, profiles, search, posting, dept, payType, status, manager, setup, meId]);
   const { matches: inCategory } = category;
@@ -122,7 +123,6 @@ export default function PayrollPeoplePage() {
 
   const staffSort = useMemo(() => ({
     name: (m: UserResponse) => m.fullName,
-    code: (m: UserResponse) => profiles[m.id]?.details?.staffCode ?? "",
     posting: (m: UserResponse) => m.staffType ?? "",
     dept: (m: UserResponse) => m.departmentName ?? "",
     home: (m: UserResponse) => homeSites[m.id]?.projectName ?? "",
@@ -185,11 +185,11 @@ export default function PayrollPeoplePage() {
     }
   }
 
-  const head = ["Name", "Staff ID", "Email", "Posting", "Department", "Staff Type", "Category", "Monthly / Rate", "Status", "Setup %"];
-  const exportRows = (list: UserResponse[]) => list.map((m) => {
+  const head = [SR_NO_LABEL, "Name", "Email", "Posting", "Department", "Staff Type", "Category", "Monthly / Rate", "Status", "Setup %"];
+  const exportRows = (list: UserResponse[]) => list.map((m, i) => {
     const p = profiles[m.id];
     return [
-      m.fullName, p?.details?.staffCode ?? "", m.email,
+      i + 1, m.fullName, m.email,
       m.staffType === "SITE" ? "Site" : m.staffType === "OFFICE" ? "Office" : "—",
       m.departmentName ?? "—", payGroupOf(p), p ? categoryConfig(p.category).title : "Not set",
       payLabel(m), staffStatusOf(p) === "ACTIVE" ? "Active" : "Deactivated", `${profileProgress(p).percent}%`,
@@ -356,7 +356,10 @@ export default function PayrollPeoplePage() {
           <PayrollEmpty icon={Users} title="No staff match" hint="Try a different search or filter." />
         ) : (
           <div className="space-y-4">
-            {groups.map(({ key, list }) => (
+            {groups.map(({ key, list }, gi) => {
+              // Sr. No. runs straight through the groups.
+              const start = groups.slice(0, gi).reduce((n, g) => n + g.list.length, 0);
+              return (
               <div key={key}>
                 <div className="mb-1.5 flex items-center gap-2 text-sm font-medium text-gray-600">
                   {key} <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500">{list.length}</span>
@@ -366,12 +369,13 @@ export default function PayrollPeoplePage() {
                     <thead>
                       <tr className="border-b border-gray-100 bg-gray-50 text-left text-xs text-gray-500">
                         <th className="w-10 px-3 py-2" />
-                        <SortTh label="Name" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-2" /><SortTh label="Staff ID" sortKey="code" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><SortTh label="Posting" sortKey="posting" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><SortTh label="Department" sortKey="dept" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><SortTh label="Home Site" sortKey="home" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" />
+                        <SrNoTh className="px-2 py-2" />
+                        <SortTh label="Name" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-2" /><SortTh label="Posting" sortKey="posting" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><SortTh label="Department" sortKey="dept" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><SortTh label="Home Site" sortKey="home" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" />
                         <SortTh label="Salary" sortKey="pay" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" /><SortTh label="Setup" sortKey="setup" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><SortTh label="Status" sortKey="status" activeKey={sortKey} dir={sortDir} onSort={sortBy} className="px-3" /><th className="sticky right-0 bg-gray-50" />
                       </tr>
                     </thead>
                     <tbody>
-                      {list.map((m) => {
+                      {list.map((m, i) => {
                         const p = profiles[m.id];
                         const pct = profileProgress(p).percent;
                         const inactive = staffStatusOf(p) === "DEACTIVATED";
@@ -384,6 +388,7 @@ export default function PayrollPeoplePage() {
                             <td className="w-10 px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                               <input type="checkbox" checked={selected.has(m.id)} onChange={() => toggle(m.id)} />
                             </td>
+                            <SrNoTd n={start + i + 1} className="px-2 py-2.5" />
                             <td className="px-2 py-2.5">
                               <div className="flex items-center gap-2.5">
                                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-xs font-semibold text-brand-accent">
@@ -395,7 +400,6 @@ export default function PayrollPeoplePage() {
                                 </div>
                               </div>
                             </td>
-                            <td className="px-3 py-2.5 text-xs text-gray-500">{p?.details?.staffCode ?? `#${m.id}`}</td>
                             <td className="px-3 py-2.5">
                               {m.staffType ? (
                                 <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${m.staffType === "SITE" ? "bg-amber-50 text-amber-700" : "bg-indigo-50 text-indigo-700"}`}>
@@ -454,7 +458,8 @@ export default function PayrollPeoplePage() {
                   </table>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

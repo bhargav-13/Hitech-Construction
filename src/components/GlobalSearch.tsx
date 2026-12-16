@@ -446,9 +446,9 @@ export function GlobalSearch() {
             key: `s-${e.id}`,
             type: "Staff" as const,
             title: e.name,
-            subtitle: sub(e.staffId, e.designation, e.department),
+            subtitle: sub(e.designation, e.department),
             href: `/payroll/staff/${e.id}`,
-            keywords: lc(e.name, e.staffId, e.designation, e.department, e.phone),
+            keywords: lc(e.name, e.designation, e.department, e.phone),
           })),
       ],
       [

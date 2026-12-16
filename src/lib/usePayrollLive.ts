@@ -139,13 +139,17 @@ export function useProjectAttendance(projectId: number | null, from: string, to:
 
 export function useTodayAttendance() {
   const [today, setToday] = useState<AttendanceApiResponse | null>(null);
+  // An earlier day punched in on and never punched out — today's punch-in waits until it's closed.
+  const [openPunch, setOpenPunch] = useState<api.OpenPunchApi | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     if (!isBackgroundRefresh()) setLoading(true);
     try {
-      setToday(await api.getTodayAttendance());
+      const [t, open] = await Promise.all([api.getTodayAttendance(), api.getOpenPunch()]);
+      setToday(t);
+      setOpenPunch(open);
       setError("");
     } catch (err) {
       setError(err instanceof api.ApiError ? err.message : "Unable to load today's attendance.");
@@ -165,7 +169,14 @@ export function useTodayAttendance() {
     return updated;
   };
 
-  return { today, loading, error, refresh, punch };
+  const punchOutMissed = async (body: api.MissedPunchOutBody) => {
+    const closed = await api.punchOutMissed(body);
+    setOpenPunch(null);
+    await refresh();
+    return closed;
+  };
+
+  return { today, openPunch, loading, error, refresh, punch, punchOutMissed };
 }
 
 // ---- Work locations (geofences) ----

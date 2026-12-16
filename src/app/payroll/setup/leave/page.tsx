@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { PayrollShell, PayrollEmpty } from "@/components/payroll/PayrollShell";
 import { Spinner } from "@/components/Spinner";
@@ -8,7 +8,7 @@ import { Drawer, DrawerField } from "@/components/Drawer";
 import { RowMenu, RowMenuDivider, RowMenuItem } from "@/components/RowMenu";
 import { Select } from "@/components/Select";
 import { useLeavePolicies } from "@/lib/usePayrollSetup";
-import { ApiError } from "@/lib/api";
+import { ApiError, getPayrollPeople, getPayrollProfiles } from "@/lib/api";
 import type { LeavePolicyResponse, LeaveTypeResponse } from "@/lib/api";
 import { ArrowLeft, CalendarDays, ChevronDown, ChevronRight, Pencil, Plus, Settings2, Trash2, X } from "lucide-react";
 
@@ -47,8 +47,34 @@ function monthlyRate(t: LeaveTypeResponse, cycle: LeavePolicyResponse["cycle"]):
   return (Number(t.annualCount) || 0) / CYCLE_MONTHS[cycle];
 }
 
+/**
+ * Staff on each policy who have no joining date. A Yearly policy starts each person's leave year in
+ * their joining month; without one it falls back to January – December, so they are worth fixing.
+ */
+function useMissingJoiningDates() {
+  const [byPolicy, setByPolicy] = useState<Record<number, { id: number; name: string }[]>>({});
+  useEffect(() => {
+    let live = true;
+    Promise.all([getPayrollPeople(), getPayrollProfiles()])
+      .then(([people, profiles]) => {
+        if (!live) return;
+        const names = new Map(people.content.map((u) => [u.id, u.fullName]));
+        const out: Record<number, { id: number; name: string }[]> = {};
+        for (const pr of profiles) {
+          if (pr.leavePolicyId == null || pr.joiningDate || !names.has(pr.userId)) continue;
+          (out[pr.leavePolicyId] ??= []).push({ id: pr.userId, name: names.get(pr.userId) ?? "" });
+        }
+        setByPolicy(out);
+      })
+      .catch(() => {}); // a hint only: the policies still show without it
+    return () => { live = false; };
+  }, []);
+  return byPolicy;
+}
+
 export default function LeavePolicyPage() {
   const { leavePolicies, loading, error, create, update, remove } = useLeavePolicies();
+  const missingJoining = useMissingJoiningDates();
   const [editing, setEditing] = useState<LeavePolicyResponse | null>(null);
   const [creating, setCreating] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -107,6 +133,9 @@ export default function LeavePolicyPage() {
                         )}
                         {p.sandwich === false && <> · offs not counted</>}
                       </div>
+                      {p.cycle === "YEARLY" && (
+                        <div className="text-[11px] text-gray-400">Each person&apos;s leave year starts in their joining month</div>
+                      )}
                     </div>
                   </div>
                   <div onClick={(e) => e.stopPropagation()}>
@@ -144,6 +173,17 @@ export default function LeavePolicyPage() {
                     );
                   })}
                 </div>
+                {p.cycle === "YEARLY" && (missingJoining[p.id]?.length ?? 0) > 0 && (
+                  <div className="mt-3 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800" onClick={(e) => e.stopPropagation()}>
+                    No joining date, so their leave year runs January – December:{" "}
+                    {missingJoining[p.id].map((m, i) => (
+                      <span key={m.id}>
+                        {i > 0 && ", "}
+                        <Link href={`/payroll/staff/${m.id}`} className="font-medium underline">{m.name}</Link>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

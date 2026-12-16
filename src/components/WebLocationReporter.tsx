@@ -55,6 +55,9 @@ export const useWebTracking = create<TrackingStore>((set) => ({
 
 const CONFIG_EVERY_MS = 2 * 60_000;
 
+/** The phone reads and sends its position this often while sharing: the map is live. */
+const TICK_MS = 1_000;
+
 /** Phones and tablets. A touch laptop also reports a fine pointer, so it stays out. */
 function isPhone() {
   if (typeof window === "undefined") return false;
@@ -97,6 +100,10 @@ export function WebLocationReporter() {
     let buffer: Ping[] = [];
     let lastTaken: { lat: number; lng: number; at: number } | null = null;
     let sentAny = false;
+    let lastFixAt = 0;
+    let gpsLost = false;
+    let config: LocationConfig | null = null;
+    let perm: PermissionStatus | null = null;
     let reported: string | null = null;
     let battery: number | null = null;
 
@@ -117,8 +124,10 @@ export function WebLocationReporter() {
       });
     };
 
+    let flushing = false;
     async function flush() {
-      if (!buffer.length) return;
+      if (!buffer.length || flushing) return;
+      flushing = true;
       const points = buffer;
       buffer = [];
       try {
@@ -134,9 +143,60 @@ export function WebLocationReporter() {
           void refresh();
         }
       } catch {
-        buffer = [...points, ...buffer].slice(-200); // offline: keep them for the next try
+        buffer = [...points, ...buffer].slice(-300); // offline: keep them for the next try
         useWebTracking.getState().set({ state: "offline" });
+      } finally {
+        flushing = false;
       }
+    }
+
+    /** A reading arrived (from the watch or the 1-second poll). */
+    function take(pos: GeolocationPosition) {
+      if (watchId == null) return; // a late answer after tracking stopped
+      const now = Date.now();
+      const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      useWebTracking.getState().set({ accuracy: pos.coords.accuracy ?? null });
+      const recovered = gpsLost;
+      gpsLost = false;
+      lastFixAt = now;
+      // One reading a second at most: the map is live, the server keeps the route thinned.
+      if (lastTaken && now - lastTaken.at < TICK_MS - 100) return;
+      lastTaken = { ...p, at: now };
+      buffer.push({ ...p, accuracy: pos.coords.accuracy ?? null, battery, recordedAt: now });
+      void flush(); // straight to the map, every second
+      // GPS just came back on: the old watch often stays silent after that, so start a fresh one.
+      if (recovered) restartWatch();
+    }
+
+    async function onError(err: GeolocationPositionError) {
+      if (err.code === err.PERMISSION_DENIED) {
+        // Android Chrome reports "GPS switched off" as a denial too. If the site still has
+        // permission, it is the GPS: keep polling so it resumes within a second of turning on.
+        const allowed = perm?.state === "granted";
+        if (!allowed) {
+          status("PERMISSION_DENIED");
+          useWebTracking.getState().set({ state: "denied" });
+          if (perm?.state === "denied") stopWatch(); // resumes on the permission's change event
+          return;
+        }
+      }
+      if (err.code === err.TIMEOUT && !gpsLost && Date.now() - lastFixAt < 10_000) return; // a slow fix, not GPS off
+      gpsLost = true;
+      status("LOCATION_OFF");
+      useWebTracking.getState().set({ state: "unavailable" });
+    }
+
+    let polling = false;
+    /** Every second: if the watch hasn't given a reading, ask for one. Also how GPS-off recovers. */
+    function tick() {
+      if (watchId == null || polling || document.visibilityState === "hidden") return;
+      if (Date.now() - lastFixAt < TICK_MS) return;
+      polling = true;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => { polling = false; take(pos); },
+        (err) => { polling = false; void onError(err); },
+        { enableHighAccuracy: true, maximumAge: TICK_MS, timeout: 5_000 },
+      );
     }
 
     function stopWatch() {
@@ -144,43 +204,42 @@ export function WebLocationReporter() {
       watchId = null;
       if (flushTimer) clearInterval(flushTimer);
       flushTimer = null;
+      releaseWake();
+    }
+    function startWatch(c: LocationConfig) {
+      config = c;
+      if (watchId != null) return;
+      if (!sentAny) useWebTracking.getState().set({ state: "starting" });
+      watchId = navigator.geolocation.watchPosition(take, (e) => void onError(e), {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: 10_000,
+      });
+      flushTimer = setInterval(() => { tick(); void flush(); }, TICK_MS);
+      tick(); // first reading now, not after the first interval
+      void holdWake();
+    }
+    function restartWatch() {
+      if (!config) return;
+      const c = config;
+      stopWatch();
+      startWatch(c);
     }
 
-    function startWatch(c: LocationConfig) {
-      if (watchId != null) return;
-      const everyMs = Math.max(30, c.intervalSec || 60) * 1000;
-      if (!sentAny) useWebTracking.getState().set({ state: "starting" });
-      watchId = navigator.geolocation.watchPosition(
-        (pos) => {
-          const now = Date.now();
-          const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          useWebTracking.getState().set({ accuracy: pos.coords.accuracy ?? null });
-          // Thin the stream the way the app does: a reading per interval, or sooner after a real move.
-          if (lastTaken) {
-            const moved = metres(lastTaken, p);
-            if (now - lastTaken.at < everyMs && moved < Math.max(25, c.distanceFilterM || 0)) return;
-          }
-          const first = !lastTaken;
-          lastTaken = { ...p, at: now };
-          buffer.push({ ...p, accuracy: pos.coords.accuracy ?? null, battery, recordedAt: now });
-          if (first) void flush(); // on the map straight away, not one interval later
-        },
-        (err) => {
-          if (err.code === err.PERMISSION_DENIED) {
-            status("PERMISSION_DENIED");
-            useWebTracking.getState().set({ state: "denied" });
-            stopWatch();
-          } else if (err.code === err.POSITION_UNAVAILABLE) {
-            status("LOCATION_OFF");
-            useWebTracking.getState().set({ state: "unavailable" });
-          } else if (!sentAny) {
-            // TIMEOUT before any fix: usually GPS off or indoors. Keep watching.
-            useWebTracking.getState().set({ state: "unavailable" });
-          }
-        },
-        { enableHighAccuracy: true, maximumAge: 15_000, timeout: 30_000 },
-      );
-      flushTimer = setInterval(() => void flush(), everyMs);
+    // Keep the screen on while sharing: a locked phone stops the browser reading the location.
+    let wake: { release: () => Promise<void> } | null = null;
+    async function holdWake() {
+      type WakeNav = Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } };
+      if (wake || document.visibilityState !== "visible") return;
+      try {
+        wake = (await (navigator as WakeNav).wakeLock?.request("screen")) ?? null;
+      } catch {
+        wake = null; // battery saver, or the browser has no wake lock: tracking still works while on
+      }
+    }
+    function releaseWake() {
+      void wake?.release().catch(() => {});
+      wake = null;
     }
 
     async function refresh() {
@@ -212,22 +271,35 @@ export function WebLocationReporter() {
     const onPunch = () => void refresh();
     window.addEventListener("hitech:punch", onPunch);
     const onVis = () => {
-      if (document.visibilityState === "hidden") void flush();
-      else void refresh(); // back on the page: re-check at once
+      if (document.visibilityState === "hidden") {
+        // The browser stops reading the location now. Say so at once, so the map shows why.
+        void flush();
+        wake = null; // the browser drops the wake lock on its own when hidden
+        if (useWebTracking.getState().onShift && watchId != null) status("PAUSED");
+      } else {
+        // Back on the page: a fresh watch and a reading straight away, then re-check the rules.
+        lastFixAt = 0;
+        if (reported === "PAUSED") reported = null;
+        restartWatch();
+        void refresh();
+      }
     };
     document.addEventListener("visibilitychange", onVis);
 
     // Location switched off for this site in the browser's settings mid-shift: a running watch
     // doesn't always fire an error for that, so follow the permission itself too.
-    let perm: PermissionStatus | null = null;
     const onPerm = () => {
       if (!perm) return;
       if (perm.state === "denied") {
         if (useWebTracking.getState().onShift) status("PERMISSION_DENIED");
         useWebTracking.getState().set({ state: "denied" });
         stopWatch();
-      } else if (perm.state === "granted" && useWebTracking.getState().state === "denied") {
-        void refresh(); // turned back on: resume at once
+      } else if (perm.state === "granted") {
+        // Turned back on: a fresh watch and a reading within a second.
+        lastFixAt = 0;
+        gpsLost = false;
+        if (watchId != null) restartWatch();
+        else void refresh();
       }
     };
     navigator.permissions
@@ -251,12 +323,4 @@ export function WebLocationReporter() {
   }, [userId, canPayroll]);
 
   return null;
-}
-
-function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const R = 6371000;
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(x));
 }

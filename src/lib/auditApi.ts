@@ -22,6 +22,8 @@ export interface AuditLog {
   userAgent: string | null;
   /** KAN-85: JSON of what changed (see AuditChange). Null on older rows and on reads/sign-ins. */
   details?: string | null;
+  /** V144: why a failed action failed — the error message the user was shown. */
+  errorMessage?: string | null;
   createdAt: string;
 }
 

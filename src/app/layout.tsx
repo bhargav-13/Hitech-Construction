@@ -7,6 +7,8 @@ import { LocationOffBanner } from "@/components/payroll/LocationOffBanner";
 import { TenderAnalysisSync } from "@/components/tender/TenderAnalysisSync";
 import { GlobalFilePreview } from "@/components/GlobalFilePreview";
 import { ChecklistPopupGate } from "@/components/task/ChecklistPopupGate";
+import { CelebrationBanner } from "@/components/CelebrationBanner";
+import { GreetingPopup } from "@/components/greetings/GreetingPopup";
 
 // Inter — the workhorse UI typeface used across production ERP / SaaS dashboards.
 const inter = Inter({
@@ -42,9 +44,11 @@ export default function RootLayout({
         <WebLocationReporter />
         <LocationOffBanner />
         <TenderAnalysisSync />
+        <CelebrationBanner />
         {children}
         <GlobalFilePreview />
         <ChecklistPopupGate />
+        <GreetingPopup />
       </body>
     </html>
   );

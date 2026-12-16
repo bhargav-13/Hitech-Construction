@@ -11,6 +11,7 @@ import { bulkEditAttendance, editAttendance, getPayrollPeople, ApiError } from "
 import type { AttendanceApiResponse, AttendanceCodeApi, AttendanceEditRequestBody, PayrollProfileResponse, ShiftResponse, UserResponse } from "@/lib/api";
 import { ATTENDANCE_META, DEPARTMENTS } from "@/lib/payrollConfig";
 import { exportRowsToCsv, exportRowsToXlsx, printRows } from "@/lib/vyaparExport";
+import { SR_NO_LABEL, SrNoTd, SrNoTh } from "@/components/SrNo";
 import { DayActions, hoursLabel } from "@/components/payroll/AttendanceActions";
 import type { LeaveChoice } from "@/components/payroll/AttendanceActions";
 import { AttendanceImportDialog } from "@/components/payroll/AttendanceImportDialog";
@@ -388,11 +389,11 @@ function DayView({
   }
 
   const [importOpen, setImportOpen] = useState(false);
-  const head = ["Name", "Email", "Department", "Status", "In", "Out", "OT hrs", "OT ₹", "Fine hrs", "Fine ₹", "Note"];
-  const data = members.map((m) => {
+  const head = [SR_NO_LABEL, "Name", "Email", "Department", "Status", "In", "Out", "OT hrs", "OT ₹", "Fine hrs", "Fine ₹", "Note"];
+  const data = members.map((m, i) => {
     const a = byUser.get(m.id);
     return [
-      m.fullName, m.email, m.departmentName ?? "",
+      i + 1, m.fullName, m.email, m.departmentName ?? "",
       a ? ATTENDANCE_META[a.code].label : ATTENDANCE_META.NM.label,
       a?.inTime ?? "", a?.outTime ?? "",
       Number(a?.overtimeHours ?? 0), Number(a?.otAmount ?? 0), Number(a?.fineHours ?? 0), Number(a?.fineAmount ?? 0), a?.note ?? "",
@@ -500,6 +501,7 @@ function DayView({
         <table className="w-full min-w-[960px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
+              <SrNoTh className="py-2 pl-4 pr-1" />
               <SortTh label="Member" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={sortBy} />
               <SortTh label="Mark" sortKey="mark" activeKey={sortKey} dir={sortDir} onSort={sortBy} />
               <SortTh label="In" sortKey="in" activeKey={sortKey} dir={sortDir} onSort={sortBy} />
@@ -510,17 +512,21 @@ function DayView({
             </tr>
           </thead>
           <tbody>
-            {groups.map(({ group, list }) => [
+            {groups.map(({ group, list }, gi) => {
+              // Sr. No. runs straight through the staff-type groups.
+              const start = groups.slice(0, gi).reduce((n, g) => n + g.list.length, 0);
+              return [
               <tr key={`g-${group}`} className="bg-gray-50/80">
-                <td colSpan={7} className="px-4 py-1.5 text-xs font-semibold text-gray-600">
+                <td colSpan={8} className="px-4 py-1.5 text-xs font-semibold text-gray-600">
                   {group} <span className="ml-1 rounded-full bg-white px-1.5 py-0.5 text-[10px] text-gray-500 ring-1 ring-gray-200">{list.length}</span>
                 </td>
               </tr>,
-              ...list.map((m) => {
+              ...list.map((m, i) => {
               const att = byUser.get(m.id);
               const code = att?.code ?? "NM";
               return (
                 <tr key={m.id} className="border-b border-gray-50 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/30">
+                  <SrNoTd n={start + i + 1} className="py-2.5 pl-4 pr-1" />
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-2.5">
                       {(att?.punchInPhoto || att?.punchOutPhoto) ? (
@@ -581,6 +587,14 @@ function DayView({
                     {att?.workedHours != null ? (
                       <span className="inline-flex items-center gap-1.5">
                         <span className="font-medium text-gray-700">{Number(att.workedHours).toFixed(2)}</span>
+                        {att.missedOut && (
+                          <span
+                            title={`Punch-out added the next day${att.punchStatus === "PENDING" ? " — waiting for approval" : ""}. Capped at a normal day, no overtime.`}
+                            className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700"
+                          >
+                            missed out{att.punchStatus === "PENDING" ? " · pending" : ""}
+                          </span>
+                        )}
                         {att.code === "A" && Number(att.workedHours) > 0 && (
                           <span
                             title={`Under the half-day mark — paid for ${Number(att.workedHours)} hours${att.payableDays != null ? ` (${Number(att.payableDays)} day)` : ""}`}
@@ -614,7 +628,8 @@ function DayView({
                   </td>
                 </tr>
               );
-            })])}
+            })];
+            })}
           </tbody>
         </table>
       </div>
@@ -711,8 +726,8 @@ function MonthView({
   }, [rows, beforeRows, members, monthKey, monthFrom, profiles, shifts, holidayPolicies]);
 
   const { sorted: musterRows, sortKey, sortDir, toggle: sortBy } = useTableSort(byMember, MUSTER_SORT, { key: "name" });
-  const exportHead = ["Member", "Present", "Absent", "Half Day", "Paid Leave", "Adjusted", "Week Off", "Unmarked", "Overtime", "Fine", "Payable Days"];
-  const exportRows = byMember.map(({ member, s }) => [member.fullName, s.present, s.absent, s.halfDay, s.paidLeave, s.adjusted, s.weekOff, s.unmarked, s.overtime, s.fine, s.payableDays]);
+  const exportHead = [SR_NO_LABEL, "Member", "Present", "Absent", "Half Day", "Paid Leave", "Adjusted", "Week Off", "Unmarked", "Overtime", "Fine", "Payable Days"];
+  const exportRows = musterRows.map(({ member, s }, i) => [i + 1, member.fullName, s.present, s.absent, s.halfDay, s.paidLeave, s.adjusted, s.weekOff, s.unmarked, s.overtime, s.fine, s.payableDays]);
 
   return (
     <>
@@ -725,6 +740,7 @@ function MonthView({
         <table className="w-full min-w-[720px] border-collapse text-sm">
           <thead>
             <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
+              <SrNoTh className="py-2 pl-4 pr-1" />
               <SortTh label="Member" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={sortBy} />
               <SortTh label="P" sortKey="present" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
               <SortTh label="A" sortKey="absent" activeKey={sortKey} dir={sortDir} onSort={sortBy} align="right" className="px-3" />
@@ -739,13 +755,14 @@ function MonthView({
             </tr>
           </thead>
           <tbody>
-            {musterRows.map(({ member, s, rest }) => (
+            {musterRows.map(({ member, s, rest }, i) => (
               <tr
                 key={member.id}
                 onClick={() => onOpenCalendar(member)}
                 title="View attendance calendar"
                 className="cursor-pointer border-b border-gray-50 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/40"
               >
+                <SrNoTd n={i + 1} className="py-2.5 pl-4 pr-1" />
                 <td className="px-4 py-2.5">
                   <div className="flex items-center gap-2.5">
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cyan-50 text-xs font-semibold text-brand-accent">

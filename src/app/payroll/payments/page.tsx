@@ -11,6 +11,7 @@ import type { PaymentApi, UserResponse } from "@/lib/api";
 import { formatDateIST } from "@/lib/datetime";
 import { inr } from "@/lib/format";
 import { exportRowsToCsv, exportRowsToXlsx } from "@/lib/vyaparExport";
+import { SR_NO_LABEL, SrNoTd, SrNoTh } from "@/components/SrNo";
 import { Banknote, FileSpreadsheet, Plus, Printer, RefreshCw, Search, Trash2 } from "lucide-react";
 import { downloadPaymentVoucher } from "@/lib/payslipExport";
 import { useTableSort } from "@/lib/useTableSort";
@@ -73,8 +74,8 @@ export default function PaymentsPage() {
     catch (err) { setError(err instanceof ApiError ? err.message : "Unable to delete."); }
   }
 
-  const head = ["Date", "Cycle", "Staff", "Category", "Mode", "Amount", "Description", "Recorded by"];
-  const data = filtered.map((p) => [p.recordDate, p.month, p.memberName, p.category, p.mode, Number(p.amount), p.description ?? "", p.createdByName ?? ""]);
+  const head = [SR_NO_LABEL, "Date", "Cycle", "Staff", "Category", "Mode", "Amount", "Description", "Recorded by"];
+  const data = sorted.map((p, i) => [i + 1, p.recordDate, p.month, p.memberName, p.category, p.mode, Number(p.amount), p.description ?? "", p.createdByName ?? ""]);
   const member = members.find((m) => String(m.id) === payFor);
 
   return (
@@ -128,13 +129,15 @@ export default function PaymentsPage() {
           <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
             <table className="w-full min-w-[860px] text-sm">
               <thead><tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
+                <SrNoTh className="py-2 pl-4 pr-1" />
                 <SortTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} /><SortTh label="Staff" sortKey="staff" activeKey={sortKey} dir={sortDir} onSort={toggle} /><SortTh label="Cycle" sortKey="cycle" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                 <SortTh label="Category" sortKey="category" activeKey={sortKey} dir={sortDir} onSort={toggle} /><SortTh label="Mode" sortKey="mode" activeKey={sortKey} dir={sortDir} onSort={toggle} /><SortTh label="Description" sortKey="description" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                 <SortTh label="Amount" sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" /><th />
               </tr></thead>
               <tbody>
-                {sorted.map((p) => (
+                {sorted.map((p, i) => (
                   <tr key={p.id} className="border-b border-gray-50 last:border-b-0">
+                    <SrNoTd n={i + 1} className="py-2.5 pl-4 pr-1" />
                     <td className="px-4 py-2.5">{formatDateIST(p.recordDate)}</td>
                     <td className="px-4 py-2.5"><Link href={`/payroll/staff/${p.userId}#payments`} className="font-medium text-gray-800 hover:text-brand-accent hover:underline">{p.memberName}</Link></td>
                     <td className="px-4 py-2.5 text-gray-600">{p.month}</td>

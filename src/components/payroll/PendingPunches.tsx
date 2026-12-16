@@ -44,7 +44,7 @@ export function PendingPunches({ onDecided }: { onDecided?: () => void }) {
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50/60">
       <div className="flex items-center gap-2 border-b border-amber-100 px-4 py-2 text-sm font-semibold text-amber-800">
-        <MapPinOff size={15} /> {rows.length} punch{rows.length === 1 ? "" : "es"} outside site waiting for approval
+        <MapPinOff size={15} /> {rows.length} punch{rows.length === 1 ? "" : "es"} waiting for approval
       </div>
       {error && <div className="px-4 pt-2 text-xs text-rose-600">{error}</div>}
       <div className="divide-y divide-amber-100">
@@ -57,9 +57,14 @@ export function PendingPunches({ onDecided }: { onDecided?: () => void }) {
             <div key={key} className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
               <div className="min-w-0 flex-1">
                 <span className="font-medium text-gray-800">{r.memberName}</span>
+                <span className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-medium ${r.missedOut ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>
+                  {r.missedOut ? `Missed punch-out · left ${r.outTime ?? "—"}` : "Outside site"}
+                </span>
                 <span className="ml-2 text-xs text-gray-500">
                   {formatDateIST(r.date)} · in {r.inTime ?? "—"}{r.outTime ? ` · out ${r.outTime}` : ""}
+                  {r.missedOut && r.workedHours != null ? ` · ${r.workedHours} h · no overtime` : ""}
                 </span>
+                {r.missedOut && r.note && <div className="mt-0.5 text-xs text-gray-600">{r.note}</div>}
                 {map && (
                   <a href={map} target="_blank" rel="noreferrer" className="ml-2 text-xs text-brand-accent hover:underline">
                     View location

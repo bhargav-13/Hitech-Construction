@@ -8,7 +8,7 @@ import { Spinner } from "@/components/Spinner";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 import { useMyLeave } from "@/lib/usePayrollLive";
-import { ApiError, getAdjustmentSummary, getMyAdjustments, getTeamAdjustments, leavePaySplit, previewLeaveApproval } from "@/lib/api";
+import { ApiError, getAdjustmentSummary, getMyAdjustments, getTeamAdjustments, leavePaySplit, leaveYearLabel, previewLeaveApproval } from "@/lib/api";
 import type { ApprovalPreview, DayAdjustment, DayAdjustmentSummary, LeaveBalanceApi, LeaveRequestApi } from "@/lib/api";
 import { useAuthStore } from "@/lib/authStore";
 import {
@@ -116,6 +116,14 @@ export default function MyLeavePage() {
             payroll profile. You can still apply; the request goes to your approver as usual.
           </div>
         ) : (
+          <>
+          {leaveYearLabel(balance[0].periodStart, balance[0].periodEnd) && (
+            <p className="text-xs text-gray-500">
+              {balance[0].periodStart?.slice(0, 7) === balance[0].periodEnd?.slice(0, 7) ? "This month" : "Your leave year"}:{" "}
+              <span className="font-medium text-gray-700">{leaveYearLabel(balance[0].periodStart, balance[0].periodEnd)}</span>
+              {balance[0].periodStart?.slice(0, 7) !== balance[0].periodEnd?.slice(0, 7) && " · it starts in the month you joined"}
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {balance.map((b) => (
               <div key={b.leaveTypeName} className="rounded-xl border border-gray-200 bg-white p-4">
@@ -139,6 +147,7 @@ export default function MyLeavePage() {
               </div>
             ))}
           </div>
+          </>
         )}
 
         {/* Day adjustments: how many leave days were covered by a worked Sunday */}

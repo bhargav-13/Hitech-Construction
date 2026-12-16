@@ -54,7 +54,7 @@ export function AppShell({
   return (
     // h-dvh, not h-screen: on mobile browsers 100vh is taller than the visible area (it ignores the
     // address bar), which also lets the window itself scroll.
-    <div className="flex h-dvh w-full overflow-hidden">
+    <div className="flex h-[calc(100dvh-var(--celebration-banner-h,0px))] w-full overflow-hidden">
       {!hideSidebar && <Sidebar />}
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar title={title} />

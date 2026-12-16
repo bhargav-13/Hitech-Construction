@@ -5,6 +5,8 @@ import "leaflet/dist/leaflet.css";
 import type * as LeafletNS from "leaflet";
 import { Crosshair, Loader2, MapPin, RotateCcw, Undo2 } from "lucide-react";
 import type { GeoPoint } from "@/lib/payrollApi";
+import type { PlaceResult } from "@/lib/api";
+import { PlaceSearch } from "@/components/payroll/PlaceSearch";
 
 /**
  * Draw a free-form site boundary on a real map (OpenStreetMap tiles). The admin taps each corner of
@@ -17,6 +19,8 @@ export function MapPolygonPicker({ value, onChange }: { value: GeoPoint[]; onCha
   const mapRef = useRef<LeafletNS.Map | null>(null);
   const LRef = useRef<typeof LeafletNS | null>(null);
   const layerRef = useRef<LeafletNS.LayerGroup | null>(null);
+  /** The searched place's pin — a guide for drawing, never a corner, never saved. */
+  const pinRef = useRef<LeafletNS.LayerGroup | null>(null);
   const ptsRef = useRef<GeoPoint[]>(value ?? []);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -119,6 +123,7 @@ export function MapPolygonPicker({ value, onChange }: { value: GeoPoint[]; onCha
       }).addTo(map);
       mapRef.current = map;
       layerRef.current = L.layerGroup().addTo(map);
+      pinRef.current = L.layerGroup().addTo(map);
 
       // Draw an existing boundary and frame it.
       if (ptsRef.current.length) {
@@ -156,6 +161,33 @@ export function MapPolygonPicker({ value, onChange }: { value: GeoPoint[]; onCha
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** Move the map to a searched place: fit an area, zoom in close on a spot, and pin it. */
+  function goTo(p: PlaceResult) {
+    const L = LRef.current, map = mapRef.current, pin = pinRef.current;
+    if (!L || !map) return;
+    const box = p.south != null && p.west != null && p.north != null && p.east != null
+      ? L.latLngBounds([p.south, p.west], [p.north, p.east]) : null;
+    // A box under ~150 m across is a spot (a chowk, a building): zoom in rather than fit it.
+    const isArea = box != null && box.getNorthWest().distanceTo(box.getSouthEast()) > 150;
+    if (isArea) map.fitBounds(box, { padding: [20, 20], maxZoom: 17 });
+    else map.setView([p.lat, p.lng], 17);
+    if (pin) {
+      pin.clearLayers();
+      const icon = L.divIcon({
+        className: "",
+        html: '<div style="width:14px;height:14px;border-radius:9999px;background:#f59e0b;border:3px solid #fff;box-shadow:0 0 0 4px rgba(245,158,11,.3)"></div>',
+        iconSize: [14, 14],
+        iconAnchor: [7, 7],
+      });
+      // Not interactive: a tap on it falls through to the map, which adds a corner as usual.
+      L.marker([p.lat, p.lng], { icon, interactive: false, keyboard: false }).addTo(pin);
+      L.tooltip({ permanent: true, direction: "top", offset: [0, -10], interactive: false })
+        .setLatLng([p.lat, p.lng])
+        .setContent(p.name.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`))
+        .addTo(pin);
+    }
+  }
 
   function undo() {
     if (!ptsRef.current.length) return;
@@ -215,6 +247,13 @@ export function MapPolygonPicker({ value, onChange }: { value: GeoPoint[]; onCha
 
   return (
     <div className="space-y-2">
+      <PlaceSearch
+        near={() => {
+          const c = mapRef.current?.getCenter();
+          return c ? { lat: c.lat, lng: c.lng } : null;
+        }}
+        onPick={goTo}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs text-gray-500"><MapPin size={13} className="text-brand-accent" /> {hint}</span>
         <div className="flex items-center gap-1.5">

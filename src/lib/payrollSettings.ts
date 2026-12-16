@@ -25,7 +25,6 @@ export interface PayslipTemplate {
   stampImage: string | null;
   /** Employee block. */
   fields: {
-    staffCode: boolean;
     designation: boolean;
     department: boolean;
     joiningDate: boolean;
@@ -53,7 +52,7 @@ export const DEFAULT_PAYSLIP_TEMPLATE: PayslipTemplate = {
   signatureImage: null,
   stampImage: null,
   fields: {
-    staffCode: true, designation: true, department: true, joiningDate: true, payableDays: true,
+    designation: true, department: true, joiningDate: true, payableDays: true,
     pan: true, uan: false, bank: true, ifsc: true,
   },
   earningsBreakdown: true,
@@ -62,7 +61,6 @@ export const DEFAULT_PAYSLIP_TEMPLATE: PayslipTemplate = {
 };
 
 export const PAYSLIP_FIELD_LABELS: Record<keyof PayslipTemplate["fields"], string> = {
-  staffCode: "Staff ID",
   designation: "Designation",
   department: "Department",
   joiningDate: "Date of joining",
