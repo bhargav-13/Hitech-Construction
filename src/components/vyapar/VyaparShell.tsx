@@ -12,6 +12,7 @@ import { useVyaparSettings } from "@/lib/useVyaparSettings";
 import { CalculatorPanel } from "@/components/vyapar/CalculatorPanel";
 import { MENU_SHORTCUT, comboOf, useVyaparShortcuts } from "@/lib/vyaparShortcuts";
 import { useVyaparApprovalCount } from "@/lib/approvals";
+import { isPrivateBooks, leavePrivateBooks } from "@/lib/api";
 import {
   BadgeCheck,
   BarChart3,
@@ -23,6 +24,7 @@ import {
   FileText,
   Home,
   Keyboard,
+  Lock,
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
@@ -110,6 +112,9 @@ export function VyaparShell({ children }: { children: React.ReactNode }) {
   const canCreate = (type: string) => can(`${docFeature(type)}:CREATE`);
   const creatable = DOC_CONFIGS.filter((d) => canCreate(d.type));
   const [calcOpen, setCalcOpen] = useState(false);
+  // Read after mount: the server render knows nothing about this tab's private-books key.
+  const [privateBooks, setPrivateBooks] = useState(false);
+  useEffect(() => setPrivateBooks(isPrivateBooks()), []);
   const quickAdd = useQuickAdd();
   // In pin order, so the newest pin lands at the end of the row.
   const quickButtons = quickAdd.pinned
@@ -254,6 +259,18 @@ export function VyaparShell({ children }: { children: React.ReactNode }) {
               </button>
               {calcOpen && <CalculatorPanel onClose={() => setCalcOpen(false)} />}
             </div>
+
+            {/* Only while the private books are open: one click back to the normal books. */}
+            {privateBooks && (
+              <button
+                onClick={() => leavePrivateBooks()}
+                title="Lock"
+                aria-label="Lock"
+                className="flex items-center rounded-lg bg-gray-100 px-2.5 py-1.5 text-gray-600 transition-all duration-150 hover:bg-gray-200 active:scale-95"
+              >
+                <Lock size={15} />
+              </button>
+            )}
 
             {/* Add More — the full quick-create menu, mirroring Vyapar's Ctrl+Enter panel */}
             {creatable.length > 0 && (

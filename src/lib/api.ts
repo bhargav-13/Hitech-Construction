@@ -140,6 +140,92 @@ export function clearTokens() {
   localStorage.removeItem(ACCESS_TOKEN_KEY);
   localStorage.removeItem(REFRESH_TOKEN_KEY);
   localStorage.removeItem(SESSION_USER_KEY);
+  // Signing out always closes the private books too — the key is bound to the user on the server,
+  // but it should not outlive the session in this tab either.
+  dropPrivateBooksKey();
+}
+
+// ---- Private books ----
+// A second, confidential set of Vyapar books, opened by typing a six-digit code into the Vyapar
+// calculator. The code is never in this bundle: it is sent to the server, which checks it, counts
+// wrong guesses and locks the account out. What comes back is a random session key that only works
+// together with this user's own sign-in and expires when idle. While the key is held every request
+// carries it and the server answers from the private books instead of the company's normal ones.
+//
+// The key lives in sessionStorage: this tab only, gone when the tab closes. `app/layout.tsx` reads
+// the same entry before the first paint to turn the screen black and to keep anything the app
+// caches in the browser out of localStorage while the private books are open.
+export const PRIVATE_BOOKS_KEY = "hitech.pb.v1";
+const PRIVATE_BOOKS_HEADER = "X-Books-Key";
+/** The status the server answers with when a private-books key is no longer good. */
+const PRIVATE_BOOKS_LOCKED = 423;
+
+export function getPrivateBooksKey(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return sessionStorage.getItem(PRIVATE_BOOKS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function isPrivateBooks(): boolean {
+  return getPrivateBooksKey() != null;
+}
+
+function dropPrivateBooksKey() {
+  if (typeof window === "undefined") return;
+  try {
+    // The app's browser-side caches were redirected under "pb:" while the books were open
+    // (see app/layout.tsx); they go with the key so nothing of the private books stays behind.
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && (k === PRIVATE_BOOKS_KEY || k.startsWith("pb:"))) sessionStorage.removeItem(k);
+    }
+  } catch {
+    // Storage blocked: there was no key to begin with.
+  }
+}
+
+/**
+ * Close the private books in this tab and load `dest` fresh. A full load, not a client navigation,
+ * for the same reason switching company reloads: every list and store in memory belongs to the
+ * books being left.
+ */
+export function leavePrivateBooks(dest = "/vyapar") {
+  if (typeof window === "undefined") return;
+  const key = getPrivateBooksKey();
+  dropPrivateBooksKey();
+  if (key) {
+    // Best effort: end the session on the server as well, so the key is dead even if it was copied.
+    const headers: Record<string, string> = { [PRIVATE_BOOKS_HEADER]: key };
+    const token = getAccessToken();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    void apiFetch("/api/v1/vyapar/books/lock", { method: "POST", headers, keepalive: true }).catch(() => {});
+  }
+  window.location.assign(dest);
+}
+
+/**
+ * Offer a six-digit code to the server. Resolves true (and reloads into the private books) only
+ * when the server accepts it. A wrong code, a locked-out account and a server with the feature
+ * switched off all look exactly the same from here — nothing happens — so the calculator gives no
+ * hint that the code means anything.
+ */
+export async function tryOpenPrivateBooks(code: string): Promise<boolean> {
+  if (typeof window === "undefined" || isPrivateBooks() || !/^\d{6}$/.test(code)) return false;
+  try {
+    const res = await request<{ key?: string } | undefined>("/api/v1/vyapar/books/unlock", {
+      method: "POST",
+      body: { code },
+    });
+    if (!res?.key) return false;
+    sessionStorage.setItem(PRIVATE_BOOKS_KEY, res.key);
+    window.location.assign("/vyapar");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---- Active company ----
@@ -350,6 +436,8 @@ async function request<T>(
       // did before companies existed. See lib/companyScope.ts.
       const companyId = getActiveCompanyId();
       if (companyId != null) headers["X-Company-Id"] = String(companyId);
+      const booksKey = getPrivateBooksKey();
+      if (booksKey) headers[PRIVATE_BOOKS_HEADER] = booksKey;
     }
     return apiFetch(path, {
       method,
@@ -371,6 +459,14 @@ async function request<T>(
     } else {
       redirectToLogin();
     }
+  }
+
+  // The private-books key expired or was revoked. The server refuses the call outright rather than
+  // answering from the normal books — a black screen quietly showing (or saving into) the company's
+  // real books is the one thing that must never happen. Drop the key and reload into normal Vyapar.
+  if (res.status === PRIVATE_BOOKS_LOCKED && auth && isPrivateBooks()) {
+    leavePrivateBooks();
+    return new Promise<T>(() => {});
   }
 
   if (res.status === 204) return undefined as T;

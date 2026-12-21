@@ -338,3 +338,37 @@ body {
   transform-origin: left center;
   animation: rail-pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+
+/* ---- Private books (lib/api.ts, app/layout.tsx) ----
+   While the private Vyapar books are open the whole screen goes black, so there is never a doubt
+   about which books a bill is being keyed into. Every Vyapar screen is built from light Tailwind
+   utilities; rather than restyle each one, the page is inverted as a whole and the hue turned back
+   so reds stay red and greens stay green. A filter on the root element does not become a containing
+   block, so drawers, modals and other fixed layers keep their positions. */
+html.pb {
+  --background: #f1f1f1; /* inverts to near-black; white cards invert to pure black */
+  /* The navy module rail would invert to pale blue; give it light values so it lands on black. */
+  --sidebar-bg: #f7f7f7;
+  --sidebar-border: #e2e2e2;
+  --sidebar-text: #6f6f6f;
+  --navy: #f7f7f7;
+  --navy-soft: #e9e9e9;
+  background: #000;
+  filter: invert(1) hue-rotate(180deg);
+}
+/* Photos, logos, scans and previews are inverted back so they look as they are. */
+html.pb img,
+html.pb video,
+html.pb canvas,
+html.pb iframe,
+html.pb embed,
+html.pb object {
+  filter: invert(1) hue-rotate(180deg);
+}
+@media print {
+  html.pb,
+  html.pb img,
+  html.pb canvas {
+    filter: none;
+  }
+}
