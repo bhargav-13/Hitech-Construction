@@ -86,9 +86,12 @@ export const HELP_CATALOG: HelpModule[] = [
     operations: [
       ...menu("/vyapar"),
       op("/vyapar/cash", "Cash in hand"),
+      op("/vyapar/party-transfer", "Party to party transfer"),
       op("/vyapar/payments", "All payments"),
       op("/vyapar/items/bulk", "Bulk edit items"),
       op("/vyapar/settings/firm-profile", "Firm profile"),
+      op("/vyapar/parties/settings", "Party settings"),
+      op("/vyapar/items/settings", "Item settings"),
     ],
   },
   {
@@ -107,9 +110,7 @@ export const HELP_CATALOG: HelpModule[] = [
     label: "Payroll",
     operations: [
       ...menu("/payroll"),
-      op("/payroll/staff/add", "Add a staff member"),
-      op("/payroll/staff/bulk", "Add staff in bulk"),
-      op("/payroll/staff/[id]", "One staff member's profile"),
+      op("/payroll/staff/[id]", "One staff member's payroll profile"),
       op("/payroll/attendance/[id]", "One person's attendance month"),
       op("/payroll/run/tax-profiles", "Tax profiles"),
       op("/payroll/setup/shifts", "Setup → Shifts"),

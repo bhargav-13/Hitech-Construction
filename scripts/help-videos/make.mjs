@@ -84,6 +84,15 @@ function speak(text, file) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Open a screen and wait until the app has really drawn it (not the "Loading…" splash). */
+async function open(page, url) {
+  await page.goto(APP + url, { waitUntil: "domcontentloaded", timeout: 180000 });
+  await page
+    .waitForFunction(() => !!document.querySelector("main") && !/Loading\.{0,3}|…$/.test(document.body.innerText.trim().slice(0, 40)) && document.body.innerText.trim().length > 60, null, { timeout: 90000, polling: 300 })
+    .catch(() => {});
+  await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+}
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 async function login() {
@@ -113,7 +122,8 @@ const OVERLAY = `
       box-shadow:0 0 0 9999px rgba(15,23,42,.28),0 0 18px rgba(6,182,212,.8);transition:all .45s ease;opacity:0}
     .__help_click{position:fixed;z-index:2147483647;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;
       border:3px solid #06b6d4;pointer-events:none;animation:__hc .6s ease-out forwards}
-    @keyframes __hc{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}\`;
+    @keyframes __hc{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
+    nextjs-portal,[data-nextjs-toast],[data-next-badge-root]{display:none!important}\`;
   document.documentElement.appendChild(css);
   const cap = document.createElement('div'); cap.id='__help_cap'; cap.style.opacity='0';
   const ptr = document.createElement('div'); ptr.id='__help_ptr';
@@ -174,8 +184,8 @@ async function act(page, step, warn) {
     return sleep(500);
   }
   if (kind === "goto") {
-    await page.goto(APP + value, { waitUntil: "domcontentloaded" });
-    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+    await open(page, value);
+    await page.evaluate(OVERLAY).catch(() => {});
     return sleep(600);
   }
   if (kind === "unring") return page.evaluate(() => window.__help?.ring(null));
@@ -243,6 +253,13 @@ async function make(lesson, browser, auth) {
   const outroText = lesson.outro ?? "That's it. You'll find this video, and the written steps, any time under Help.";
   const outroSec = speak(outroText, join(dir, "outro.mp3"));
 
+  console.log(`  warming up screens`);
+  const warm = await browser.newContext({ viewport: { width: W, height: H } });
+  await warm.addInitScript(([a, r]) => { localStorage.setItem("hitech_access_token", a); localStorage.setItem("hitech_refresh_token", r); }, [auth.accessToken, auth.refreshToken]);
+  const wp = await warm.newPage();
+  for (const u of new Set(lesson.scenes.flatMap((s) => [s.url, ...(s.do ?? []).map((d) => d.goto)]).filter(Boolean))) await open(wp, u);
+  await warm.close();
+
   console.log(`  recording`);
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, recordVideo: { dir, size: { width: W, height: H } }, deviceScaleFactor: 1 });
   await ctx.addInitScript(
@@ -258,26 +275,28 @@ async function make(lesson, browser, auth) {
   const page = await ctx.newPage();
   const t0 = Date.now();
   const marks = []; // [startSec, audioFile]
+  const segs = []; // [fromSec, toSec, audioFile] — the parts of the recording that are kept; waiting is cut out
 
   // Intro card.
   await page.setContent(card({ kicker: lesson.kicker ?? "Tutorial", title: lesson.title, subtitle: lesson.subtitle, foot: lesson.moduleLabel }));
   marks.push([(Date.now() - t0) / 1000, "intro.mp3"]);
   await sleep(introSec * 1000 + 700);
+  segs.push([marks[0][0], (Date.now() - t0) / 1000, "intro.mp3"]);
 
   const chapters = [];
   let lastUrl = null;
   for (let i = 0; i < lesson.scenes.length; i++) {
     const s = lesson.scenes[i];
     if (s.url && s.url !== lastUrl) {
-      await page.goto(APP + s.url, { waitUntil: "domcontentloaded" });
-      await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => {});
+      await open(page, s.url);
       await page.evaluate(OVERLAY);
       await sleep(900);
       lastUrl = s.url;
     }
     await page.evaluate(OVERLAY).catch(() => {});
     const start = (Date.now() - t0) / 1000;
-    chapters.push({ at: Math.max(0, Math.round(start - marks[0][0])), title: s.chapter ?? scenesText[i].split(/[.:—]/)[0].slice(0, 70) });
+    const keptSoFar = segs.reduce((a, [f, t]) => a + (t - f), 0);
+    chapters.push({ at: Math.round(keptSoFar), title: s.chapter ?? scenesText[i].split(/[.:—]/)[0].slice(0, 70) });
     marks.push([start, `s${i}.mp3`]);
     await page.evaluate((t) => window.__help?.caption(t), scenesText[i]);
     const steps = s.do ?? [];
@@ -291,35 +310,36 @@ async function make(lesson, browser, auth) {
     }
     const left = sceneSec[i] * 1000 + 600 - (Date.now() - began);
     if (left > 0) await sleep(left);
+    segs.push([start, (Date.now() - t0) / 1000, `s${i}.mp3`]);
     await page.evaluate(() => { window.__help?.caption(""); window.__help?.ring(null); }).catch(() => {});
     if (s.after) for (const step of s.after) await act(page, step, warn);
   }
 
   // Outro card.
   await page.setContent(card({ kicker: "You're ready", title: lesson.title, subtitle: "Watch again any time from Help → Video Tutorials.", foot: lesson.moduleLabel }));
-  marks.push([(Date.now() - t0) / 1000, "outro.mp3"]);
-  await sleep(outroSec * 1000 + 900);
-  const total = (Date.now() - t0) / 1000;
+  const outroAt = (Date.now() - t0) / 1000 + 0.3;
+  await sleep(outroSec * 1000 + 1200);
+  segs.push([outroAt, (Date.now() - t0) / 1000 - 0.1, "outro.mp3"]);
   const video = page.video();
   await ctx.close();
   const raw = await video.path();
 
-  console.log(`  joining voice and picture`);
-  const trimFrom = Math.max(0, marks[0][0] - 0.15);
-  const inputs = ["-ss", trimFrom.toFixed(2), "-i", raw];
+  console.log(`  joining voice and picture (${segs.length} parts)`);
+  // Keep only the narrated parts: every page load and wait between them is cut out.
+  const inputs = ["-i", raw];
   const filters = [];
-  marks.forEach(([at, file], k) => {
+  segs.forEach(([from, to, file], k) => {
     inputs.push("-i", join(dir, file));
-    const ms = Math.max(0, Math.round((at - trimFrom) * 1000));
-    filters.push(`[${k + 1}:a]adelay=${ms}|${ms}[a${k}]`);
+    const len = (to - from).toFixed(3);
+    filters.push(`[0:v]trim=start=${from.toFixed(3)}:end=${to.toFixed(3)},setpts=PTS-STARTPTS,fps=25[v${k}]`);
+    filters.push(`[${k + 1}:a]aresample=44100,aformat=channel_layouts=mono,apad,atrim=0:${len},asetpts=PTS-STARTPTS[a${k}]`);
   });
-  filters.push(`${marks.map((_, k) => `[a${k}]`).join("")}amix=inputs=${marks.length}:normalize=0[aout]`);
+  filters.push(`${segs.map((_, k) => `[v${k}][a${k}]`).join("")}concat=n=${segs.length}:v=1:a=1[vout][aout]`);
   const mp4 = join(OUT, `${slug}.mp4`);
   run(ffmpegPath, [
     "-y", ...inputs,
     "-filter_complex", filters.join(";"),
-    "-map", "0:v", "-map", "[aout]",
-    "-t", (total - trimFrom).toFixed(2),
+    "-map", "[vout]", "-map", "[aout]",
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
     "-c:a", "aac", "-b:a", "128k",
     mp4,

@@ -1,0 +1,130 @@
+/** Payroll — every screen, in the order a new HR person meets them. Labels from work/pagemap.json. */
+const moduleLabel = "Payroll";
+const topicKey = "payroll";
+const STAFF_ID = 9; // a sample staff member in the demo data
+
+export default [
+  {
+    slug: "setup-policies",
+    topicKey, moduleLabel, kicker: "Payroll · Setup",
+    title: "Set up shifts, holidays and leave",
+    subtitle: "The policies every staff member is assigned before payroll can run",
+    covers: ["/payroll", "/payroll/setup", "/payroll/setup/shifts", "/payroll/setup/holidays", "/payroll/setup/leave", "/payroll/locations"],
+    scenes: [
+      { url: "/payroll", chapter: "Payroll dashboard", say: "This is the Payroll dashboard: today's attendance split, celebrations, new joinees, and the requests waiting for you. The menu on the left holds every Payroll screen.", do: [{ scroll: 350 }, { scroll: -350 }] },
+      { url: "/payroll/setup", chapter: "Setup", say: "Setup holds the reusable policies. You create each one once, then assign it to people. Let's go through them in order.", do: [{ scroll: 250 }] },
+      { url: "/payroll/setup/shifts", chapter: "Shifts", say: "A shift sets working hours, the grace time for late arrival, and when a day counts as half. New Shift creates one; every staff member is given a shift.", do: [{ show: "New Shift" }] },
+      { url: "/payroll/setup/holidays", chapter: "Holidays", say: "A holiday policy is a list of holidays for the year. Office staff and site staff can follow different lists, such as public holidays and site holidays.", do: [{ show: "New Policy" }] },
+      { url: "/payroll/setup/leave", chapter: "Leave policy", say: "A leave policy says which leave types a person gets, how many days per year, and whether unused days carry forward.", do: [{ show: "New Policy" }] },
+      { url: "/payroll/locations", chapter: "Work locations", say: "Work locations are your offices and sites on the map. A punch from the mobile app is checked against the person's location, so you can see who punched in from outside the site.", do: [{ show: "Add Location" }] },
+    ],
+  },
+  {
+    slug: "setup-salary",
+    topicKey, moduleLabel, kicker: "Payroll · Setup",
+    title: "Salary structure, payslip and staff fields",
+    subtitle: "Earnings and deductions, payslip design, categories, custom fields and documents",
+    covers: ["/payroll/setup/salary", "/payroll/setup/payslip", "/payroll/setup/categories", "/payroll/setup/custom-fields", "/payroll/setup/documents", "/payroll/run/tax-profiles"],
+    scenes: [
+      { url: "/payroll/setup/salary", chapter: "Salary components", say: "Salary components are the earnings and deductions on every payslip. Each one is a percentage of CTC, basic or gross, or a flat amount. Save default template makes it the starting structure for new staff.", do: [{ show: "Add earning" }, { show: "Add deduction" }, { show: "Save default template" }] },
+      { url: "/payroll/run/tax-profiles", chapter: "Tax profiles", say: "Tax profiles hold the income tax regime and declarations used to work out monthly tax deduction.", do: [{ show: "New Tax Profile" }] },
+      { url: "/payroll/setup/payslip", chapter: "Payslip design", say: "Payslip Design sets what the PDF payslip shows. Change the settings and check the sample PDF before you save.", do: [{ show: "Sample PDF" }, { show: "Save Design" }] },
+      { url: "/payroll/setup/categories", chapter: "Staff categories", say: "Staff categories, such as office staff and site staff, group people for filters, attendance and payroll runs.", do: [{ show: "Add category" }] },
+      { url: "/payroll/setup/custom-fields", chapter: "Custom fields", say: "Custom fields add your own details to every staff profile, such as blood group or uniform size.", do: [{ show: "Add field" }] },
+      { url: "/payroll/setup/documents", chapter: "Organisation documents", say: "Organisation documents are files every employee can read, such as the leave rules or the safety handbook. They appear in each person's inbox.", do: [{ scroll: 200 }] },
+    ],
+  },
+  {
+    slug: "staff",
+    topicKey, moduleLabel, kicker: "Payroll · People",
+    title: "Staff list and payroll profiles",
+    subtitle: "Find people, finish their setup and keep their salary details",
+    covers: ["/payroll/staff", "/payroll/staff/[id]"],
+    scenes: [
+      { url: "/payroll/staff", chapter: "Staff list", say: "The staff list shows everyone on payroll with their posting, department, home site and salary. New people are added from Settings; here you complete their payroll details.", do: [{ show: "Search staff, ID, email, phone…" }, { show: "Show pending setup" }] },
+      { chapter: "Import and bulk actions", say: "Show pending setup lists people whose profile is not complete. Import and Bulk Actions update many people at once, and Export downloads the list.", do: [{ show: "Import" }, { show: "Bulk Actions" }] },
+      { url: `/payroll/staff/${STAFF_ID}/edit`, chapter: "Payroll profile", say: "A payroll profile has four steps: employment details, shift and policies, salary, and bank details with documents. Finish saves it and the person is ready for the payroll run.", do: [{ click: "Shift & Policies" }, { click: "Salary" }, { show: "Finish" }] },
+    ],
+  },
+  {
+    slug: "attendance",
+    topicKey, moduleLabel, kicker: "Payroll · Attendance",
+    title: "Attendance, live map and corrections",
+    subtitle: "Daily marking, a person's month, and where staff are now",
+    covers: ["/payroll/attendance", "/payroll/attendance/[id]", "/payroll/live"],
+    scenes: [
+      { url: "/payroll/attendance", chapter: "Day view", say: "Attendance opens on today. Each row shows the punch in and out times, selfie photos, hours and the day's pay. Use the arrows to move between days.", do: [{ show: "Previous day" }, { show: "Mark" }] },
+      { chapter: "Marking and correcting", say: "To mark or correct a day, pick the code in the Mark column: present, absent, half day, leave or week off. Mark all present and Bulk Add Attendance save time for a whole site.", do: [{ show: "Mark all present" }, { show: "Bulk Add Attendance" }] },
+      { chapter: "Muster view", say: "Muster shows the whole month as a grid, one row per person, ready to export to Excel or PDF.", do: [{ click: "Muster" }, { wait: 1500 }] },
+      { url: `/payroll/attendance/${STAFF_ID}`, chapter: "One person's month", say: "Open a person to see their month as a calendar with totals: present, absent, half days, paid leave, overtime and payable days. From here you can also request a Sunday adjustment.", do: [{ scroll: 300 }] },
+      { url: "/payroll/live", chapter: "Live map", say: "The live map shows where staff on shift are now, from the mobile app's tracker, and flags anyone outside their site or not updating.", do: [{ show: "Tracking" }] },
+    ],
+  },
+  {
+    slug: "leave",
+    topicKey, moduleLabel, kicker: "Payroll · Leave",
+    title: "Approve leave and Sunday adjustments",
+    subtitle: "One queue for every leave request",
+    covers: ["/payroll/leave"],
+    scenes: [
+      { url: "/payroll/leave", chapter: "Leave requests", say: "Leave lists every leave and Sunday adjustment request. Needs my approval shows only the ones waiting on you.", do: [{ click: "Needs my approval" }] },
+      { chapter: "Approve or reject", say: "Each request shows the person, dates, leave type and reason, and the approval chain. Add an optional note and choose Approve or Reject. Approved leave is marked on attendance automatically.", do: [{ show: "Add a note (optional)" }, { show: "Approve" }, { show: "Reject" }] },
+      { chapter: "History", say: "The other tabs show pending, approved, rejected and cancelled requests, so you can check any past decision.", do: [{ click: "All" }] },
+    ],
+  },
+  {
+    slug: "run-payroll",
+    topicKey, moduleLabel, kicker: "Payroll · Salary",
+    title: "Run payroll and record payments",
+    subtitle: "Monthly salary, payslips and the payments ledger",
+    covers: ["/payroll/run", "/payroll/payments"],
+    scenes: [
+      { url: "/payroll/run", chapter: "Payroll run", say: "The payroll run works out each person's salary for the month from attendance, leave, loans and reimbursements: payable days, earnings, deductions, tax and net salary.", do: [{ show: "Net Payable Days" }] },
+      { chapter: "Check, regenerate and lock", say: "Check the inputs, change Payroll Conditions if needed, and press Regenerate after any correction. When the numbers are right, Lock the month so it cannot change, then share payslips.", do: [{ show: "Payroll Conditions" }, { show: "Regenerate" }, { show: "Lock" }] },
+      { url: "/payroll/payments", chapter: "Payments ledger", say: "Payments is the record of money paid to staff: salary, advances, bonuses and adjustments. Add Payment records one; Sync to Vyapar posts them to the accounts. No money moves from here; it is a record.", do: [{ show: "Add Payment" }, { show: "Sync to Vyapar" }] },
+    ],
+  },
+  {
+    slug: "loans-claims-work",
+    topicKey, moduleLabel, kicker: "Payroll · Money",
+    title: "Loans, reimbursements and piece-rate work",
+    subtitle: "Advances recovered from salary, expense claims, and work paid by the unit",
+    covers: ["/payroll/loans", "/payroll/reimbursements", "/payroll/work"],
+    scenes: [
+      { url: "/payroll/loans", chapter: "Loans and advances", say: "Loans and advances records money given to a person and how much is recovered from each month's salary. The payroll run deducts the instalment automatically.", do: [{ show: "Add Loan" }] },
+      { url: "/payroll/reimbursements", chapter: "Reimbursements", say: "Reimbursements are expense claims with bills attached. Approve them here; approved claims are paid with the salary or separately.", do: [{ show: "Pending" }, { show: "New Claim" }] },
+      { url: "/payroll/work", chapter: "Work management", say: "Work Management is for piece-rate work. Keep a catalogue of work items and rates, log the units each person produces each day, and the amount is paid through the payroll run.", do: [{ scroll: 300 }] },
+    ],
+  },
+  {
+    slug: "reports-messages",
+    topicKey, moduleLabel, kicker: "Payroll · Reports",
+    title: "Reports, broadcasts, staff queries and more",
+    subtitle: "Payroll reports, messages to staff, and answering their questions",
+    covers: ["/payroll/reports", "/payroll/broadcasts", "/payroll/queries", "/payroll/others"],
+    scenes: [
+      { url: "/payroll/reports", chapter: "Reports", say: "Reports has more than forty ready reports: attendance, leave, payroll, statutory, payments and more. Pick the month, choose a report and press Generate. Bookmark the ones you use often.", do: [{ show: "Search reports…" }, { show: "Generate" }] },
+      { url: "/payroll/broadcasts", chapter: "Broadcasts", say: "A broadcast is a message to staff. It reaches their notification bell and their inbox, for example a holiday notice or a site safety rule.", do: [{ show: "New Broadcast" }] },
+      { url: "/payroll/queries", chapter: "Staff queries", say: "Staff Queries are questions staff raise from Self Service, in English, Gujarati or Hindi, by text or voice note. Open one, reply, and close it when it is solved.", do: [{ show: "Open" }, { show: "Closed" }] },
+      { url: "/payroll/others", chapter: "Others", say: "Others holds extra HR tools: employment letters, active sessions, the cashbook, goals, performance templates, the attendance scorecard, job posts, celebrations and greeting cards.", do: [{ scroll: 250 }] },
+    ],
+  },
+  {
+    slug: "self-service",
+    topicKey, moduleLabel, kicker: "Payroll · For every employee",
+    title: "Self Service: your attendance, leave and payslips",
+    subtitle: "What every employee can do for themselves",
+    covers: ["/payroll/me/attendance", "/payroll/me/leave", "/payroll/me/payslips", "/payroll/me/loans", "/payroll/me/reimbursements", "/payroll/me/profile", "/payroll/me/inbox", "/payroll/me/queries", "/payroll/me/greetings"],
+    scenes: [
+      { url: "/payroll/me/attendance", chapter: "My attendance", say: "Self Service is for every employee. My Attendance shows your month day by day; open a day to see your punches.", do: [{ scroll: 200 }] },
+      { url: "/payroll/me/leave", chapter: "My leave", say: "My Leave is where you apply for leave, or adjust a leave day by working a Sunday. Your requests and their decisions are listed below.", do: [{ show: "Apply for Leave" }, { show: "Adjust with a Sunday" }] },
+      { url: "/payroll/me/payslips", chapter: "My payslips", say: "My Payslips lists your payslips to view or download, once the month is locked.", do: [{ wait: 500 }] },
+      { url: "/payroll/me/loans", chapter: "My loans", say: "My Loans shows any advance you have taken and how much is still to be recovered.", do: [{ wait: 500 }] },
+      { url: "/payroll/me/reimbursements", chapter: "My reimbursements", say: "My Reimbursements is where you claim expenses. Press New Claim, attach the bill, and follow its approval.", do: [{ show: "New Claim" }] },
+      { url: "/payroll/me/profile", chapter: "My profile", say: "My Profile shows your personal, job and bank details as HR has them.", do: [{ scroll: 200 }] },
+      { url: "/payroll/me/inbox", chapter: "Inbox and documents", say: "Inbox and Documents holds broadcasts from HR, your letters, and the organisation documents.", do: [{ wait: 500 }] },
+      { url: "/payroll/me/queries", chapter: "Query or problem", say: "Query or Problem lets you ask HR anything, in your own language, by text or voice note. You'll see the reply here.", do: [{ show: "New query to HR" }] },
+      { url: "/payroll/me/greetings", chapter: "My greetings", say: "My Greetings shows birthday and anniversary wishes sent to you.", do: [{ wait: 500 }] },
+    ],
+  },
+];
