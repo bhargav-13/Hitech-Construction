@@ -36,6 +36,8 @@ export interface ApiTutorial {
   durationSec: number | null;
   chapters: string | null;
   transcript: string | null;
+  /** Operation ids (lib/helpCatalog.ts) this video teaches. */
+  covers: string[];
   generated: boolean;
   hidden: boolean;
   sortOrder: number;
@@ -56,6 +58,7 @@ export type TutorialInput = Partial<{
   thumbUrl: string;
   thumbFileId: number;
   durationSec: number;
+  covers: string[];
   hidden: boolean;
   testResult: TestResult | "";
   testedOn: string;
@@ -95,6 +98,7 @@ export function fromApi(t: ApiTutorial): HelpTutorial {
     language: t.language,
     durationSec: t.durationSec,
     testResult: t.testResult,
+    covers: t.covers ?? [],
     api: t,
   };
 }

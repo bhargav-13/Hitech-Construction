@@ -1,0 +1,9 @@
+{
+  "name": "help-videos",
+  "private": true,
+  "type": "module",
+  "description": "Makes the Help Center's tutorial videos: crawl, record, voice-over, join, upload. Not part of the app build.",
+  "dependencies": {
+    "playwright": "^1.56.0"
+  }
+}

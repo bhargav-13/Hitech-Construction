@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Eye, EyeOff, Film, ImageIcon, Link2, MoreVertical, Pencil, Trash2, Upload, X } from "lucide-react";
 import { Drawer, DrawerField } from "@/components/Drawer";
 import { HELP_TOPICS, type HelpTutorial } from "@/lib/helpContent";
+import { HELP_CATALOG } from "@/lib/helpCatalog";
 import {
   createTutorial,
   deleteTutorial,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/helpApi";
 
 const MODULES = [{ key: "overview", label: "Getting started (full overview)" }, ...HELP_TOPICS.map((t) => ({ key: t.key, label: t.module }))];
+
 const MAX_VIDEO_MB = 1024;
 
 /** Seconds of a local video file, read from its header before upload. */
@@ -67,6 +69,8 @@ export function TutorialDrawer({
   const [testResult, setTestResult] = useState<TestResult | "">(existing?.testResult ?? "");
   const [testedOn, setTestedOn] = useState(existing?.testedOn ?? "");
   const [note, setNote] = useState(existing?.note ?? "");
+  const [covers, setCovers] = useState<string[]>(existing?.covers ?? []);
+  const moduleOps = HELP_CATALOG.find((m) => m.key === topicKey)?.operations ?? [];
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -83,7 +87,7 @@ export function TutorialDrawer({
     if (source === "link" && !link.trim()) return setError("Paste the video's link.");
     if (videoFile && videoFile.size > MAX_VIDEO_MB * 1024 * 1024) return setError(`Keep videos under ${MAX_VIDEO_MB} MB.`);
 
-    const body: TutorialInput = { topicKey, kind, title: title.trim(), subtitle: subtitle.trim(), language, hidden, note: note.trim() };
+    const body: TutorialInput = { topicKey, kind, title: title.trim(), subtitle: subtitle.trim(), language, hidden, note: note.trim(), covers };
     if (kind === "TESTING") {
       body.testResult = testResult;
       if (testedOn) body.testedOn = testedOn;
@@ -237,6 +241,23 @@ export function TutorialDrawer({
             )}
           </div>
         </DrawerField>
+
+        {moduleOps.length > 0 && (
+          <DrawerField label="What this video teaches" group hint="Ticked operations count as covered on Help → Coverage.">
+            <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-2">
+              {moduleOps.map((o) => (
+                <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-sm text-gray-700 hover:bg-gray-50">
+                  <input
+                    type="checkbox"
+                    checked={covers.includes(o.id)}
+                    onChange={(e) => setCovers((c) => (e.target.checked ? [...c, o.id] : c.filter((x) => x !== o.id)))}
+                  />
+                  {o.label}
+                </label>
+              ))}
+            </div>
+          </DrawerField>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <DrawerField label="Language">

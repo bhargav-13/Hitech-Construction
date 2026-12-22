@@ -9,6 +9,11 @@ import {
   CirclePlay,
   ClipboardCheck,
   Clapperboard,
+  FileText,
+  Library,
+  Package,
+  ScrollText,
+  Truck,
   Gavel,
   Settings,
   ShoppingCart,
@@ -30,6 +35,11 @@ export const TOPIC_ICONS: Record<string, React.ComponentType<{ size?: number; cl
   warehouse: Boxes,
   approvals: ClipboardCheck,
   settings: Settings,
+  asset: Package,
+  equipment: Truck,
+  audit: ScrollText,
+  library: Library,
+  templates: FileText,
 };
 
 /** "3:20" from seconds. */

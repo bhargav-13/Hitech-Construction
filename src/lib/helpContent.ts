@@ -174,6 +174,88 @@ export const HELP_TOPICS: HelpTopic[] = [
     ],
     howTo: [{ q: "Give a role access to project material", steps: ["Settings → Roles & Access → the role → Project → Material", "Tick View / Create / Edit, Save"] }],
   },
+  {
+    key: "asset",
+    tagline: "What the firm owns and lends out",
+    video: null,
+    module: "Asset",
+    href: "/asset",
+    summary: "The register of tools and items the firm owns: how many there are, how many are free, and who holds the rest.",
+    concepts: [
+      "Each asset has a code, a type, a total and an available count.",
+      "Assign gives some to a person or site; Return brings them back with their condition.",
+      "Transfer moves an assignment from one holder to another without a return.",
+      "The asset's page shows every holder and a dated timeline of what happened.",
+    ],
+    howTo: [
+      { q: "Add an asset", steps: ["Asset → Add asset", "Enter code, name, type and quantity, Save"] },
+      { q: "Lend an asset to someone", steps: ["Asset → the row's Assign", "Pick the person or site and quantity, Save"] },
+      { q: "Take an asset back", steps: ["Open the asset → its holder → Return", "Set the condition, Save"] },
+    ],
+  },
+  {
+    key: "equipment",
+    tagline: "Machines on site: rented or owned, and their running",
+    video: null,
+    module: "Equipment",
+    href: "/equipment",
+    summary: "The machines working on your sites — owned or hired, where each one is now, and how much it has run.",
+    concepts: [
+      "A machine is owned or rented; a rented one records its vendor and rate.",
+      "Deploy sends it to a site; its page lists every deployment.",
+      "Log usage records hours or kilometres run, so running cost can be worked out.",
+    ],
+    howTo: [
+      { q: "Add a machine", steps: ["Equipment → Add equipment", "Name, owned or rented, vendor and rate, Save"] },
+      { q: "Send a machine to a site", steps: ["Open the machine → Deploy", "Pick the site and the start date, Save"] },
+      { q: "Record running hours", steps: ["Open the machine → Log usage", "Enter the date and reading, Save"] },
+    ],
+  },
+  {
+    key: "audit",
+    tagline: "Who changed what, and when",
+    video: null,
+    module: "Audit",
+    href: "/audit",
+    summary: "A log of every change made in the ERP: who did it, when, from which screen, and what the values were before and after.",
+    concepts: [
+      "Every save, approval and delete is recorded automatically.",
+      "Filter by person, module, action or date to find one change.",
+      "Open a row to see the change field by field.",
+    ],
+    howTo: [{ q: "Find who changed a record", steps: ["Audit → filter by module and date", "Open the row to see before and after"] }],
+  },
+  {
+    key: "library",
+    tagline: "Shared parties, past tenders and materials",
+    video: null,
+    module: "Library",
+    href: "/library",
+    summary: "One place to look up shared master data: parties, past tenders, materials and material categories — read from the modules that own them.",
+    concepts: [
+      "Pick the library from the drop-down at the top.",
+      "Parties come from Members and Vyapar; materials from Vyapar's item list.",
+      "Nothing is copied: change a record in its own module and the library shows it.",
+    ],
+    howTo: [{ q: "Look up a material", steps: ["Library → Material Library", "Search by name or category"] }],
+  },
+  {
+    key: "templates",
+    tagline: "Design every PDF the ERP prints",
+    video: null,
+    module: "Templates",
+    href: "/templates",
+    summary: "Set how invoices, purchase orders, work orders and other PDFs look: header, what prints, wording, terms, signature and footer — with the real PDF redrawn as you type.",
+    concepts: [
+      "Each module you can open has its own document designs.",
+      "Change settings on the left; the preview on the right is the real PDF.",
+      "Nothing saved means the standard layout is used.",
+    ],
+    howTo: [
+      { q: "Add your logo and signature to PDFs", steps: ["Templates → pick the document", "Header → upload the logo; Signature & stamp → upload, Save"] },
+      { q: "Change the terms printed on a document", steps: ["Templates → pick the document → Terms & conditions", "Edit the text, Save"] },
+    ],
+  },
 ];
 
 /** A card in the Help Center's Video Tutorials grid. */
@@ -193,6 +275,8 @@ export interface HelpTutorial {
   language?: "en" | "gu" | "hi";
   durationSec?: number | null;
   testResult?: "PASSED" | "FAILED" | "NEEDS_FIX" | null;
+  /** Operation ids (lib/helpCatalog.ts) this video teaches. */
+  covers?: string[];
   /** The server row, for the edit drawer. */
   api?: import("./helpApi").ApiTutorial;
 }

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, HardHat, LifeBuoy, MessageCircleQuestion, Plus, Search, X } from "lucide-react";
+import { ArrowRight, HardHat, LifeBuoy, ListChecks, MessageCircleQuestion, Plus, Search, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { TOPIC_ICONS, TutorialCard } from "@/components/help/HelpParts";
 import { TutorialDrawer, TutorialMenu } from "@/components/help/HelpAdmin";
@@ -100,6 +100,14 @@ export default function HelpPage() {
               <span className="text-xs text-gray-400">
                 {loading ? "Loading…" : `${tutorials.length} video${tutorials.length === 1 ? "" : "s"}`}
               </span>
+              {canEdit && (
+                <Link
+                  href="/help/coverage"
+                  className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:border-brand-accent hover:text-brand-accent"
+                >
+                  <ListChecks size={15} /> Coverage
+                </Link>
+              )}
               {canEdit && (
                 <button
                   onClick={() => setEditing("new")}
