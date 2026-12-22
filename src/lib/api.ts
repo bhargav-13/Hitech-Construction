@@ -1516,7 +1516,7 @@ export interface ApprovalAction {
 export interface ApprovalLevelState {
   levelOrder: number;
   roleNames: string[];
-  /** APPROVED | REJECTED | PENDING (this rung's turn) | WAITING (an earlier rung hasn't cleared) | CANCELLED */
+  /** APPROVED | REJECTED | PENDING (this rung's turn) | WAITING (an earlier rung hasn't cleared) | SKIPPED (passed by an override) | CANCELLED */
   state: string;
   decidedBy: string | null;
   decidedAt: string | null;
@@ -1535,6 +1535,8 @@ export interface ApprovalState {
   awaitingRoleNames: string | null;
   levels: ApprovalLevelState[];
   trail: ApprovalAction[];
+  /** Super Admin can clear it from a level that is another role's (leave only). Approving passes every remaining level. */
+  canOverride?: boolean;
 }
 
 /** Who may approve a step: anyone with the role, or only role holders on the applicant's office/site. */

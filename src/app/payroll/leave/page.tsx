@@ -61,6 +61,8 @@ function bucket(it: Item): string {
   }
 }
 const canAct = (it: Item) => (it.kind === "leave" ? it.r.canActNow : !!it.a.canActNow);
+/** Super Admin deciding a leave that is waiting on another role's level (server: ApprovalService.canOverride). */
+const canOverride = (it: Item) => it.kind === "leave" && !it.r.canActNow && !!it.r.approval?.canOverride;
 const memberOf = (it: Item) => (it.kind === "leave" ? it.r.memberName : it.a.memberName ?? "Member");
 const approvalOf = (it: Item): ApprovalState | null => (it.kind === "leave" ? it.r.approval : it.a.approval ?? null);
 const createdOf = (it: Item) => (it.kind === "leave" ? it.r.createdAt : it.a.createdAt) ?? "";
@@ -345,8 +347,14 @@ export default function LeavePage() {
                   {/* Actions live beside the history, not on a separate screen. */}
                   {bucket(selected) === "PENDING" && (
                     <div className="border-t border-gray-100 p-4">
-                      {canAct(selected) ? (
+                      {canAct(selected) || canOverride(selected) ? (
                         <>
+                          {canOverride(selected) && (
+                            <p className="mb-2 rounded-md bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                              Waiting on {approvalOf(selected)?.awaitingRoleNames ?? "another level"}. As Super Admin you can
+                              decide it now — approving passes every remaining level.
+                            </p>
+                          )}
                           <textarea
                             value={note}
                             onChange={(e) => setNote(e.target.value)}
@@ -361,7 +369,7 @@ export default function LeavePage() {
                               onClick={() => act("APPROVE")}
                               className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
                             >
-                              <Check size={15} /> Approve
+                              <Check size={15} /> {canOverride(selected) ? "Approve now" : "Approve"}
                             </button>
                             <button
                               disabled={busy}
