@@ -41,7 +41,7 @@ export default [
     subtitle: "Every create, update, delete and sign-in, recorded",
     covers: ["/audit"],
     scenes: [
-      { url: "/audit", chapter: "Audit log", say: "The audit log records every change made in the ERP: who did it, when, what changed, and from which IP address. The counts at the top show creates, updates, deletes and logins.", do: [{ show: "Update 260" }, { show: "Delete 54" }] },
+      { url: "/audit", chapter: "Audit log", say: "The audit log records every change made in the ERP: who did it, when, what changed, and from which IP address. The counts at the top show creates, updates, deletes and logins.", do: [{ show: "All actions" }, { show: "Refresh" }] },
       { chapter: "Finding a change", say: "Filter by project, person, action, record type and date to find one change, then open the row to see the old and new values side by side. Export or PDF saves the list.", do: [{ show: "All actors" }, { show: "All entities" }, { show: "Export" }] },
     ],
   },

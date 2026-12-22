@@ -79,8 +79,17 @@ function duration(file) {
 }
 
 function speak(text, file) {
-  run("python", ["-m", "edge_tts", "--voice", VOICES[lang] ?? VOICES.en, "--rate", "+0%", "--text", text, "--write-media", file]);
-  return duration(file);
+  // The voice service is reached over the internet: retry a dropped connection a few times.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      run("python", ["-m", "edge_tts", "--voice", VOICES[lang] ?? VOICES.en, "--rate", "+0%", "--text", text, "--write-media", file]);
+      return duration(file);
+    } catch (e) {
+      if (attempt >= 5) throw new Error(`Voice-over failed after ${attempt} tries: ${e.message.split("\n").slice(-2).join(" ")}`);
+      console.warn(`   ! voice-over failed, retrying in ${attempt * 15}s`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 15000);
+    }
+  }
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -147,9 +156,12 @@ async function locate(page, target) {
   if (typeof target === "object" && target.css) return page.locator(target.css).first();
   const name = typeof target === "object" ? target.text : target;
   const exact = typeof target === "object" && target.exact;
-  for (const role of ["button", "link", "tab", "menuitem", "option", "row", "cell", "heading"]) {
-    const l = page.getByRole(role, { name, exact }).first();
-    if (await l.count().catch(() => 0)) if (await l.isVisible().catch(() => false)) return l;
+  // The exact label first ("Reject" the button, not the "Rejected" tab), then a looser match.
+  for (const ex of exact ? [true] : [true, false]) {
+    for (const role of ["button", "link", "tab", "menuitem", "option", "row", "cell", "heading"]) {
+      const l = page.getByRole(role, { name, exact: ex }).first();
+      if (await l.count().catch(() => 0)) if (await l.isVisible().catch(() => false)) return l;
+    }
   }
   const byLabel = page.getByLabel(name, { exact }).first();
   if ((await byLabel.count().catch(() => 0)) && (await byLabel.isVisible().catch(() => false))) return byLabel;
@@ -157,6 +169,18 @@ async function locate(page, target) {
   if ((await byPh.count().catch(() => 0)) && (await byPh.isVisible().catch(() => false))) return byPh;
   const byText = page.getByText(name, { exact }).first();
   if ((await byText.count().catch(() => 0)) && (await byText.isVisible().catch(() => false))) return byText;
+  // Labels carrying a live count ("Awaiting me (5)", "Unbilled material 11") change with the data:
+  // try again on the words alone.
+  const words = name.replace(/\s*\(?[\d,]+\)?\s*$/, "").trim();
+  if (words && words !== name) {
+    const re = new RegExp("^\\s*" + words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    for (const role of ["button", "link", "tab"]) {
+      const l = page.getByRole(role, { name: re }).first();
+      if ((await l.count().catch(() => 0)) && (await l.isVisible().catch(() => false))) return l;
+    }
+    const t = page.getByText(re).first();
+    if ((await t.count().catch(() => 0)) && (await t.isVisible().catch(() => false))) return t;
+  }
   return null;
 }
 
@@ -289,6 +313,7 @@ async function make(lesson, browser, auth) {
     const s = lesson.scenes[i];
     if (s.url && s.url !== lastUrl) {
       await open(page, s.url);
+      if (new URL(page.url()).pathname.startsWith("/login")) throw new Error(`Landed on the sign-in page at ${s.url} — the session was lost.`);
       await page.evaluate(OVERLAY);
       await sleep(900);
       lastUrl = s.url;
@@ -430,13 +455,14 @@ if (!chosen.length) {
   process.exit(picks.length ? 1 : 0);
 }
 
-const auth = await login();
-const existing = upload ? await api(auth, "/api/v1/help/tutorials") : [];
+const existing = upload ? await api(await login(), "/api/v1/help/tutorials") : [];
 const browser = await chromium.launch();
 const report = [];
 try {
   for (const lesson of chosen) {
     try {
+      // A fresh sign-in per video: access tokens last 30 minutes, a full run takes hours.
+      const auth = await login();
       const res = await make(lesson, browser, auth);
       if (upload) await publish(lesson, res, auth, existing);
       report.push({ lesson: `${lesson.module}/${lesson.slug}`, ok: true, seconds: res.durationSec, warnings: res.warnings });
