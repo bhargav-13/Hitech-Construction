@@ -1102,8 +1102,14 @@ function UserDrawer({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="input"
-                disabled={!!existing && !!existing.email}
+                // The email is the sign-in name: once set, only Super Admin may change it.
+                disabled={!!existing && !!existing.email && !canSetPassword}
               />
+              {existing?.email && canSetPassword && email.trim().toLowerCase() !== existing.email.toLowerCase() && (
+                <p className="mt-1 text-xs text-amber-700">
+                  {existing.fullName} will sign in with this new email from now on. Their password stays the same.
+                </p>
+              )}
             </DrawerField>
 
             {!existing ? (

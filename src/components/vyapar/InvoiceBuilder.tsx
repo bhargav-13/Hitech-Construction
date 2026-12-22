@@ -153,7 +153,7 @@ type LineDraft = {
   category: string;
 };
 
-const emptyLine = (isPurchase: boolean): LineDraft => ({
+const emptyLine = (isPurchase: boolean, taxCode: string | null = null): LineDraft => ({
   itemId: null,
   itemName: "",
   description: "",
@@ -162,7 +162,7 @@ const emptyLine = (isPurchase: boolean): LineDraft => ({
   quantity: 1,
   rate: 0,
   discountPercent: 0,
-  taxCode: "NONE",
+  taxCode: taxCode ?? "NONE",
   itcEligibility: isPurchase ? ITC_DEFAULT : "",
   category: "",
 });
@@ -462,6 +462,7 @@ export function InvoiceBuilder({
     if (!supply || !home) return;
     const inter = !sameState(supply, home);
     setLines((prev) => prev.map((l) => ({ ...l, taxCode: codeForSupply(l.taxCode, inter) })));
+    setBulkTaxCode((c) => (c ? codeForSupply(c, inter) : c));
   }
 
   /** Change the place of supply (on a purchase: the supplier's state) and re-key the lines' tax. */
@@ -616,6 +617,20 @@ export function InvoiceBuilder({
           }))
         : [emptyLine(isPurchase), emptyLine(isPurchase)]
   );
+  /**
+   * The GST picked on the totals' Tax line of a purchase order, applied to every row at once. Not
+   * saved: each line keeps its own code, so on reopening it is the rate all rows share, if any.
+   */
+  const [bulkTaxCode, setBulkTaxCode] = useState<string | null>(() => (isPurchaseOrder ? commonTaxCode(lines) : null));
+  /** Muted once any filled row carries a GST other than the bulk one (set on the row itself). */
+  const bulkTaxMuted = lines.some((l) => l.itemName.trim() && l.taxCode !== "NONE" && l.taxCode !== bulkTaxCode);
+
+  /** Set every row — blank ones too, so new items start there — to one GST, for this supply. */
+  function applyBulkTax(code: string) {
+    const next = code === "NONE" ? null : taxKind ? codeForSupply(code, taxKind === "IGST") : code;
+    setBulkTaxCode(next);
+    setLines((prev) => prev.map((l) => ({ ...l, taxCode: next ?? "NONE" })));
+  }
   /** Vyapar's ADD DESCRIPTION / ADD IMAGE / ADD DOCUMENT, carried with the document. */
   const [description, setDescription] = useState(existing?.description ?? "");
   const [showDescription, setShowDescription] = useState(!!existing?.description);
@@ -901,6 +916,7 @@ export function InvoiceBuilder({
     setDiscountAmount(d.discountAmount); setRoundOffOn(d.roundOffOn); setPriceHasTax(d.priceHasTax);
     setReceived(d.received); setReceivedTouched(d.receivedTouched); setReceiveOn(d.receiveOn); setIsCash(d.isCash);
     setPaymentMode(d.paymentMode); setPaymentReference(d.paymentReference); setLines(d.lines);
+    if (isPurchaseOrder) setBulkTaxCode(commonTaxCode(d.lines));
     setDescription(d.description);
     if (d.description) setShowDescription(true);
     draft.dismiss();
@@ -1084,7 +1100,8 @@ export function InvoiceBuilder({
       rate: isPurchase ? item.purchasePrice : item.salePrice,
       // The catalogue stores a bare rate, so read it as intra-state GST — the picker can be
       // switched to the IGST twin on the line if this supply crosses a state border.
-      taxCode: codeForSupply(gstCodeForPercent(item.taxPercent), interState),
+      // A rate set for the whole order on the Tax line wins over the catalogue's.
+      taxCode: codeForSupply(bulkTaxCode ?? gstCodeForPercent(item.taxPercent), interState),
     });
   }
 
@@ -1268,7 +1285,7 @@ export function InvoiceBuilder({
         // Vyapar's "Save & New": keep the form open with a clean slate and the party retained, so
         // a run of documents for the same customer can be entered without reopening the form.
         setInvoiceNo("");
-        setLines([emptyLine(isPurchase), emptyLine(isPurchase)]);
+        setLines([emptyLine(isPurchase, bulkTaxCode), emptyLine(isPurchase, bulkTaxCode)]);
         setDescription("");
         setShowDescription(false);
         setImageDataUrl(null);
@@ -1929,7 +1946,7 @@ export function InvoiceBuilder({
                 <td className="px-2 py-2" />
                 <td className="px-2 py-2">
                   <button
-                    onClick={() => setLines((p) => [...p, emptyLine(isPurchase)])}
+                    onClick={() => setLines((p) => [...p, emptyLine(isPurchase, bulkTaxCode)])}
                     className="flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-600 transition-all duration-150 hover:border-brand-accent hover:text-brand-accent active:scale-95"
                   >
                     <Plus size={12} /> Add Row
@@ -2133,7 +2150,43 @@ export function InvoiceBuilder({
 
           <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50/60 p-4 text-sm">
             <Row label="Sub Total" value={inr(calc.net)} />
-            <Row label="Tax" value={inr(calc.taxTotal)} />
+            {isPurchaseOrder ? (
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-gray-500">Tax</span>
+                  <div className="flex items-center gap-2">
+                    <div
+                      className="w-32"
+                      title={bulkTaxMuted ? "Items have different GST: set it per item, or reset all." : "Set the GST of every item"}
+                    >
+                      {bulkTaxMuted ? (
+                        <Select value="MIXED" onChange={() => {}} size="sm" disabled options={[{ value: "MIXED", label: "Mixed" }]} />
+                      ) : (
+                        <Select
+                          value={bulkTaxCode ?? "NONE"}
+                          onChange={applyBulkTax}
+                          size="sm"
+                          disabled={!!lock?.edit}
+                          options={gstRateOptions(bulkTaxCode ?? "NONE", taxKind)}
+                        />
+                      )}
+                    </div>
+                    <span className="min-w-[5.5rem] text-right font-medium text-gray-800">{inr(calc.taxTotal)}</span>
+                  </div>
+                </div>
+                {bulkTaxMuted && (
+                  <p className="mt-1 text-right text-[11px] text-gray-500">
+                    Items have different GST: set it per item, or{" "}
+                    <button type="button" onClick={() => applyBulkTax("NONE")} className="font-medium text-cyan-700 hover:underline">
+                      reset all
+                    </button>
+                    .
+                  </p>
+                )}
+              </div>
+            ) : (
+              <Row label="Tax" value={inr(calc.taxTotal)} />
+            )}
             {(calc.cgst > 0 || calc.igst > 0) && (
               <div className="space-y-1 border-l-2 border-gray-200 pl-3 text-xs">
                 {calc.cgst > 0 && (
@@ -2501,6 +2554,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 /** " @ 9%" when every line of that kind shares one rate; blank when rates are mixed. */
+/** The GST every filled row shares, or null when they differ or carry none. */
+function commonTaxCode(lines: LineDraft[]): string | null {
+  const codes = new Set(lines.filter((l) => l.itemName.trim()).map((l) => l.taxCode));
+  const [only] = codes;
+  return codes.size === 1 && only !== "NONE" ? only : null;
+}
+
 function taxRateSuffix(lines: LineDraft[], kind: "GST" | "IGST", divisor: number): string {
   const rates = new Set(lines.filter((l) => gstRate(l.taxCode)?.kind === kind).map((l) => gstPercent(l.taxCode) / divisor));
   return rates.size === 1 ? ` @ ${[...rates][0]}%` : "";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowUpRight, ChevronLeft, FolderPlus } from "lucide-react";
@@ -58,6 +58,50 @@ export default function TenderAnalysisPage() {
 
   const totals = useMemo(() => (analysis ? analysisTotals(analysis) : null), [analysis]);
 
+  // The pinned head's height, handed down as --analysis-head-h so the Items tab's own sticky
+  // "n selected" bar sits just below it instead of hiding behind it. A callback ref, not useRef:
+  // TenderShell renders the page inside <Suspense>, so the head can mount after the effects have run.
+  const [headEl, setHeadEl] = useState<HTMLDivElement | null>(null);
+  const [headH, setHeadH] = useState(0);
+  useEffect(() => {
+    if (!headEl) return;
+    const ro = new ResizeObserver(() => setHeadH(headEl.offsetHeight));
+    ro.observe(headEl);
+    return () => ro.disconnect();
+  }, [headEl]);
+
+  // Scrolled into the schedule, the head shrinks to one slim row. The thresholds are far apart on
+  // purpose: shrinking moves the content up (and scroll anchoring pulls scrollTop down by as much),
+  // so one threshold would flip it back and forth. Slim past the full head's height; full again only
+  // near the top.
+  const [compact, setCompact] = useState(false);
+  const fullHeadH = useRef(0);
+
+  // The content is measured on a wrapper that stays mounted, and the pinned box animates its height
+  // to match, so full ↔ slim slides instead of jumping. headH above follows the box mid-slide, so
+  // the "n selected" bar glides with it.
+  const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
+  const [contentH, setContentH] = useState(0);
+  useEffect(() => {
+    if (!contentEl) return;
+    const ro = new ResizeObserver(() => setContentH(contentEl.offsetHeight));
+    ro.observe(contentEl);
+    return () => ro.disconnect();
+  }, [contentEl]);
+  useEffect(() => {
+    if (!compact && contentH > 0) fullHeadH.current = contentH;
+  }, [compact, contentH]);
+  useEffect(() => {
+    const main = headEl?.closest("main");
+    if (!main) return;
+    const onScroll = () => {
+      const y = main.scrollTop;
+      setCompact((c) => (c ? y > 8 : y > Math.max(240, fullHeadH.current)));
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => main.removeEventListener("scroll", onScroll);
+  }, [headEl]);
+
   if (!analysis) {
     return (
       <TenderShell>
@@ -90,21 +134,39 @@ export default function TenderAnalysisPage() {
 
   return (
     <TenderShell>
-      <div className="animate-fade-in space-y-4">
-        <BackLink />
+      <div className="animate-fade-in space-y-4" style={{ ["--analysis-head-h" as string]: `${headH}px` }}>
+        {/* Title, the cost / profit summary and the tabs stay pinned while the schedule scrolls under
+            them. -top-6 / -mt-6 / pt-6 cancel main's p-6, so the block meets the top edge cleanly. */}
+        <div
+          ref={setHeadEl}
+          style={contentH > 0 ? { height: contentH } : undefined}
+          className={`sticky -top-6 z-20 -mt-6 overflow-hidden bg-background transition-[height,box-shadow] duration-300 ease-out motion-reduce:transition-none ${
+            compact ? "shadow-[0_6px_8px_-6px_rgba(15,23,42,0.15)]" : ""
+          }`}
+        >
+        {/* Measured wrapper (stays mounted); the layout inside remounts on each switch (key) so it
+            fades in while the box resizes. */}
+        <div ref={setContentEl}>
+        <div
+          key={compact ? "slim" : "full"}
+          className={`animate-fade-in ${compact ? "space-y-2 pt-3" : "space-y-4 pt-6"}`}
+        >
+        {!compact && <BackLink />}
 
-        <header className="flex flex-wrap items-start justify-between gap-3">
+        <header className={`flex flex-wrap justify-between gap-3 ${compact ? "items-center" : "items-start"}`}>
           <div className="min-w-0">
-            <h1 className="truncate text-lg font-semibold text-gray-800" title={analysis.title}>
+            <h1 className={`truncate font-semibold text-gray-800 ${compact ? "text-sm" : "text-lg"}`} title={analysis.title}>
               {analysis.title}
             </h1>
-            <p className="mt-0.5 text-xs text-gray-500">
-              {tender?.department ?? "—"} · Tender {analysis.tenderId}
-              {tender?.estimatedCost != null && <> · estimate {tmoney(tender.estimatedCost)}</>}
-            </p>
+            {!compact && (
+              <p className="mt-0.5 text-xs text-gray-500">
+                {tender?.department ?? "—"} · Tender {analysis.tenderId}
+                {tender?.estimatedCost != null && <> · estimate {tmoney(tender.estimatedCost)}</>}
+              </p>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className={`items-center gap-2 ${compact ? "hidden" : "flex"}`}>
             {tender && (
               <Link
                 href={`/tender/${tender.stage === "SORTING" ? "sorting" : tender.stage === "RESEARCH" ? "research" : "applied"}`}
@@ -129,6 +191,7 @@ export default function TenderAnalysisPage() {
             totals={totals!}
             bidPct={analysis.bidPct}
             onBidChange={(v) => setBidPct(analysis.id, v)}
+            compact={compact}
           />
         )}
 
@@ -138,7 +201,7 @@ export default function TenderAnalysisPage() {
               key={t}
               type="button"
               onClick={() => setTab(t)}
-              className={`shrink-0 border-b-2 px-3.5 py-2.5 text-sm transition-colors duration-150 ${
+              className={`shrink-0 border-b-2 px-3.5 text-sm transition-colors duration-150 ${compact ? "py-1.5" : "py-2.5"} ${
                 current === t
                   ? "border-brand-accent font-medium text-brand-accent"
                   : "border-transparent text-gray-500 hover:text-gray-800"
@@ -148,6 +211,9 @@ export default function TenderAnalysisPage() {
             </button>
           ))}
         </nav>
+        </div>
+        </div>
+        </div>
 
         {current === "Items" && <AnalysisItemsTab analysis={analysis} totals={totals!} showCosts={showCosts} />}
         {current === "Scenarios" && <AnalysisScenariosTab analysis={analysis} />}

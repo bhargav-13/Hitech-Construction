@@ -176,7 +176,7 @@ export function AnalysisItemsTab({
       )}
 
       {selected.size > 0 && (
-        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs text-gray-700 shadow-sm">
+        <div className="sticky top-[calc(var(--analysis-head-h,0px)-1rem)] z-10 flex flex-wrap items-center gap-2 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-xs text-gray-700 shadow-sm">
           <span className="font-semibold">{selected.size} selected</span>
           <span className="text-gray-400">Move to</span>
           <div className="w-64">

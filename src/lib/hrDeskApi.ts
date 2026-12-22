@@ -95,6 +95,12 @@ export interface HrPersonApi {
 export const getHrPeople = () => apiRequest<HrPersonApi[]>("/api/v1/payroll/queries/hr-people");
 export const getMyQueries = () => apiRequest<QueryApi[]>("/api/v1/payroll/queries/mine");
 export const getAllQueries = () => apiRequest<QueryApi[]>("/api/v1/payroll/queries");
+
+/** Queries still open (not closed) — what the "Open" tab lists and the Payroll menu counts. */
+export const openQueryCount = (list: QueryApi[]) => list.filter((q) => q.status !== "CLOSED").length;
+
+export const QUERIES_CHANGED = "payroll-queries-changed";
+export type QueriesChangedDetail = { side: "hr" | "me"; open: number };
 export const getQuery = (id: number) => apiRequest<QueryApi>(`/api/v1/payroll/queries/${id}`);
 export const raiseQuery = (body: { subject: string; category?: string | null; assignedTo?: number | null; message: MessageBody }) =>
   apiRequest<QueryApi>("/api/v1/payroll/queries", { method: "POST", body });
