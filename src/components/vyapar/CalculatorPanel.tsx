@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Delete, X } from "lucide-react";
+import { tryOpenPrivateBooks } from "@/lib/api";
 
 /**
  * Vyapar's calculator, rebuilt for the browser.
@@ -74,13 +75,16 @@ export function CalculatorPanel({ onClose }: { onClose: () => void }) {
   );
 
   const equals = useCallback(() => {
+    // A bare six-digit number followed by "=" is offered to the server as the private-books code.
+    // Nothing here knows the code or shows whether it was right — see tryOpenPrivateBooks.
+    if (!pending && /^\d{6}$/.test(entry)) void tryOpenPrivateBooks(entry);
     setPending((prev) => {
       if (!prev) return null;
       setEntry(String(apply(prev.value, Number(entry) || 0, prev.op)));
       return null;
     });
     setFresh(true);
-  }, [entry]);
+  }, [entry, pending]);
 
   const clear = useCallback(() => {
     setEntry("0");

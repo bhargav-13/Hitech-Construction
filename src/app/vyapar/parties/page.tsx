@@ -97,12 +97,16 @@ export default function PartiesPage() {
     if (!isBackgroundRefresh()) setLoading(true);
     setError("");
     try {
+      // Staff ledgers are the company's payroll money, which never enters the private books — they
+      // start with no staff at all, like every other list in them.
+      const priv = api.isPrivateBooks();
       const [list, users, loanList, reimbList] = await Promise.all([
         vyapar.getParties(undefined, projectId, true),
+        priv ? ([] as UserResponse[]) :
         // An inactive member is hidden everywhere until made Active again.
         api.getUsers(0, 500).then((r) => r.content.filter((u) => !u.isInactive)).catch(() => [] as UserResponse[]),
-        getAllLoans().catch(() => [] as PayrollLoan[]),
-        getAllReimbursements().catch(() => [] as PayrollReimbursement[]),
+        priv ? ([] as PayrollLoan[]) : getAllLoans().catch(() => [] as PayrollLoan[]),
+        priv ? ([] as PayrollReimbursement[]) : getAllReimbursements().catch(() => [] as PayrollReimbursement[]),
       ]);
       setParties(list);
       setMembers(users);
