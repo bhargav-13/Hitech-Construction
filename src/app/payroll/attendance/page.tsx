@@ -220,7 +220,7 @@ export default function AttendancePage() {
 
 /**
  * What one attendance day earns, worked out the way the payroll run pays it: the day's payable
- * fraction (P 1, HD ½, a short day its hours ÷ the shift's full day; a PUNCH-basis member any worked
+ * fraction (P 1, HD ½, a short day 0; a PUNCH-basis member any worked
  * day by its hours) times the member's daily rate. Hourly staff are paid hours × rate. OT and fines
  * are shown on their own in the day's OT / F marks, so they are left out here.
  * Null when there is nothing to price (no profile, piece rate, or a day that pays nothing yet).
@@ -260,11 +260,12 @@ function dayPay(
   }
   if (rate <= 0) return null;
   const amount = Math.round(rate * fraction);
-  const partial = fraction < 1 || byPunch;
+  // Shift-basis days are whole or half (1 / ½); only a PUNCH-basis member is paid by the hours.
+  const dayLabel = fraction === 1 ? "full day" : fraction === 0.5 ? "half day" : `${fraction} day`;
   return {
     amount,
-    short: partial ? `${hoursLabelTxt} of ${full} h` : "full day",
-    basis: `${partial ? `${hoursLabelTxt} of a ${full} h day = ${fraction.toFixed(2)} day` : `${fraction} day`} × ${rateLabel}`,
+    short: byPunch ? `${hoursLabelTxt} of ${full} h` : dayLabel,
+    basis: `${byPunch ? `${hoursLabelTxt} of a ${full} h day = ${fraction.toFixed(2)} day` : `${fraction} day`} × ${rateLabel}`,
   };
 }
 
@@ -597,10 +598,10 @@ function DayView({
                         )}
                         {att.code === "A" && Number(att.workedHours) > 0 && (
                           <span
-                            title={`Under the half-day mark — paid for ${Number(att.workedHours)} hours${att.payableDays != null ? ` (${Number(att.payableDays)} day)` : ""}`}
+                            title={`Worked ${Number(att.workedHours)} hours — under the half-day mark, so not paid`}
                             className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
                           >
-                            short day{att.payableDays != null ? ` · ${Number(att.payableDays)}d` : ""}
+                            short day · {Number(att.workedHours)}h
                           </span>
                         )}
                       </span>

@@ -8,7 +8,7 @@ import { Spinner } from "@/components/Spinner";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 import { useMyLeave } from "@/lib/usePayrollLive";
-import { ApiError, getAdjustmentSummary, getMyAdjustments, getTeamAdjustments, leavePaySplit, leaveYearLabel, previewLeaveApproval } from "@/lib/api";
+import { ApiError, getAdjustmentSummary, getMyAdjustments, getTeamAdjustments, leavePaySplit, leaveYearLabel, previewLeaveApproval, withdrawLeaveCancel } from "@/lib/api";
 import type { ApprovalPreview, DayAdjustment, DayAdjustmentSummary, LeaveBalanceApi, LeaveRequestApi } from "@/lib/api";
 import { useAuthStore } from "@/lib/authStore";
 import {
@@ -20,6 +20,7 @@ import {
 } from "@/components/payroll/DayAdjustments";
 import { todayIST } from "@/lib/datetime";
 import { LeaveStatusPill } from "@/components/payroll/LeaveStatusPill";
+import { LeaveCancelRequestDialog } from "@/components/payroll/LeaveCancelRequestDialog";
 import { CalendarClock, CalendarDays, Plus, X } from "lucide-react";
 import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
@@ -55,12 +56,16 @@ export default function MyLeavePage() {
   const { sorted: sortedRequests, sortKey, sortDir, toggle } = useTableSort(requests, MY_LEAVE_SORT, { key: "from", dir: "desc" });
   const [applying, setApplying] = useState(false);
   const [actionError, setActionError] = useState("");
+  // The pending request whose "Cancel request" was clicked, waiting for Yes / No.
+  const [confirmCancel, setConfirmCancel] = useState<number | null>(null);
+  // The approved leave I'm asking Super Admin to cancel.
+  const [askCancel, setAskCancel] = useState<LeaveRequestApi | null>(null);
 
   // Day adjustments: mine, the counts for this month, and the ones I was asked to decide.
   const [mine, setMine] = useState<DayAdjustment[]>([]);
   const [team, setTeam] = useState<DayAdjustment[]>([]);
   const [summary, setSummary] = useState<DayAdjustmentSummary | null>(null);
-  const [adjusting, setAdjusting] = useState<{ leaveId?: number } | null>(null);
+  const [adjusting, setAdjusting] = useState(false);
   const [adjError, setAdjError] = useState("");
   const [teamAll, setTeamAll] = useState(false);
   const month = todayIST().slice(0, 7);
@@ -91,7 +96,7 @@ export default function MyLeavePage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setAdjusting({})}
+              onClick={() => setAdjusting(true)}
               className="flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-sm font-semibold text-indigo-700 transition-all duration-150 hover:bg-indigo-100 active:scale-95"
               title="Cover an approved leave day by working a Sunday"
             >
@@ -235,6 +240,18 @@ export default function MyLeavePage() {
                     <td className="px-4 py-2.5"><LeaveStatusPill status={r.status} /></td>
                     <td className="px-4 py-2.5 text-xs text-gray-500">
                       {r.approverName ? `${r.approverName}${r.decisionNote ? ` — ${r.decisionNote}` : ""}` : "—"}
+                      {r.status === "REVOKED" && (
+                        <div className="mt-1 text-orange-700">
+                          Cancelled by {r.revokedByName || "Super Admin"}
+                          {r.revokeReason ? ` — ${r.revokeReason}` : ""}
+                        </div>
+                      )}
+                      {r.status === "APPROVED" && !r.cancelRequestOpen && r.cancelRefusedAt && (
+                        <div className="mt-1 text-rose-600">
+                          Cancellation refused by {r.cancelRefusedByName || "Super Admin"}
+                          {r.cancelRefuseNote ? ` — ${r.cancelRefuseNote}` : ""}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-xs">
                       <div className="flex flex-col items-start gap-1">
@@ -244,30 +261,63 @@ export default function MyLeavePage() {
                             <AdjustmentStatusPill status={a.status} />
                           </span>
                         ))}
-                        {adjustableLeave(r) && (
-                          <button
-                            onClick={() => setAdjusting({ leaveId: r.id })}
-                            className="inline-flex items-center gap-1 rounded-md border border-indigo-200 px-2 py-0.5 font-medium text-indigo-700 hover:bg-indigo-50"
-                          >
-                            <CalendarClock size={12} /> Adjust
-                          </button>
-                        )}
-                        {!adjustableLeave(r) && onLeave(r).length === 0 && <span className="text-gray-300">—</span>}
+                        {onLeave(r).length === 0 && <span className="text-gray-300">—</span>}
                         {!!r.adjustedPaidDays && Number(r.adjustedPaidDays) > 0 && (
                           <span className="text-[10px] text-emerald-700">{r.adjustedPaidDays} paid day{Number(r.adjustedPaidDays) === 1 ? "" : "s"} back in balance</span>
                         )}
                       </div>
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      {r.status === "PENDING" && (
+                      {r.status === "PENDING" && (confirmCancel === r.id ? (
+                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs">
+                          <span className="text-gray-500">Cancel it?</span>
+                          <button
+                            onClick={async () => {
+                              setConfirmCancel(null);
+                              try { await cancel(r.id); } catch (err) { setActionError(err instanceof ApiError ? err.message : "Unable to cancel."); }
+                            }}
+                            className="rounded-md bg-rose-600 px-2 py-1 font-semibold text-white hover:bg-rose-700"
+                          >
+                            Yes, cancel
+                          </button>
+                          <button onClick={() => setConfirmCancel(null)} className="rounded-md border border-gray-200 px-2 py-1 text-gray-600 hover:bg-gray-50">
+                            No
+                          </button>
+                        </span>
+                      ) : (
                         <button
-                          onClick={async () => { try { await cancel(r.id); } catch (err) { setActionError(err instanceof ApiError ? err.message : "Unable to cancel."); } }}
-                          className="rounded-md p-1 text-gray-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
-                          title="Cancel this request"
+                          onClick={() => setConfirmCancel(r.id)}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50"
+                          title="Withdraw this request before it is decided"
                         >
-                          <X size={15} />
+                          <X size={13} /> Cancel request
                         </button>
-                      )}
+                      ))}
+                      {/* Approved: only Super Admin can cancel it, so this asks them. */}
+                      {r.status === "APPROVED" && (r.cancelRequestOpen ? (
+                        <div className="text-xs">
+                          <div className="whitespace-nowrap font-medium text-amber-700">Cancellation requested</div>
+                          <button
+                            onClick={async () => {
+                              setActionError("");
+                              try { await withdrawLeaveCancel(r.id); await refresh(); }
+                              catch (err) { setActionError(err instanceof ApiError ? err.message : "Unable to withdraw the request."); }
+                            }}
+                            className="whitespace-nowrap text-gray-500 underline hover:text-gray-700"
+                            title="Take the request back and keep the leave"
+                          >
+                            Withdraw
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => { setActionError(""); setAskCancel(r); }}
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50"
+                          title="Ask Super Admin to cancel this approved leave"
+                        >
+                          <X size={13} /> Request cancellation
+                        </button>
+                      ))}
                     </td>
                   </tr>
                 ))}
@@ -294,10 +344,18 @@ export default function MyLeavePage() {
         <AdjustWithSundayDialog
           userId={user.id}
           leaves={adjustable}
-          initialLeaveId={adjusting.leaveId}
           adjustments={mine}
-          onClose={() => setAdjusting(null)}
-          onDone={() => { setAdjusting(null); afterAdjustmentChange(); }}
+          onClose={() => setAdjusting(false)}
+          onDone={() => { setAdjusting(false); afterAdjustmentChange(); }}
+        />
+      )}
+
+      {askCancel && (
+        <LeaveCancelRequestDialog
+          mode="ask"
+          leave={askCancel}
+          onClose={() => setAskCancel(null)}
+          onDone={() => { setAskCancel(null); void refresh(); }}
         />
       )}
 

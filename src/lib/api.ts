@@ -1102,6 +1102,8 @@ export interface DayAdjustment {
   approval?: ApprovalState | null;
   /** True when it is the caller's turn to approve / reject. */
   canActNow?: boolean;
+  /** Half-day adjustment: a weekday Half Day joined with half a day worked on the weekly off. */
+  halfDay?: boolean;
 }
 export interface DayAdjustmentSummary {
   adjusted: number;
@@ -1355,7 +1357,8 @@ export function getHourlyRate(userId: number, date: string) {
 }
 
 // ---- Payroll: leave ----
-export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+/** REVOKED = an approved leave Super Admin cancelled ("Cancelled by admin"). */
+export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "REVOKED";
 
 export interface LeaveRequestApi {
   id: number;
@@ -1388,6 +1391,31 @@ export interface LeaveRequestApi {
   paidType?: boolean;
   /** Paid days given back to the balance by day adjustments (a weekly off worked instead). */
   adjustedPaidDays?: number;
+  /** The signed-in user (Super Admin only) may cancel this approved leave. */
+  canRevoke?: boolean;
+  /** Set once Super Admin cancelled it (status REVOKED). */
+  revokedByName?: string | null;
+  revokedAt?: string | null;
+  revokeReason?: string | null;
+  /** The employee asked for this approved leave to be cancelled; Super Admin hasn't answered yet. */
+  cancelRequestOpen?: boolean;
+  cancelRequestedAt?: string | null;
+  cancelRequestReason?: string | null;
+  /** Set when Super Admin refused the last cancellation request. */
+  cancelRefusedByName?: string | null;
+  cancelRefusedAt?: string | null;
+  cancelRefuseNote?: string | null;
+}
+
+/** Result of Super Admin cancelling an approved leave. */
+export interface LeaveRevokeResult {
+  leave: LeaveRequestApi;
+  /** Paid days given back to the balance. */
+  paidDaysRestored: number;
+  /** Days whose leave mark was removed. */
+  restoredDates: string[];
+  /** Days left as they were (changed after the approval), with what they show. */
+  keptDays: string[];
 }
 
 /** "2 paid · 1 unpaid", "Unpaid", or null when the whole request is paid. */
@@ -1658,6 +1686,22 @@ export function decideLeave(id: number, body: { action: "APPROVE" | "REJECT"; no
 }
 export function cancelLeave(id: number) {
   return request<LeaveRequestApi>(`/api/v1/payroll/leave/${id}/cancel`, { method: "POST" });
+}
+/** Ask Super Admin to cancel my approved leave. It stays approved until they accept. */
+export function requestLeaveCancel(id: number, reason: string) {
+  return request<LeaveRequestApi>(`/api/v1/payroll/leave/${id}/cancel-request`, { method: "POST", body: { reason } });
+}
+/** Take back my open cancellation request. */
+export function withdrawLeaveCancel(id: number) {
+  return request<LeaveRequestApi>(`/api/v1/payroll/leave/${id}/cancel-request`, { method: "DELETE" });
+}
+/** Super Admin only: refuse a cancellation request; the leave stays approved. Accepting is revokeLeave. */
+export function refuseLeaveCancel(id: number, reason: string) {
+  return request<LeaveRequestApi>(`/api/v1/payroll/leave/${id}/cancel-request/refuse`, { method: "POST", body: { reason } });
+}
+/** Super Admin only: cancel an approved leave, give its paid days back and clear its attendance marks. */
+export function revokeLeave(id: number, reason: string) {
+  return request<LeaveRevokeResult>(`/api/v1/payroll/leave/${id}/revoke`, { method: "POST", body: { reason } });
 }
 
 // ---- Payroll: loans ----
