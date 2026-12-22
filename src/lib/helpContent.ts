@@ -14,6 +14,8 @@ export interface HelpTopic {
   concepts: string[];
   howTo: { q: string; steps: string[] }[];
   video?: string | null;
+  /** One line under the module's name on its tutorial card and tile. */
+  tagline: string;
 }
 
 /** The full narrated walkthrough of every module, shown at the top of Help. */
@@ -22,6 +24,7 @@ export const ERP_TOUR_VIDEO = "/help/videos/erp-tour.mp4";
 export const HELP_TOPICS: HelpTopic[] = [
   {
     key: "tender",
+    tagline: "Pipeline, health analysis, EMD and documents",
     video: "/help/videos/tender.mp4",
     module: "Tender",
     href: "/tender",
@@ -40,6 +43,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "project",
+    tagline: "BOQ, targets, site store and files",
     video: "/help/videos/project.mp4",
     module: "Project",
     href: "/project",
@@ -57,6 +61,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "taskopad",
+    tagline: "Tasks, checklists and completion approval",
     video: "/help/videos/taskopad.mp4",
     module: "Taskopad",
     href: "/taskopad",
@@ -69,6 +74,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "vyapar",
+    tagline: "Sales, purchases, payments and reports",
     video: "/help/videos/vyapar.mp4",
     module: "Vyapar (Accounts)",
     href: "/vyapar",
@@ -88,6 +94,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "procurement",
+    tagline: "Requests, RFQs, purchase orders and work orders",
     video: "/help/videos/procurement.mp4",
     module: "Procurement",
     href: "/procurement",
@@ -104,6 +111,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "payroll",
+    tagline: "Staff, attendance, leave and salary",
     video: "/help/videos/payroll.mp4",
     module: "Payroll",
     href: "/payroll",
@@ -131,6 +139,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "warehouse",
+    tagline: "Stores, stock and transfers",
     video: "/help/videos/warehouse.mp4",
     module: "Warehouse",
     href: "/warehouse",
@@ -140,6 +149,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "approvals",
+    tagline: "Everything waiting on you, in one place",
     video: "/help/videos/approvals.mp4",
     module: "Approvals",
     href: "/approvals",
@@ -153,6 +163,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   },
   {
     key: "settings",
+    tagline: "Users, roles, companies and approval chains",
     video: "/help/videos/settings.mp4",
     module: "Settings",
     href: "/settings",
@@ -164,3 +175,51 @@ export const HELP_TOPICS: HelpTopic[] = [
     howTo: [{ q: "Give a role access to project material", steps: ["Settings → Roles & Access → the role → Project → Material", "Tick View / Create / Edit, Save"] }],
   },
 ];
+
+/** A card in the Help Center's Video Tutorials grid. */
+export interface HelpTutorial {
+  key: string;
+  /** Server id; absent for the built-in fallback list. */
+  id?: number;
+  title: string;
+  subtitle: string;
+  /** The module it belongs to (its concepts show beside the video); "overview" for the full walkthrough. */
+  topicKey: string;
+  video: string;
+  /** A still for the card; empty when none was given. */
+  thumb: string;
+  kind?: "TUTORIAL" | "TESTING";
+  hidden?: boolean;
+  language?: "en" | "gu" | "hi";
+  durationSec?: number | null;
+  testResult?: "PASSED" | "FAILED" | "NEEDS_FIX" | null;
+  /** The server row, for the edit drawer. */
+  api?: import("./helpApi").ApiTutorial;
+}
+
+const thumbOf = (video: string) => video.replace(/\.mp4$/, ".jpg");
+
+/** The full overview first, then one tutorial per module that has a clip. */
+export const HELP_TUTORIALS: HelpTutorial[] = [
+  {
+    key: "overview",
+    title: "Complete ERP overview",
+    subtitle: "Every module in one walkthrough",
+    topicKey: "overview",
+    video: ERP_TOUR_VIDEO,
+    thumb: thumbOf(ERP_TOUR_VIDEO),
+  },
+  ...HELP_TOPICS.filter((t) => !!t.video).map((t) => ({
+    key: t.key,
+    title: `${t.module.replace(/ \(.*\)$/, "")} module`,
+    subtitle: t.tagline,
+    topicKey: t.key,
+    video: t.video!,
+    thumb: thumbOf(t.video!),
+  })),
+];
+
+/** Every word a search should look through for one module. */
+export function topicText(t: HelpTopic): string {
+  return [t.module, t.summary, t.tagline, ...t.concepts, ...t.howTo.flatMap((h) => [h.q, ...h.steps])].join(" ").toLowerCase();
+}

@@ -37,7 +37,9 @@ export type SourceModule =
   | "VYAPAR_PAYMENT"
   | "VYAPAR_PAYMENT_REQUEST"
   /** Bills attached to a reimbursement claim (KAN-164) — the claimant and the reimbursements team see them. */
-  | "PAYROLL_CLAIM";
+  | "PAYROLL_CLAIM"
+  /** Help Center videos and thumbnails — one library for every company; Help → Edit uploads. */
+  | "HELP";
 
 export interface FileNode {
   /** Null for a module's file, which lives in the registry but not in anyone's folder tree. */
