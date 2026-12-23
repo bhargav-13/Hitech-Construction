@@ -8,10 +8,12 @@ import { ApprovalTrail, ApprovalProgressPill } from "@/components/approval/Appro
 import { allLeave, decideLeave, ApiError, leavePaySplit, getAdjustmentApprovals, decideAdjustment } from "@/lib/api";
 import type { ApprovalState, DayAdjustment, LeaveRequestApi, LeaveStatus } from "@/lib/api";
 import { AdjustmentStatusPill } from "@/components/payroll/DayAdjustments";
+import { RevokeLeaveDialog } from "@/components/payroll/RevokeLeaveDialog";
+import { LeaveCancelRequestDialog } from "@/components/payroll/LeaveCancelRequestDialog";
 import { Select } from "@/components/Select";
 import { bookDate } from "@/lib/format";
 import { dateKeyIST, formatTimeIST } from "@/lib/datetime";
-import { ArrowLeftRight, CalendarDays, Check, ClipboardList, Search, UserRound, X } from "lucide-react";
+import { ArrowLeftRight, Ban, CalendarDays, Check, ClipboardList, Search, UserRound, X } from "lucide-react";
 import { isBackgroundRefresh, useAutoRefresh } from "@/lib/autoRefresh";
 
 /**
@@ -48,7 +50,8 @@ type Item =
 
 /** Which of the filter tabs an item counts under. */
 function bucket(it: Item): string {
-  if (it.kind === "leave") return it.r.status;
+  // A leave Super Admin cancelled after approval sits under "Cancelled" too.
+  if (it.kind === "leave") return it.r.status === "REVOKED" ? "CANCELLED" : it.r.status;
   switch (it.a.status) {
     case "SCHEDULED":
     case "APPROVED":
@@ -60,7 +63,9 @@ function bucket(it: Item): string {
       return it.a.status;
   }
 }
-const canAct = (it: Item) => (it.kind === "leave" ? it.r.canActNow : !!it.a.canActNow);
+/** An employee's request to cancel an approved leave, waiting for this Super Admin. */
+const cancelAsked = (it: Item) => it.kind === "leave" && !!it.r.cancelRequestOpen && !!it.r.canRevoke;
+const canAct = (it: Item) => (it.kind === "leave" ? it.r.canActNow || cancelAsked(it) : !!it.a.canActNow);
 /** Super Admin deciding a leave that is waiting on another role's level (server: ApprovalService.canOverride). */
 const canOverride = (it: Item) => it.kind === "leave" && !it.r.canActNow && !!it.r.approval?.canOverride;
 const memberOf = (it: Item) => (it.kind === "leave" ? it.r.memberName : it.a.memberName ?? "Member");
@@ -85,6 +90,10 @@ export default function LeavePage() {
   const asideRef = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
+  // Super Admin cancelling an approved leave, and what the last cancel did.
+  const [revoking, setRevoking] = useState<LeaveRequestApi | null>(null);
+  const [refusing, setRefusing] = useState<LeaveRequestApi | null>(null);
+  const [revokeNote, setRevokeNote] = useState<{ id: number; text: string } | null>(null);
 
   const load = useCallback(async () => {
     if (!isBackgroundRefresh()) setLoading(true);
@@ -261,6 +270,9 @@ export default function LeavePage() {
                               {it.kind === "adj" && (
                                 <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">SUNDAY ADJUSTMENT</span>
                               )}
+                              {it.kind === "leave" && it.r.cancelRequestOpen && (
+                                <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">CANCELLATION REQUESTED</span>
+                              )}
                               {canAct(it) && (
                                 <span className="rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                   YOUR TURN
@@ -334,6 +346,36 @@ export default function LeavePage() {
                         {selected.r.reason && (
                           <p className="mt-3 rounded-md bg-slate-50 px-2.5 py-2 text-xs text-slate-600">{selected.r.reason}</p>
                         )}
+                        {selected.r.cancelRequestOpen && (
+                          <div className="mt-3 rounded-md bg-amber-50 px-2.5 py-2 text-xs text-amber-800">
+                            <div className="font-semibold">
+                              {selected.r.memberName} asked to cancel this leave
+                              {selected.r.cancelRequestedAt ? ` · ${formatWhen(selected.r.cancelRequestedAt)}` : ""}
+                            </div>
+                            {selected.r.cancelRequestReason && <div className="mt-0.5">{selected.r.cancelRequestReason}</div>}
+                            {!selected.r.canRevoke && <div className="mt-0.5 text-amber-700">Waiting for Super Admin.</div>}
+                          </div>
+                        )}
+                        {selected.r.status === "APPROVED" && !selected.r.cancelRequestOpen && selected.r.cancelRefusedAt && (
+                          <div className="mt-3 rounded-md bg-slate-50 px-2.5 py-2 text-xs text-slate-600">
+                            <div className="font-semibold">
+                              Cancellation refused by {selected.r.cancelRefusedByName || "Super Admin"} · {formatWhen(selected.r.cancelRefusedAt)}
+                            </div>
+                            {selected.r.cancelRefuseNote && <div className="mt-0.5">{selected.r.cancelRefuseNote}</div>}
+                          </div>
+                        )}
+                        {selected.r.status === "REVOKED" && (
+                          <div className="mt-3 rounded-md bg-orange-50 px-2.5 py-2 text-xs text-orange-800">
+                            <div className="font-semibold">
+                              Cancelled by {selected.r.revokedByName || "Super Admin"}
+                              {selected.r.revokedAt ? ` · ${formatWhen(selected.r.revokedAt)}` : ""}
+                            </div>
+                            {selected.r.revokeReason && <div className="mt-0.5">{selected.r.revokeReason}</div>}
+                          </div>
+                        )}
+                        {revokeNote?.id === selected.r.id && (
+                          <p className="mt-2 rounded-md bg-emerald-50 px-2.5 py-2 text-xs text-emerald-800">{revokeNote.text}</p>
+                        )}
                       </>
                     ) : (
                       <AdjustmentDetail a={selected.a} leave={rows.find((r) => r.id === selected.a.leaveRequestId) ?? null} />
@@ -391,12 +433,69 @@ export default function LeavePage() {
                       )}
                     </div>
                   )}
+
+                  {/* Super Admin only: take back an approved leave (for example a test request approved by mistake). */}
+                  {selected.kind === "leave" && selected.r.status === "APPROVED" && selected.r.canRevoke && (
+                    <div className="border-t border-gray-100 p-4">
+                      {selected.r.cancelRequestOpen ? (
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => setRevoking(selected.r)}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-rose-700"
+                          >
+                            <Ban size={15} /> Accept &amp; cancel
+                          </button>
+                          <button
+                            onClick={() => setRefusing(selected.r)}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-600 transition hover:bg-gray-50"
+                          >
+                            <X size={15} /> Refuse
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setRevoking(selected.r)}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm font-semibold text-rose-600 transition hover:bg-rose-50"
+                        >
+                          <Ban size={15} /> Cancel leave
+                        </button>
+                      )}
+                      <p className="mt-1.5 text-center text-[11px] text-slate-400">Super Admin only · days go back to the balance</p>
+                    </div>
+                  )}
                 </div>
               )}
             </aside>
           </div>
         )}
       </div>
+      {refusing && (
+        <LeaveCancelRequestDialog
+          mode="refuse"
+          leave={refusing}
+          onClose={() => setRefusing(null)}
+          onDone={async () => { setRefusing(null); await load(); }}
+        />
+      )}
+      {revoking && (
+        <RevokeLeaveDialog
+          leave={revoking}
+          onClose={() => setRevoking(null)}
+          onDone={async (res) => {
+            setRevoking(null);
+            const parts = [
+              res.paidDaysRestored > 0 ? `${res.paidDaysRestored} paid day(s) back in the balance` : "No paid days to give back",
+              `${res.restoredDates.length} day(s) cleared on the calendar`,
+            ];
+            if (res.keptDays.length) parts.push(`kept as changed after approval: ${res.keptDays.join(", ")}`);
+            setRevokeNote({ id: res.leave.id, text: `Leave cancelled. ${parts.join(" · ")}.` });
+            // Follow it to the Cancelled tab so the result stays on screen.
+            setFilter("CANCELLED");
+            setSelectedId(`L${res.leave.id}`);
+            await load();
+          }}
+        />
+      )}
     </PayrollShell>
   );
 }

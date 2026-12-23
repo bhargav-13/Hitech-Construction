@@ -13,7 +13,7 @@ import { inr } from "@/lib/format";
 import { formatDateTimeIST } from "@/lib/datetime";
 import { History, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
 import { useOwnRecordLock } from "@/lib/permissions";
-import { AdjustLeaveDialog, AdjustmentInfoDialog, adjustmentOn, dayLabel, useAllAdjustments } from "@/components/payroll/DayAdjustments";
+import { AdjustLeaveDialog, AdjustmentInfoDialog, adjustmentOn, dayLabel, halfDayAdjustable, useAllAdjustments } from "@/components/payroll/DayAdjustments";
 
 /**
  * PagarBook's per-day attendance actions: P · HD · A · F · OT · L (+ OD) · AD, a note and the
@@ -57,7 +57,9 @@ export function DayActions({
   const allAdj = useAllAdjustments();
   const adj = adjustmentOn(allAdj.filter((a) => a.userId === target.userId), target.date);
   const adjLocked = adj?.status === "APPROVED";
-  const canStartAd = !adj && ["A", "L", "NM"].includes(code);
+  // A leave day, or a Half Day whose other half isn't paid leave (half a weekly off makes it whole).
+  const halfAd = code === "HD" && halfDayAdjustable(target.row);
+  const canStartAd = !adj && (["A", "L", "NM"].includes(code) || halfAd);
 
   async function quick(c: AttendanceCodeApi) {
     setBusy(c);
@@ -129,8 +131,12 @@ export function DayActions({
                 ? `Adjusted against ${dayLabel(adj.workedDate)}${adj.status === "PENDING" ? " (waiting for approval)" : ""}`
                 : `Weekly off worked, adjusted for ${dayLabel(adj.leaveDate)}${adj.status === "PENDING" ? " (waiting for approval)" : ""}`
               : canStartAd
-                ? "Adjust this leave with a weekly off worked in the same month"
-                : "Only an Absent, Unpaid Leave or unmarked weekday can be adjusted"
+                ? halfAd
+                  ? "Complete this half day with half a day worked on a weekly off"
+                  : "Adjust this leave with a weekly off worked (any week or month)"
+                : code === "HD"
+                  ? "The other half is paid leave, so this day already counts in full"
+                  : "Only an Absent, Unpaid Leave, Half Day or unmarked weekday can be adjusted"
           }
           className={`${btn(!!adj, adj?.status === "PENDING" ? "bg-amber-50 text-amber-700" : ATTENDANCE_META.AD.className)} disabled:cursor-not-allowed disabled:opacity-40`}
         >

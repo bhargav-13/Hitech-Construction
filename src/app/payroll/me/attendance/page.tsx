@@ -15,7 +15,6 @@ import { useHolidayPolicies, useShifts } from "@/lib/usePayrollSetup";
 import {
   AdjustmentRow,
   RequestAdjustmentDialog,
-  adjustmentOn,
   canAdjustFrom,
   dayLabel,
   leaveOptions,
@@ -115,9 +114,10 @@ export default function MyAttendancePage() {
       s.fine += Number(r?.fineHours ?? 0);
       const code = r?.code ?? "NM";
       switch (code) {
-        // A weekly off worked for a day adjustment: its work pays the AD day instead (server says 0).
-        case "P": s.present++; s.payableDays += r?.adjustmentId != null ? 0 : 1; break;
-        case "HD": s.halfDay++; s.payableDays += 0.5; break;
+        // A weekly off worked for a day adjustment: the work moved to the AD day isn't paid again here;
+        // the server's figure keeps any half a half-day adjustment didn't use.
+        case "P": s.present++; s.payableDays += r?.adjustmentId != null ? Number(r?.payableDays ?? 0) : 1; break;
+        case "HD": s.halfDay++; s.payableDays += r?.adjustmentId != null ? Number(r?.payableDays ?? 0) : 0.5; break;
         case "PL": s.paidLeave++; s.payableDays += 1; break;
         case "A": s.absent++; break;
         // Paid or not per the shift / holiday calendar — the server's figure, as the run.
@@ -264,30 +264,37 @@ export default function MyAttendancePage() {
             <p className="mb-3 text-xs text-gray-500">{formatDateIST(day0)}</p>
             <DayPunchDetails row={byDate.get(day0)} />
             {(() => {
-              const linked = adjustmentOn(adjustments, day0);
-              if (linked) {
-                const worked = linked.workedDate === day0;
-                return (
-                  <p className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
-                    {worked
-                      ? `Weekly off worked: adjusted for ${dayLabel(linked.leaveDate)}`
-                      : `Leave covered by working ${dayLabel(linked.workedDate)}`}{" "}
-                    · {linked.status === "PENDING"
-                      ? `waiting for ${linked.assignedApproverName ?? "approval"}`
-                      : linked.status === "SCHEDULED"
-                        ? "approved, applies once the weekly off is worked"
-                        : "approved"}
-                  </p>
-                );
-              }
-              if (!canAdjustFrom(day0, byDate.get(day0), shift, holidaySet, adjustments, true)) return null;
+              // Every live adjustment on this day (a full weekly off may cover two half days).
+              const linkedAll = adjustments.filter(
+                (a) => ["PENDING", "SCHEDULED", "APPROVED"].includes(a.status) && (a.workedDate === day0 || a.leaveDate === day0),
+              );
+              const canRaise = canAdjustFrom(day0, byDate.get(day0), shift, holidaySet, adjustments, true);
+              if (!linkedAll.length && !canRaise) return null;
               return (
-                <button
-                  onClick={() => setAdjustFor(day0)}
-                  className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                >
-                  Request adjustment: use this weekly off for a weekday leave
-                </button>
+                <>
+                  {linkedAll.map((linked) => (
+                    <p key={linked.id} className="mt-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                      {linked.workedDate === day0
+                        ? `Weekly off worked: ${linked.halfDay ? "half of it completes the half day on" : "adjusted for"} ${dayLabel(linked.leaveDate)}`
+                        : linked.halfDay
+                          ? `Half day completed with half of ${dayLabel(linked.workedDate)}`
+                          : `Leave covered by working ${dayLabel(linked.workedDate)}`}{" "}
+                      · {linked.status === "PENDING"
+                        ? `waiting for ${linked.assignedApproverName ?? "approval"}`
+                        : linked.status === "SCHEDULED"
+                          ? "approved, applies once the weekly off is worked"
+                          : "approved"}
+                    </p>
+                  ))}
+                  {canRaise && (
+                    <button
+                      onClick={() => setAdjustFor(day0)}
+                      className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                    >
+                      Request adjustment: use this weekly off for a weekday leave or half day
+                    </button>
+                  )}
+                </>
               );
             })()}
           </div>

@@ -44,8 +44,9 @@ const isShortDay = (r: AttendanceApiResponse) => r.code === "A" && Number(r.work
 function rowPayable(r: AttendanceApiResponse): number {
   if (r.payableDays != null) return Number(r.payableDays);
   // Weekly offs and holidays: paid per the shift / holiday calendar, which only the server knows.
-  // AD (leave covered by a worked weekly off) pays a day; that weekly off's own Present pays nothing more.
-  if (r.code === "P" && r.adjustmentId != null) return 0;
+  // AD (leave covered by a worked weekly off) pays a day; the work moved there isn't paid again on the
+  // weekly off (the server's figure keeps any half not used by a half-day adjustment).
+  if ((r.code === "P" || r.code === "HD") && r.adjustmentId != null) return 0;
   return ["P", "PL", "OD", "AD"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
 }
 
@@ -396,7 +397,7 @@ export default function MemberAttendancePage() {
                       onClick={() => setAdjustFor(selected)}
                       className="mt-3 w-full rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                     >
-                      Raise adjustment for a weekday leave
+                      Raise adjustment for a weekday leave or half day
                     </button>
                   )}
                 </>

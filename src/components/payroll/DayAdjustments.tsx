@@ -20,12 +20,15 @@ import { todayIST } from "@/lib/datetime";
 import { useHolidayPolicies, useShifts } from "@/lib/usePayrollSetup";
 
 /*
- * Day adjustment (AD): a member on leave works a weekly off (usually a Sunday) in its place — in the
- * same month, or the week before / after across a month end. Whoever approved the leave decides it
- * (else the reporting manager, else the payroll preparer). A weekly off still to come is SCHEDULED
- * until it is worked in full; then the leave day shows AD (covered: no loss of pay, paid leave goes
- * back to the balance) and the weekly off stays Present. The server enforces every rule; these
- * helpers only decide what to offer, so the member isn't shown a button that would be refused.
+ * Day adjustment (AD): a member on leave works a weekly off (usually a Sunday) in its place — any
+ * weekly off, in any week or month. Whoever approved the leave decides it (else the reporting
+ * manager, else the payroll preparer). A weekly off still to come is SCHEDULED until it is worked;
+ * then the leave day shows AD (covered: no loss of pay, paid leave goes back to the balance).
+ *
+ * Half-day adjustment: a weekday Half Day joined with half a day worked on a weekly off also
+ * becomes AD (a full working day). A weekly off worked in full covers one leave day or two half
+ * days; one worked only for the half-day hours covers one half day. The server enforces every rule;
+ * these helpers only decide what to offer, so the member isn't shown a button that would be refused.
  */
 
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -53,10 +56,54 @@ export function isWeeklyOff(shift: ShiftResponse | null | undefined, iso: string
   return false;
 }
 
-/** Statuses that hold their two days (no other request may use them). */
+/** Statuses that hold their days (the leave day can't be asked for twice; the weekly off fills up). */
 const LIVE: DayAdjustmentStatus[] = ["PENDING", "SCHEDULED", "APPROVED"];
-/** A weekly off in another month may be at most this many days from the leave day (DayAdjustmentService). */
-export const CROSS_MONTH_DAYS = 7;
+/** How far around a leave day the pickers look for weekly offs (the server allows any). */
+const PICK_RANGE_DAYS = 92;
+
+function shiftHours(shift: ShiftResponse | null | undefined): { full: number; half: number } {
+  const full = shift?.fullDayHours && shift.fullDayHours > 0 ? shift.fullDayHours : 8;
+  const half = shift?.halfDayHours && shift.halfDayHours > 0 ? shift.halfDayHours : full / 2;
+  return { full, half };
+}
+
+/** How much of a weekly off live adjustments already take: 1 per full one, ½ per half-day one. */
+export function weeklyOffUsed(list: DayAdjustment[], iso: string): number {
+  return list.filter((a) => LIVE.includes(a.status) && a.workedDate === iso).reduce((s, a) => s + (a.halfDay ? 0.5 : 1), 0);
+}
+
+/**
+ * What a weekly off already worked can still cover: 1 (worked the full-day hours, unused), ½
+ * (worked only the half-day hours, or a full one with one half day taken) or 0.
+ */
+export function weeklyOffLeft(
+  row: AttendanceApiResponse | undefined,
+  shift: ShiftResponse | null | undefined,
+  list: DayAdjustment[],
+  iso: string,
+): number {
+  if (!row || (row.code !== "P" && row.code !== "HD") || !row.inTime || !row.outTime || row.punchStatus === "PENDING") return 0;
+  const { full, half } = shiftHours(shift);
+  const h = Number(row.workedHours ?? 0) + 1e-9;
+  const cap = row.code === "P" && h >= full ? 1 : h >= half ? 0.5 : 0;
+  return Math.max(0, cap - weeklyOffUsed(list, iso));
+}
+
+/** A Half Day whose other half is paid leave already counts as a full day (AttendanceService). */
+export function halfDayPaidOtherHalf(row: AttendanceApiResponse | undefined): boolean {
+  const l = row?.halfDayLeave ?? "";
+  return l.trim() !== "" && !l.toLowerCase().includes("unpaid") && l.toUpperCase() !== "OTHER";
+}
+
+/** A weekday Half Day that can still be made whole with half a weekly off. */
+export function halfDayAdjustable(row: AttendanceApiResponse | undefined): boolean {
+  return row?.code === "HD" && !halfDayPaidOtherHalf(row);
+}
+
+/** What the leave day needs from a weekly off: ½ for a Half Day, a whole day otherwise. */
+export function adjustNeed(row: AttendanceApiResponse | undefined): number {
+  return row?.code === "HD" ? 0.5 : 1;
+}
 
 /*
  * One shared copy of every adjustment for the screens that show many members at once (the daily
@@ -92,9 +139,9 @@ export function adjustmentOn(list: DayAdjustment[], iso: string): DayAdjustment 
 }
 
 /**
- * Can this day be offered as the worked weekly off? A weekly off (not a holiday) that is past,
- * fully punched for the shift's full day, and not already in a live adjustment. Requests stay open
- * until the month's payroll is locked; the server refuses after that.
+ * Can this day be offered as the worked weekly off? A weekly off (not a holiday) that is past and
+ * still has at least {@code need} of it to give (½ by default: enough for a Half Day). Requests stay
+ * open until the month's payroll is locked; the server refuses after that.
  */
 export function canAdjustFrom(
   iso: string,
@@ -102,17 +149,23 @@ export function canAdjustFrom(
   shift: ShiftResponse | null | undefined,
   holidays: Set<string>,
   list: DayAdjustment[],
-  ownRequest: boolean,
+  _ownRequest: boolean,
+  need = 0.5,
 ): boolean {
   const today = todayIST();
   if (iso > today || !isWeeklyOff(shift, iso) || holidays.has(iso)) return false;
-  if (!row || row.code !== "P" || !row.inTime || !row.outTime) return false;
-  const full = shift?.fullDayHours && shift.fullDayHours > 0 ? shift.fullDayHours : 8;
-  if (Number(row.workedHours ?? 0) + 1e-9 < full) return false;
-  return !adjustmentOn(list, iso);
+  return weeklyOffLeft(row, shift, list, iso) + 1e-9 >= need;
 }
 
-/** Weekdays in the month this weekly off can cover: working days marked A / L / not marked. */
+/** The live adjustment asking for this leave day, if any. */
+function leaveTaken(list: DayAdjustment[], iso: string): boolean {
+  return list.some((a) => LIVE.includes(a.status) && a.leaveDate === iso);
+}
+
+/**
+ * Weekdays in the month this weekly off can cover: Half Days when at least half of it is left, and
+ * leave / Absent / not-marked days when all of it is.
+ */
 export function leaveOptions(
   workedIso: string,
   byDate: Map<string, AttendanceApiResponse>,
@@ -122,17 +175,20 @@ export function leaveOptions(
 ): string[] {
   const [y, m] = workedIso.split("-").map(Number);
   const last = new Date(y, m, 0).getDate();
+  const left = weeklyOffLeft(byDate.get(workedIso), shift, list, workedIso);
   const out: string[] = [];
   for (let d = 1; d <= last; d++) {
     const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    if (isWeeklyOff(shift, iso) || holidays.has(iso) || adjustmentOn(list, iso)) continue;
-    const code = byDate.get(iso)?.code ?? "NM";
-    if (code === "A" || code === "L" || code === "NM" || code === "PL") out.push(iso);
+    if (isWeeklyOff(shift, iso) || holidays.has(iso) || leaveTaken(list, iso)) continue;
+    const row = byDate.get(iso);
+    const code = row?.code ?? "NM";
+    if (halfDayAdjustable(row) && left >= 0.5) out.push(iso);
+    else if ((code === "A" || code === "L" || code === "NM" || code === "PL") && left >= 1) out.push(iso);
   }
   return out;
 }
 
-const CODE_NAME: Record<string, string> = { A: "Absent", L: "Unpaid Leave", PL: "Paid Leave", NM: "Not marked" };
+const CODE_NAME: Record<string, string> = { A: "Absent", L: "Unpaid Leave", PL: "Paid Leave", NM: "Not marked", HD: "Half Day · other half" };
 
 export function AdjustmentStatusPill({ status }: { status: DayAdjustmentStatus }) {
   const cfg: Record<DayAdjustmentStatus, string> = {
@@ -198,7 +254,7 @@ export function RequestAdjustmentDialog({
         <div>
           <h3 className="text-base font-semibold text-gray-800">Request day adjustment</h3>
           <p className="mt-0.5 text-xs text-gray-500">
-            {memberName ? `${memberName} · ` : ""}The weekly off worked covers one leave day in the same month.
+            {memberName ? `${memberName} · ` : ""}The weekly off worked covers one leave day, or makes a Half Day a full day.
           </p>
         </div>
         <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
@@ -207,7 +263,8 @@ export function RequestAdjustmentDialog({
         </div>
         {options.length === 0 ? (
           <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
-            There is no leave day (Paid / Unpaid Leave, Absent or not marked) in this month to adjust.
+            There is no leave day (Paid / Unpaid Leave, Absent, not marked) or Half Day in this month that what&apos;s left of this
+            weekly off can cover.
           </p>
         ) : (
           <label className="block text-xs text-gray-500">
@@ -248,10 +305,10 @@ export function RequestAdjustmentDialog({
 }
 
 /**
- * Started from the leave day (the AD button in a day's actions): pick the weekly off worked in the
- * SAME month that covers it. Only that month's fully punched weekly offs are offered; an
- * adjustment never reaches into the next or previous month. "Approve now" lets the payroll preparer
- * confirm it in the same step.
+ * Started from the leave day (the AD button in a day's actions): pick the weekly off worked that
+ * covers it — any week or month (the last few months are offered). A Half Day needs half a weekly
+ * off, any other leave day a whole one. "Approve now" lets the payroll preparer confirm it in the
+ * same step.
  */
 export function AdjustLeaveDialog({
   userId,
@@ -275,9 +332,10 @@ export function AdjustLeaveDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const [y, m] = leaveDate.split("-").map(Number);
-  const from = `${y}-${String(m).padStart(2, "0")}-01`;
-  const to = `${y}-${String(m).padStart(2, "0")}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+  const today = todayIST();
+  // Weekly offs already worked, a few months either side of the leave day (the server allows any).
+  const from = addDays(monthStart(leaveDate), -PICK_RANGE_DAYS);
+  const to = [monthEnd(leaveDate), today].sort()[1];
 
   useEffect(() => {
     let live = true;
@@ -292,14 +350,17 @@ export function AdjustLeaveDialog({
   }, [userId, from, to]);
 
   const mine = useMemo(() => all.filter((a) => a.userId === userId), [all, userId]);
+  const leaveRow = (rows ?? []).find((r) => r.date === leaveDate);
+  const need = adjustNeed(leaveRow);
   const options = useMemo(() => {
     const byDate = new Map((rows ?? []).map((r) => [r.date, r]));
     const out: string[] = [];
     for (const r of rows ?? []) {
-      if (canAdjustFrom(r.date, byDate.get(r.date), shift, new Set(), mine, false)) out.push(r.date);
+      if (canAdjustFrom(r.date, byDate.get(r.date), shift, new Set(), mine, false, need)) out.push(r.date);
     }
-    return out.sort();
-  }, [rows, shift, mine]);
+    // Nearest to the leave day first.
+    return out.sort((a, b) => daysApart(a, leaveDate) - daysApart(b, leaveDate) || a.localeCompare(b));
+  }, [rows, shift, mine, need, leaveDate]);
 
   useEffect(() => {
     if (!worked && options.length) setWorked(options[0]);
@@ -322,21 +383,32 @@ export function AdjustLeaveDialog({
     }
   }
 
-  const monthName = `${MONTH[m - 1]} ${y}`;
+  const half = need < 1;
   return (
     <Modal onClose={onClose}>
       <div className="space-y-4 p-6">
         <div>
-          <h3 className="text-base font-semibold text-gray-800">Adjust leave (AD)</h3>
+          <h3 className="text-base font-semibold text-gray-800">{half ? "Complete half day (AD)" : "Adjust leave (AD)"}</h3>
           <p className="mt-0.5 text-xs text-gray-500">
-            {name} · covers <b>{dayLabel(leaveDate)}</b> with a weekly off worked in {monthName}. Only this month&apos;s days count.
+            {name} ·{" "}
+            {half ? (
+              <>
+                <b>{dayLabel(leaveDate)}</b> is a Half Day. Half a day worked on a weekly off makes it a full working day.
+              </>
+            ) : (
+              <>
+                covers <b>{dayLabel(leaveDate)}</b> with a weekly off worked in full.
+              </>
+            )}{" "}
+            Any week or month can be used.
           </p>
         </div>
         {rows === null ? (
           <p className="text-sm text-gray-400">Loading…</p>
         ) : options.length === 0 ? (
           <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
-            No weekly off in {monthName} has a full-day punch that isn&apos;t already adjusted, so there is nothing to adjust this leave with.
+            No weekly off in the last few months has {half ? "half a day" : "a full day"} of work left that isn&apos;t already
+            adjusted, so there is nothing to {half ? "complete this half day" : "adjust this leave"} with.
           </p>
         ) : (
           <label className="block text-xs text-gray-500">
@@ -347,7 +419,11 @@ export function AdjustLeaveDialog({
                 onChange={setWorked}
                 options={options.map((d) => {
                   const r = (rows ?? []).find((x) => x.date === d);
-                  return { value: d, label: `${dayLabel(d)} · ${r?.inTime ?? ""}–${r?.outTime ?? ""}` };
+                  const left = weeklyOffLeft(r, shift, mine, d);
+                  return {
+                    value: d,
+                    label: `${dayLabel(d)} · ${r?.inTime ?? ""}–${r?.outTime ?? ""} · ${left >= 1 ? "full day free" : "half day free"}`,
+                  };
                 })}
               />
             </div>
@@ -390,7 +466,15 @@ export function AdjustmentInfoDialog({ a, onClose, onDone }: { a: DayAdjustment;
       <div className="space-y-3 p-6">
         <h3 className="text-base font-semibold text-gray-800">Day adjustment</h3>
         <p className="text-sm text-gray-600">
-          {a.memberName} worked <b>{dayLabel(a.workedDate)}</b> (weekly off) to cover <b>{dayLabel(a.leaveDate)}</b>.
+          {a.halfDay ? (
+            <>
+              {a.memberName}&apos;s half day on <b>{dayLabel(a.leaveDate)}</b> is completed with half a day worked on <b>{dayLabel(a.workedDate)}</b> (weekly off).
+            </>
+          ) : (
+            <>
+              {a.memberName} worked <b>{dayLabel(a.workedDate)}</b> (weekly off) to cover <b>{dayLabel(a.leaveDate)}</b>.
+            </>
+          )}
         </p>
         <div className="rounded-xl border border-gray-100">
           <AdjustmentRow
@@ -441,6 +525,11 @@ export function AdjustmentRow({
         <span className="text-gray-700">
           {a.status === "APPROVED" || a.workedDate < todayIST() ? "Worked" : "Work"} <b>{dayLabel(a.workedDate)}</b> → <span className="rounded bg-indigo-50 px-1 font-semibold text-indigo-700">AD</span> <b>{dayLabel(a.leaveDate)}</b>
         </span>
+        {a.halfDay && (
+          <span title="Half-day adjustment: half of the weekly off completes this Half Day" className="ml-2 rounded bg-amber-50 px-1.5 text-xs font-semibold text-amber-700">
+            ½ + ½
+          </span>
+        )}
         {a.reason && <span className="ml-2 text-xs text-gray-500">“{a.reason}”</span>}
         {a.status === "PENDING" && (
           <div className="text-xs text-gray-400">
@@ -451,7 +540,7 @@ export function AdjustmentRow({
         )}
         {a.status === "SCHEDULED" && (
           <div className="text-xs text-sky-700">
-            Approved{a.approverName ? ` by ${a.approverName}` : ""} · work a full day on {dayLabel(a.workedDate)} and {dayLabel(a.leaveDate)} counts as worked
+            Approved{a.approverName ? ` by ${a.approverName}` : ""} · work {a.halfDay ? "at least half a day" : "a full day"} on {dayLabel(a.workedDate)} and {dayLabel(a.leaveDate)} counts as a full working day
           </div>
         )}
         {(a.approverName || a.decisionNote) && a.status !== "PENDING" && a.status !== "SCHEDULED" && (
@@ -572,12 +661,6 @@ function daysApart(a: string, b: string): number {
   return Math.abs(Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000));
 }
 
-/** A weekly off already behind us counts only when it was worked in full (punch approved). */
-function workedInFull(row: AttendanceApiResponse | undefined, shift: ShiftResponse | null): boolean {
-  if (!row || row.code !== "P" || !row.inTime || !row.outTime || row.punchStatus === "PENDING") return false;
-  const full = shift?.fullDayHours && shift.fullDayHours > 0 ? shift.fullDayHours : 8;
-  return Number(row.workedHours ?? 0) + 1e-9 >= full;
-}
 
 /** An approved, full-day leave with at least one day that could still be adjusted. */
 export function adjustableLeave(r: LeaveRequestApi): boolean {
@@ -620,8 +703,8 @@ export function AdjustWithSundayDialog({
   const today = todayIST();
 
   const leave = leaves.find((l) => l.id === leaveId) ?? null;
-  const rangeFrom = leave ? addDays(monthStart(leave.fromDate), -CROSS_MONTH_DAYS) : "";
-  const rangeTo = leave ? addDays(monthEnd(leave.toDate), CROSS_MONTH_DAYS) : "";
+  const rangeFrom = leave ? addDays(monthStart(leave.fromDate), -PICK_RANGE_DAYS) : "";
+  const rangeTo = leave ? addDays(monthEnd(leave.toDate), PICK_RANGE_DAYS) : "";
   const range = `${rangeFrom}|${rangeTo}`;
   const rows = loaded?.range === range ? loaded.rows : null;
 
@@ -658,7 +741,7 @@ export function AdjustWithSundayDialog({
     if (!leave || !rows) return [];
     const out: string[] = [];
     for (let d = leave.fromDate; d <= leave.toDate; d = addDays(d, 1)) {
-      if (isWeeklyOff(shift, d) || holidays.has(d) || adjustmentOn(adjustments, d)) continue;
+      if (isWeeklyOff(shift, d) || holidays.has(d) || leaveTaken(adjustments, d)) continue;
       const code = byDate.get(d)?.code ?? "NM";
       if (code === "A" || code === "L" || code === "PL" || code === "NM") out.push(d);
     }
@@ -671,25 +754,23 @@ export function AdjustWithSundayDialog({
   // Weekly offs that may cover the chosen leave day.
   const sundays = useMemo(() => {
     if (!leaveDate || !rows) return [] as { date: string; label: string }[];
-    const from = [monthStart(leaveDate), addDays(leaveDate, -CROSS_MONTH_DAYS)].sort()[0];
-    const to = [monthEnd(leaveDate), addDays(leaveDate, CROSS_MONTH_DAYS)].sort()[1];
     const out: { date: string; label: string }[] = [];
-    for (let d = from; d <= to; d = addDays(d, 1)) {
-      const sameMonth = d.slice(0, 7) === leaveDate.slice(0, 7);
-      if (!sameMonth && daysApart(d, leaveDate) > CROSS_MONTH_DAYS) continue;
-      if (!isWeeklyOff(shift, d) || holidays.has(d) || adjustmentOn(adjustments, d)) continue;
-      const where = sameMonth ? "" : d < leaveDate ? " · week before" : " · week after";
+    for (let d = rangeFrom; d <= rangeTo; d = addDays(d, 1)) {
+      if (!isWeeklyOff(shift, d) || holidays.has(d)) continue;
+      const where = d.slice(0, 7) === leaveDate.slice(0, 7) ? "" : ` · ${MONTH[Number(d.slice(5, 7)) - 1]}`;
       if (d < today) {
         const r = byDate.get(d);
-        if (!workedInFull(r, shift)) continue;
+        // A full leave day needs a whole weekly off still free (not half of it taken by a Half Day).
+        if (weeklyOffLeft(r, shift, adjustments, d) < 1) continue;
         out.push({ date: d, label: `${dayLabel(d)} · worked ${r?.inTime}–${r?.outTime}${where}` });
       } else {
+        if (weeklyOffUsed(adjustments, d) > 0) continue;
         out.push({ date: d, label: `${dayLabel(d)} · ${d === today ? "today" : "upcoming"}${where}` });
       }
     }
     // Nearest to the leave day first.
     return out.sort((a, b) => daysApart(a.date, leaveDate) - daysApart(b.date, leaveDate) || a.date.localeCompare(b.date));
-  }, [leaveDate, rows, shift, holidays, adjustments, byDate, today]);
+  }, [leaveDate, rows, shift, holidays, adjustments, byDate, today, rangeFrom, rangeTo]);
 
   const worked = sundays.some((x) => x.date === pickedWorked) ? pickedWorked : sundays[0]?.date ?? "";
 
@@ -716,8 +797,7 @@ export function AdjustWithSundayDialog({
         <div>
           <h3 className="text-base font-semibold text-gray-800">Adjust leave with a Sunday</h3>
           <p className="mt-0.5 text-xs text-gray-500">
-            Work a weekly off instead of a leave day. Any weekly off in the same month, or the week before / after when the
-            month ends in between.
+            Work a weekly off instead of a leave day. Any weekly off can be used, in any week or month.
           </p>
         </div>
         {leaves.length === 0 ? (
