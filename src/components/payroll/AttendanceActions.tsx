@@ -133,7 +133,7 @@ export function DayActions({
               : canStartAd
                 ? halfAd
                   ? "Complete this half day with half a day worked on a weekly off"
-                  : "Adjust this leave with a weekly off worked (any week or month)"
+                  : "Adjust this leave with a weekly off worked (this month first)"
                 : code === "HD"
                   ? "The other half is paid leave, so this day already counts in full"
                   : "Only an Absent, Unpaid Leave, Half Day or unmarked weekday can be adjusted"
