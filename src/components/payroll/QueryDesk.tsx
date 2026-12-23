@@ -21,6 +21,9 @@ import {
   type MessageBody,
   type QueryApi,
   type QueryLanguage,
+  QUERIES_CHANGED,
+  openQueryCount,
+  type QueriesChangedDetail,
 } from "@/lib/hrDeskApi";
 
 /**
@@ -57,7 +60,11 @@ export function QueryDesk({ mode }: { mode: "me" | "hr" }) {
 
   const loadList = useCallback(async () => {
     try {
-      setList(await (mode === "hr" ? getAllQueries() : getMyQueries()));
+      const rows = await (mode === "hr" ? getAllQueries() : getMyQueries());
+      setList(rows);
+      window.dispatchEvent(
+        new CustomEvent<QueriesChangedDetail>(QUERIES_CHANGED, { detail: { side: mode, open: openQueryCount(rows) } }),
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load queries.");
       setList([]);
