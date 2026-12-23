@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { VyaparShell } from "@/components/vyapar/VyaparShell";
-import { TxnTable } from "@/app/vyapar/bank/page";
+import { TxnTable } from "@/components/vyapar/TxnTable";
 import { CashBankEntryDialog } from "@/components/vyapar/CashBankDialogs";
 import { useCan } from "@/lib/permissions";
 import { Spinner } from "@/components/Spinner";
