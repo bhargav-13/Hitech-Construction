@@ -21,7 +21,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { HelpTutorial } from "@/lib/helpContent";
-import { tutorialHref } from "@/lib/helpApi";
+import { HELP_LANGUAGES, tutorialHref, type HelpLanguage } from "@/lib/helpApi";
 
 /** One icon per Help topic, for the module tiles and the tutorial page heading. */
 export const TOPIC_ICONS: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
@@ -129,7 +129,7 @@ export function TutorialCard({ t, actions }: { t: HelpTutorial; actions?: React.
           </span>
           <span className="absolute right-2 bottom-2 flex gap-1">
             {t.language && LANG_LABEL[t.language] && (
-              <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white">{LANG_LABEL[t.language]}</span>
+              <span className="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white" title="English subtitles">{LANG_LABEL[t.language]} · EN subs</span>
             )}
             {testing && t.testResult && (
               <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${RESULT_STYLE[t.testResult]}`}>{RESULT_LABEL[t.testResult]}</span>
@@ -163,5 +163,31 @@ export function HelpVideo({ url, title, poster, autoPlay = false }: { url?: stri
     <iframe src={embed} title={title} className="aspect-video w-full rounded-xl" allowFullScreen />
   ) : (
     <video key={url} src={url} poster={poster} controls autoPlay={autoPlay} preload="metadata" className="aspect-video w-full rounded-xl bg-black" />
+  );
+}
+
+/** English / ગુજરાતી / हिन्दी. Gujarati and Hindi videos keep English subtitles on screen. */
+export function LanguageSwitch({ value, onChange, dark = false }: { value: HelpLanguage; onChange: (l: HelpLanguage) => void; dark?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label="Video language" className={`inline-flex rounded-lg p-0.5 text-sm ${dark ? "bg-white/10" : "bg-gray-100"}`}>
+      {HELP_LANGUAGES.map((l) => {
+        const on = l.key === value;
+        return (
+          <button
+            key={l.key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={l.note}
+            onClick={() => onChange(l.key)}
+            className={`rounded-md px-3 py-1 font-medium transition ${
+              on ? (dark ? "bg-white text-slate-900" : "bg-white text-gray-900 shadow-sm") : dark ? "text-white/80 hover:text-white" : "text-gray-500 hover:text-gray-800"
+            }`}
+          >
+            {l.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }

@@ -4,9 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ChevronRight, CircleAlert, CirclePlay, ListChecks } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { TOPIC_ICONS } from "@/components/help/HelpParts";
+import { LanguageSwitch, TOPIC_ICONS } from "@/components/help/HelpParts";
 import { ALL_OPERATION_IDS, HELP_CATALOG } from "@/lib/helpCatalog";
-import { tutorialHref, useCanEditHelp, useHelpTutorials } from "@/lib/helpApi";
+import { HELP_LANGUAGES, tutorialHref, useCanEditHelp, useHelpLanguage, useHelpTutorials } from "@/lib/helpApi";
 import type { HelpTutorial } from "@/lib/helpContent";
 
 /**
@@ -18,15 +18,16 @@ export default function HelpCoveragePage() {
   const canEdit = useCanEditHelp();
   const { tutorials, loading, fallback } = useHelpTutorials();
   const [onlyGaps, setOnlyGaps] = useState(false);
+  const [lang, setLang] = useHelpLanguage();
 
   const byOp = useMemo(() => {
     const m = new Map<string, HelpTutorial[]>();
     for (const t of tutorials ?? []) {
-      if (t.hidden) continue;
+      if (t.hidden || (t.language ?? "en") !== lang) continue;
       for (const id of t.covers ?? []) m.set(id, [...(m.get(id) ?? []), t]);
     }
     return m;
-  }, [tutorials]);
+  }, [tutorials, lang]);
 
   const rows = HELP_CATALOG.map((mod) => {
     const covered = mod.operations.filter((o) => byOp.has(o.id)).length;
@@ -70,7 +71,11 @@ export default function HelpCoveragePage() {
             {fallback && <p className="mt-2 text-sm text-amber-700">The server can&apos;t be reached — showing the built-in videos only.</p>}
           </div>
           <div className="min-w-56 text-right">
+            <div className="mb-3 flex justify-end">
+              <LanguageSwitch value={lang} onChange={setLang} />
+            </div>
             <div className="text-3xl font-bold text-gray-800 tabular-nums">{loading ? "…" : `${pct}%`}</div>
+            <div className="text-xs text-gray-400">{HELP_LANGUAGES.find((l) => l.key === lang)?.note} videos</div>
             <div className="text-xs text-gray-500">
               {covered} of {total} operations · {done} of {rows.length} modules complete
             </div>

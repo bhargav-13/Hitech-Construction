@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { ArrowRight, ChevronLeft, ChevronRight, CirclePlay, Lightbulb, ListChecks, ListVideo, Pencil, Plus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { formatDuration, HelpVideo, TOPIC_ICONS, TutorialCard } from "@/components/help/HelpParts";
+import { formatDuration, HelpVideo, LanguageSwitch, TOPIC_ICONS, TutorialCard } from "@/components/help/HelpParts";
 import { TutorialDrawer } from "@/components/help/HelpAdmin";
 import { HELP_TOPICS } from "@/lib/helpContent";
-import { tutorialHref, useCanEditHelp, useHelpTutorials, type ApiTutorial } from "@/lib/helpApi";
+import { pickLanguage, tutorialHref, useCanEditHelp, useHelpLanguage, useHelpTutorials, type ApiTutorial } from "@/lib/helpApi";
 
 /**
  * One Help Center tutorial: the video, with the module's concept beside it (summary, key ideas,
@@ -32,9 +32,13 @@ function HelpTopic() {
   const canEdit = useCanEditHelp() && !fallback;
   const [editing, setEditing] = useState<ApiTutorial | "new" | null>(null);
 
-  const all = tutorials ?? [];
+  const [lang, setLang] = useHelpLanguage();
+  const full = tutorials ?? [];
+  const all = pickLanguage(full, lang);
   const videos = all.filter((t) => t.topicKey === key);
-  const tutorial = videos.find((t) => v != null && String(t.id) === v) ?? videos[0];
+  // ?v= may name another language's version of a lesson: show that lesson in the chosen language.
+  const asked = v != null ? full.find((t) => String(t.id) === v) : undefined;
+  const tutorial = (asked && videos.find((t) => t.title === asked.title)) ?? videos[0];
   const topic = HELP_TOPICS.find((t) => t.key === key);
   const Icon = TOPIC_ICONS[key] ?? CirclePlay;
 
@@ -78,6 +82,7 @@ function HelpTopic() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+          <LanguageSwitch value={lang} onChange={setLang} />
           {canEdit && (
             <>
               {tutorial?.api && (
@@ -112,7 +117,7 @@ function HelpTopic() {
             {loading ? (
               <div className="aspect-video w-full animate-pulse rounded-xl bg-gray-100" />
             ) : (
-              <HelpVideo url={tutorial?.video} title={tutorial?.title ?? title} poster={tutorial?.thumb || undefined} />
+              <HelpVideo key={tutorial?.key} url={tutorial?.video} title={tutorial?.title ?? title} poster={tutorial?.thumb || undefined} />
             )}
             <div className="flex items-center justify-between gap-2 text-sm">
               {prev ? (

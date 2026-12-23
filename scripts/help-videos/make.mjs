@@ -6,7 +6,8 @@
  *   node make.mjs procurement/rfq        one lesson
  *   node make.mjs --all                  every lesson
  *   add --no-upload to only build the MP4 (out/<slug>.mp4) without publishing it
- *   add --lang gu (or hi) for the Gujarati / Hindi narration, when a lesson has it
+ *   add --lang gu (or hi) for Gujarati / Hindi narration from lessons/i18n/<lang>.mjs; the captions
+ *   on screen stay in English, as subtitles
  *
  * For each lesson: every scene's narration is spoken (edge-tts, Microsoft neural voices), the app is
  * driven in Chromium and recorded (Playwright) with each scene held for as long as its narration,
@@ -49,6 +50,11 @@ const args = process.argv.slice(2);
 const upload = !args.includes("--no-upload");
 const lang = args.includes("--lang") ? args[args.indexOf("--lang") + 1] : "en";
 const picks = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--lang");
+const LANG_NAME = { en: "English", gu: "ગુજરાતી", hi: "हिन्दी" };
+if (!VOICES[lang]) throw new Error(`--lang must be one of ${Object.keys(VOICES).join(", ")}`);
+/** Translated narration: { outro, lessons: { "<module>/<slug>": { intro, scenes: [...], outro? } } } */
+const I18N = lang === "en" ? null : (await import(pathToFileURL(join(HERE, "lessons", "i18n", `${lang}.mjs`)).href)).default;
+const FOOT = (lesson) => (lang === "en" ? lesson.moduleLabel : `${lesson.moduleLabel} · ${LANG_NAME[lang]} audio · English subtitles`);
 
 // ------------------------------------------------------------------ lessons
 
@@ -269,12 +275,21 @@ async function make(lesson, browser, auth) {
     console.warn(`   ! ${m}`);
   };
 
-  const scenesText = lesson.scenes.map((s) => (lang !== "en" && s.say_i18n?.[lang]) || s.say);
-  const intro = lesson.intro ?? `${lesson.title}. ${lesson.subtitle ?? ""}`.trim();
+  // scenesText is what is shown (English subtitles); voice is what is spoken (the chosen language).
+  const scenesText = lesson.scenes.map((s) => s.say);
+  const enIntro = lesson.intro ?? `${lesson.title}. ${lesson.subtitle ?? ""}`.trim();
+  const enOutro = lesson.outro ?? "That's it. You'll find this video, and the written steps, any time under Help.";
+  let voice = { intro: enIntro, scenes: scenesText, outro: enOutro };
+  if (lang !== "en") {
+    const tr = I18N.lessons[`${lesson.module}/${lesson.slug}`];
+    if (!tr || tr.scenes?.length !== scenesText.length) throw new Error(`No ${LANG_NAME[lang]} narration for ${lesson.module}/${lesson.slug} in lessons/i18n/${lang}.mjs (it needs ${scenesText.length} scenes).`);
+    voice = { intro: tr.intro, scenes: tr.scenes, outro: tr.outro ?? I18N.outro };
+  }
+  const intro = voice.intro;
+  const outroText = voice.outro;
   console.log(`▶ ${slug}: speaking ${scenesText.length + 2} parts`);
   const introSec = speak(intro, join(dir, "intro.mp3"));
-  const sceneSec = scenesText.map((t, i) => speak(t, join(dir, `s${i}.mp3`)));
-  const outroText = lesson.outro ?? "That's it. You'll find this video, and the written steps, any time under Help.";
+  const sceneSec = voice.scenes.map((t, i) => speak(t, join(dir, `s${i}.mp3`)));
   const outroSec = speak(outroText, join(dir, "outro.mp3"));
 
   console.log(`  warming up screens`);
@@ -302,7 +317,7 @@ async function make(lesson, browser, auth) {
   const segs = []; // [fromSec, toSec, audioFile] — the parts of the recording that are kept; waiting is cut out
 
   // Intro card.
-  await page.setContent(card({ kicker: lesson.kicker ?? "Tutorial", title: lesson.title, subtitle: lesson.subtitle, foot: lesson.moduleLabel }));
+  await page.setContent(card({ kicker: lesson.kicker ?? "Tutorial", title: lesson.title, subtitle: lesson.subtitle, foot: FOOT(lesson) }));
   marks.push([(Date.now() - t0) / 1000, "intro.mp3"]);
   await sleep(introSec * 1000 + 700);
   segs.push([marks[0][0], (Date.now() - t0) / 1000, "intro.mp3"]);
@@ -341,7 +356,7 @@ async function make(lesson, browser, auth) {
   }
 
   // Outro card.
-  await page.setContent(card({ kicker: "You're ready", title: lesson.title, subtitle: "Watch again any time from Help → Video Tutorials.", foot: lesson.moduleLabel }));
+  await page.setContent(card({ kicker: "You're ready", title: lesson.title, subtitle: "Watch again any time from Help → Video Tutorials.", foot: FOOT(lesson) }));
   const outroAt = (Date.now() - t0) / 1000 + 0.3;
   await sleep(outroSec * 1000 + 1200);
   segs.push([outroAt, (Date.now() - t0) / 1000 - 0.1, "outro.mp3"]);
@@ -383,7 +398,9 @@ async function make(lesson, browser, auth) {
     thumb,
     durationSec: Math.round(duration(mp4)),
     chapters,
-    transcript: [intro, ...scenesText, outroText].join("\n\n"),
+    transcript: lang === "en"
+      ? [intro, ...scenesText, outroText].join("\n\n")
+      : [intro, ...voice.scenes, outroText].map((t, i) => (i > 0 && i <= scenesText.length ? `${t}\n(${scenesText[i - 1]})` : t)).join("\n\n"),
     warnings,
   };
   writeFileSync(join(dir, "result.json"), JSON.stringify(result, null, 2));

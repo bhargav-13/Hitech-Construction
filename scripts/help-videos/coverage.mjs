@@ -5,6 +5,7 @@
  *
  *   node coverage.mjs            against the published videos (the API in .env)
  *   node coverage.mjs --lessons  against the lesson scripts in ./lessons, before making them
+ *   node coverage.mjs --lang gu  the Gujarati videos (hi for Hindi)
  *
  * Exits 1 when anything is uncovered, so it can gate a release.
  */
@@ -26,6 +27,8 @@ for (const line of readFileSync(join(HERE, ".env"), "utf8").split(/\r?\n/)) {
 
 /** operation id → titles of the videos that teach it */
 const taught = new Map();
+/** --lang gu|hi checks the Gujarati / Hindi videos; English by default. */
+const LANG = process.argv.includes("--lang") ? process.argv[process.argv.indexOf("--lang") + 1] : "en";
 const add = (id, title) => taught.set(id, [...(taught.get(id) ?? []), title]);
 
 if (process.argv.includes("--lessons")) {
@@ -41,7 +44,7 @@ if (process.argv.includes("--lessons")) {
     })
   ).json();
   const list = await (await fetch(`${process.env.HELP_API}/api/v1/help/tutorials`, { headers: { Authorization: `Bearer ${auth.accessToken}` } })).json();
-  for (const t of list) if (!t.hidden) for (const id of t.covers ?? []) add(id, t.title);
+  for (const t of list) if (!t.hidden && (t.language ?? "en") === LANG) for (const id of t.covers ?? []) add(id, t.title);
 }
 
 const known = new Set(HELP_CATALOG.flatMap((m) => m.operations.map((o) => o.id)));
@@ -58,5 +61,5 @@ for (const m of HELP_CATALOG) {
 }
 const stray = [...taught.keys()].filter((id) => !known.has(id));
 if (stray.length) console.log(`\n! Videos point at operations that don't exist: ${stray.join(", ")}`);
-console.log(`\n${covered}/${total} operations (${Math.round((covered / total) * 100)}%) · ${modulesDone}/${HELP_CATALOG.length} modules complete`);
+console.log(`\n[${LANG}] ${covered}/${total} operations (${Math.round((covered / total) * 100)}%) · ${modulesDone}/${HELP_CATALOG.length} modules complete`);
 process.exit(covered === total && !stray.length ? 0 : 1);

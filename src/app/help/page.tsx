@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, HardHat, LifeBuoy, ListChecks, MessageCircleQuestion, Plus, Search, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { TOPIC_ICONS, TutorialCard } from "@/components/help/HelpParts";
+import { LanguageSwitch, TOPIC_ICONS, TutorialCard } from "@/components/help/HelpParts";
 import { TutorialDrawer, TutorialMenu } from "@/components/help/HelpAdmin";
 import { HELP_TOPICS, topicText, type HelpTutorial } from "@/lib/helpContent";
-import { fromApi, reorderTutorials, useCanEditHelp, useHelpTutorials, type ApiTutorial } from "@/lib/helpApi";
+import { fromApi, pickLanguage, reorderTutorials, useCanEditHelp, useHelpLanguage, useHelpTutorials, type ApiTutorial } from "@/lib/helpApi";
 
 const ALL = "__all";
 
@@ -30,15 +30,20 @@ export default function HelpPage() {
   const matches = (topicKey: string, extra: string) =>
     !query || extra.toLowerCase().includes(query) || (textByTopic.get(topicKey) ?? "").includes(query);
 
-  const list = all ?? [];
+  const [lang, setLang] = useHelpLanguage();
+  const full = all ?? [];
+  const list = pickLanguage(full, lang);
   const tutorials = list.filter((t) => (cat === ALL || t.topicKey === cat) && matches(t.topicKey, `${t.title} ${t.subtitle}`));
 
-  /** Swap a card with its neighbour in the full list and save the new order. */
+  /** Swap a card with its neighbour as shown, inside the full list (every language), and save the order. */
   async function move(t: HelpTutorial, dir: -1 | 1) {
-    const ids = list.map((x) => x.id!).filter((x) => x != null);
+    const shown = list.indexOf(t);
+    const other = list[shown + dir];
+    if (shown < 0 || !other) return;
+    const ids = full.map((x) => x.id!).filter((x) => x != null);
     const i = ids.indexOf(t.id!);
-    const j = i + dir;
-    if (i < 0 || j < 0 || j >= ids.length) return;
+    const j = ids.indexOf(other.id!);
+    if (i < 0 || j < 0) return;
     [ids[i], ids[j]] = [ids[j], ids[i]];
     try {
       setTutorials((await reorderTutorials(ids)).map(fromApi));
@@ -96,7 +101,8 @@ export default function HelpPage() {
         <section>
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <h2 className="text-xl font-semibold text-gray-800">Video Tutorials</h2>
-            <span className="flex items-center gap-3">
+            <span className="flex flex-wrap items-center gap-3">
+              <LanguageSwitch value={lang} onChange={setLang} />
               <span className="text-xs text-gray-400">
                 {loading ? "Loading…" : `${tutorials.length} video${tutorials.length === 1 ? "" : "s"}`}
               </span>

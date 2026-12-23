@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { apiRequest } from "./api";
 import { resolveStorageUrl, uploadFile } from "./filesApi";
 import { useAuthStore } from "./authStore";
@@ -141,4 +141,65 @@ export function useHelpTutorials() {
   }, []);
 
   return { tutorials: items, loading: items === null, fallback, reload, setTutorials: setItems };
+}
+
+// ------------------------------------------------------------------ language
+
+export const HELP_LANGUAGES: { key: HelpLanguage; label: string; note: string }[] = [
+  { key: "en", label: "English", note: "English" },
+  { key: "gu", label: "ગુજરાતી", note: "Gujarati audio, English subtitles" },
+  { key: "hi", label: "हिन्दी", note: "Hindi audio, English subtitles" },
+];
+
+const LANG_KEY = "hitech_help_lang";
+
+const LANG_EVENT = "hitech-help-lang";
+
+function readLang(): HelpLanguage {
+  const saved = localStorage.getItem(LANG_KEY);
+  return saved === "gu" || saved === "hi" ? saved : "en";
+}
+
+function onLangChange(cb: () => void) {
+  window.addEventListener(LANG_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(LANG_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+/** The viewer's chosen video language, remembered on this device and shared by every switch on the page. */
+export function useHelpLanguage(): [HelpLanguage, (l: HelpLanguage) => void] {
+  const lang = useSyncExternalStore(onLangChange, readLang, () => "en" as HelpLanguage);
+  const choose = useCallback((l: HelpLanguage) => {
+    localStorage.setItem(LANG_KEY, l);
+    window.dispatchEvent(new Event(LANG_EVENT));
+  }, []);
+  return [lang, choose];
+}
+
+/**
+ * One video per lesson, in the chosen language. Versions of the same lesson share module and title;
+ * when a lesson has no version in that language, its English one (or whatever exists) is shown, so
+ * nothing disappears while translations are being made. Order follows the list.
+ */
+export function pickLanguage(list: HelpTutorial[], lang: HelpLanguage): HelpTutorial[] {
+  const lessonOf = (t: HelpTutorial) => `${t.topicKey}\u0000${t.title}`;
+  const best = new Map<string, HelpTutorial>();
+  const rank = (t: HelpTutorial) => (t.language === lang ? 0 : (t.language ?? "en") === "en" ? 1 : 2);
+  for (const t of list) {
+    const k = lessonOf(t);
+    const cur = best.get(k);
+    if (!cur || rank(t) < rank(cur)) best.set(k, t);
+  }
+  const seen = new Set<string>();
+  const out: HelpTutorial[] = [];
+  for (const t of list) {
+    const k = lessonOf(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(best.get(k)!);
+  }
+  return out;
 }
