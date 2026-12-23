@@ -39,6 +39,68 @@ import {
 } from "lucide-react";
 import { AutoRefreshBadge } from "@/components/AutoRefreshBadge";
 import { useAutoRefreshClock } from "@/lib/autoRefresh";
+import { getAllQueries, getMyQueries, openQueryCount, QUERIES_CHANGED, type QueriesChangedDetail } from "@/lib/hrDeskApi";
+
+const HR_QUERIES = "/payroll/queries";
+const MY_QUERIES = "/payroll/me/queries";
+/** How often the query counts are re-read while the page is in view. */
+const QUERY_POLL_MS = 15_000;
+
+/**
+ * Menu counts for the two query screens: every open (not closed) query for HR, and the signed-in
+ * employee's own open ones. Kept live by re-reading every {@link QUERY_POLL_MS} while the tab is
+ * visible and at once when it comes back into view, on each page change, and straight from the
+ * query desk when its list reloads after a reply, close or delete.
+ */
+function useQueryCounts(hrSide: boolean): Record<string, number> {
+  const pathname = usePathname();
+  const hydrated = useAuthStore((s) => s.hydrated);
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!hydrated) return;
+    let live = true;
+    const put = (href: string, n: number) => live && setCounts((c) => (c[href] === n ? c : { ...c, [href]: n }));
+    const load = () => {
+      if (document.hidden) return;
+      getMyQueries().then((l) => put(MY_QUERIES, openQueryCount(l))).catch(() => {});
+      if (hrSide) getAllQueries().then((l) => put(HR_QUERIES, openQueryCount(l))).catch(() => {});
+    };
+    load();
+    const t = window.setInterval(load, QUERY_POLL_MS);
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.clearInterval(t);
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener("focus", load);
+    };
+  }, [hydrated, hrSide, pathname]);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<QueriesChangedDetail>).detail;
+      if (!d) return;
+      const href = d.side === "hr" ? HR_QUERIES : MY_QUERIES;
+      setCounts((c) => (c[href] === d.open ? c : { ...c, [href]: d.open }));
+    };
+    window.addEventListener(QUERIES_CHANGED, on);
+    return () => window.removeEventListener(QUERIES_CHANGED, on);
+  }, []);
+  return counts;
+}
+
+/** Red count pill for a menu entry; nothing when zero. */
+function CountPill({ n, className = "" }: { n?: number; className?: string }) {
+  if (!n) return null;
+  return (
+    <span
+      title={`${n} open`}
+      className={`min-w-[18px] rounded-full bg-rose-500 px-1.5 text-center text-[10px] font-semibold leading-[18px] text-white tabular-nums ${className}`}
+    >
+      {n > 99 ? "99+" : n}
+    </span>
+  );
+}
 
 const ICONS: Record<string, React.ComponentType<{ size?: number; className?: string }>> = {
   home: Home,
@@ -99,6 +161,7 @@ export function PayrollShell({
   // included, which needs the Team Leave feature.
   const can = useCan();
   const nav = isAdmin ? filterNav(PAYROLL_NAV, can) : PAYROLL_SELF_NAV;
+  const counts = useQueryCounts(isAdmin && can("PAYROLL_QUERIES"));
   // The feature this route belongs to: the longest nav href that prefixes the path (Staff covers
   // /payroll/staff/12/edit, Setup covers /payroll/setup/leave …). Before, every team page only
   // asked "any Payroll feature?", so a leave approver could open Staff, Payroll or Payments and got
@@ -161,6 +224,7 @@ export function PayrollShell({
                 key={node.label}
                 node={node}
                 isActive={isActive}
+                counts={counts}
                 collapsed={railCollapsed}
                 open={!!open[node.label]}
                 onToggle={() => setOpen((o) => ({ ...o, [node.label]: !o[node.label] }))}
@@ -206,14 +270,18 @@ function NavItem({
   isActive,
   open,
   onToggle,
+  counts,
   collapsed = false,
 }: {
   node: PayrollNavNode;
   isActive: (href?: string) => boolean;
   open: boolean;
   onToggle: () => void;
+  counts: Record<string, number>;
   collapsed?: boolean;
 }) {
+  // A group shows the sum of its entries' counts, so a closed Self Service still flags a reply.
+  const count = node.href ? counts[node.href] ?? 0 : (node.children ?? []).reduce((t, c) => t + (c.href ? counts[c.href] ?? 0 : 0), 0);
   const Icon = ICONS[node.icon ?? ""] ?? FileText;
   const active = isActive(node.href);
   const childActive = node.children?.some((c) => isActive(c.href));
@@ -225,11 +293,12 @@ function NavItem({
         href={href}
         title={node.label}
         aria-label={node.label}
-        className={`flex h-9 items-center justify-center rounded-lg transition-colors duration-150 ${
+        className={`relative flex h-9 items-center justify-center rounded-lg transition-colors duration-150 ${
           active || childActive ? "bg-cyan-50 text-brand-accent" : "text-gray-500 hover:bg-gray-50"
         }`}
       >
         <Icon size={17} />
+        <CountPill n={count} className="absolute -top-0.5 -right-0.5 min-w-[16px] px-1 text-[9px] leading-4" />
       </Link>
     );
   }
@@ -247,6 +316,7 @@ function NavItem({
         {node.badge && (
           <span className="ml-auto rounded-full bg-emerald-100 px-1.5 text-[9px] font-semibold text-emerald-700">{node.badge}</span>
         )}
+        <CountPill n={count} className={node.badge ? "" : "ml-auto"} />
       </Link>
     );
   }
@@ -261,6 +331,7 @@ function NavItem({
       >
         <Icon size={16} />
         <span className="flex-1 text-left">{node.label}</span>
+        {!open && <CountPill n={count} />}
         {open ? <ChevronDown size={14} className="text-gray-400" /> : <ChevronRight size={14} className="text-gray-400" />}
       </button>
       {open && (
@@ -274,6 +345,7 @@ function NavItem({
               }`}
             >
               <span className="truncate">{c.label}</span>
+              <CountPill n={c.href ? counts[c.href] : 0} className="shrink-0" />
             </Link>
           ))}
         </div>

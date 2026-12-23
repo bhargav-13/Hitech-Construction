@@ -18,6 +18,7 @@ const LEVEL_META: Record<string, { dot: string; ring: string; label: string }> =
   PENDING: { dot: "bg-amber-500", ring: "ring-amber-500/30", label: "Awaiting decision" },
   WAITING: { dot: "bg-slate-300", ring: "ring-slate-300/40", label: "Not started" },
   CANCELLED: { dot: "bg-slate-400", ring: "ring-slate-400/30", label: "Withdrawn" },
+  SKIPPED: { dot: "bg-slate-300", ring: "ring-slate-300/40", label: "Passed — Super Admin override" },
 };
 
 const ACTION_META: Record<ApprovalAction["action"], { icon: typeof Check; tint: string; verb: string }> = {

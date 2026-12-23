@@ -34,14 +34,66 @@ export function AnalysisVerdictBar({
   bidPct,
   onBidChange,
   readOnly = false,
+  compact = false,
 }: {
   totals: AnalysisTotals;
   bidPct: number;
   onBidChange: (v: number) => void;
   readOnly?: boolean;
+  /** One slim row — what stays pinned once the page is scrolled into the schedule. */
+  compact?: boolean;
 }) {
   const t = totals;
   const pastBreakEven = t.bidPct > t.breakEvenPct;
+
+  if (compact) {
+    if (t.tenderValue <= 0) {
+      return (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-2 text-xs text-amber-800">
+          Not enough to judge this bid yet — fill the Qty and Tender rate cells.
+        </div>
+      );
+    }
+    return (
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 shadow-sm">
+        <Mini label="Tender" value={inr(t.tenderValue)} />
+        <Mini label="Cost" value={inr(t.cost)} sub={`margin ${t.marginPctAtEstimate.toFixed(2)}%`} />
+        <div className="flex items-center gap-1.5">
+          <label htmlFor="bid-pct-compact" className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">
+            Bid
+          </label>
+          <span className="text-sm text-gray-400">−</span>
+          <input
+            id="bid-pct-compact"
+            type="number"
+            value={Number.isFinite(bidPct) ? bidPct : 0}
+            step={0.01}
+            min={-10}
+            max={100}
+            disabled={readOnly}
+            onChange={(e) => onBidChange(Number(e.target.value))}
+            className={`w-20 rounded-md border px-2 py-0.5 text-right text-sm font-semibold tabular-nums focus:outline-none disabled:bg-gray-50 ${
+              pastBreakEven ? "border-rose-300 text-rose-600" : "border-gray-200 text-gray-800 focus:border-brand-accent"
+            }`}
+          />
+          <span className="text-sm text-gray-400">%</span>
+        </div>
+        <Mini label="Revenue" value={inr(t.revenueAtBid)} />
+        <Mini
+          label="Profit"
+          value={inr(t.profitAtBid)}
+          sub={`${t.profitPctAtBid.toFixed(2)}% — ${verdictWord(t)}`}
+          tone={BAND_TEXT[t.band]}
+        />
+        {(t.lossLineCount > 0 || t.linesPriced < t.linesTotal) && (
+          <div className="ml-auto flex gap-2 text-[11px]">
+            {t.lossLineCount > 0 && <span className="text-rose-600">{t.lossLineCount} below cost</span>}
+            {t.linesPriced < t.linesTotal && <span className="text-amber-700">{t.linesTotal - t.linesPriced} not costed</span>}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   /**
    * Until the department's rates are in, every ratio here divides by zero and the guards return 0 —
@@ -170,6 +222,16 @@ function Cell({ label, value, sub }: { label: string; value: string; sub: string
       <div className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">{label}</div>
       <div className="mt-1 text-sm font-semibold tabular-nums text-gray-800">{value}</div>
       <div className="mt-0.5 text-[11px] text-gray-400">{sub}</div>
+    </div>
+  );
+}
+
+function Mini({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div className="flex items-baseline gap-1.5 whitespace-nowrap">
+      <span className="text-[10px] font-semibold tracking-wide text-gray-400 uppercase">{label}</span>
+      <span className={`text-sm font-semibold tabular-nums ${tone ?? "text-gray-800"}`}>{value}</span>
+      {sub && <span className={`text-[11px] ${tone ?? "text-gray-400"}`}>{sub}</span>}
     </div>
   );
 }
