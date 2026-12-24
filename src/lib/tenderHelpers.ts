@@ -113,21 +113,21 @@ export function taddMonths(value: string, months: number): string | null {
 
 export type DeadlineTone = "overdue" | "urgent" | "soon" | "ok" | "none";
 
-/** Severity of a deadline, for badges. urgent ≤ 2 days, soon ≤ 7. */
+/** Severity of a deadline, for badges: past or under 5 days red, 5–10 days orange, further out green. */
 export function deadlineTone(value?: string | null): DeadlineTone {
   const n = tdays(value);
   if (n == null) return "none";
   if (n < 0) return "overdue";
-  if (n <= 2) return "urgent";
-  if (n <= 7) return "soon";
+  if (n < 5) return "urgent";
+  if (n <= 10) return "soon";
   return "ok";
 }
 
 export const DEADLINE_TONE_CLASS: Record<DeadlineTone, string> = {
   overdue: "bg-rose-50 text-rose-700 ring-rose-600/20",
-  urgent: "bg-orange-50 text-orange-700 ring-orange-600/20",
-  soon: "bg-amber-50 text-amber-700 ring-amber-600/20",
-  ok: "bg-gray-100 text-gray-500 ring-gray-500/20",
+  urgent: "bg-rose-50 text-rose-700 ring-rose-600/20",
+  soon: "bg-orange-50 text-orange-700 ring-orange-600/20",
+  ok: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
   none: "bg-gray-50 text-gray-400 ring-gray-200",
 };
 
@@ -170,19 +170,21 @@ export const FOLLOWUP_TONE_CLASS: Record<FollowUpTone, string> = {
 
 /**
  * How close a bid deadline is: under 5 days (or past) is red, 5–10 days is orange, anything further
- * out — or no parsable date — stays plain.
+ * out is green. No parsable date stays plain.
  */
-export type DueTone = "red" | "orange" | "none";
+export type DueTone = "red" | "orange" | "green" | "none";
 
 export function dueTone(value?: string | null): DueTone {
   const n = tdays(value);
-  if (n == null || n > 10) return "none";
-  return n < 5 ? "red" : "orange";
+  if (n == null) return "none";
+  if (n < 5) return "red";
+  return n <= 10 ? "orange" : "green";
 }
 
 export const DUE_TONE_CLASS: Record<DueTone, string> = {
   red: "rounded-full bg-rose-50 px-1.5 py-0.5 font-semibold text-rose-700 ring-1 ring-inset ring-rose-600/20",
   orange: "rounded-full bg-orange-50 px-1.5 py-0.5 font-semibold text-orange-700 ring-1 ring-inset ring-orange-600/20",
+  green: "rounded-full bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20",
   none: "",
 };
 
@@ -202,7 +204,7 @@ export function securityDueTone(value?: string | null): SecurityDueTone {
 export const SECURITY_DUE_TONE_CLASS: Record<SecurityDueTone, string> = {
   red: DUE_TONE_CLASS.red,
   orange: DUE_TONE_CLASS.orange,
-  green: "rounded-full bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20",
+  green: DUE_TONE_CLASS.green,
   none: "",
 };
 

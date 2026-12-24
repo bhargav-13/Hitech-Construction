@@ -7,7 +7,7 @@
  * on purpose (see `successRate`) the difference is surfaced in the UI, never hidden.
  */
 import type { EmdMode, SecurityType, Tender, TenderBucket, LossReason } from "./tenderTypes";
-import { BUCKET_ORDER } from "./tenderTypes";
+import { BUCKET_ORDER, contractValueOf, isUnderReview } from "./tenderTypes";
 import { additionalSecuritiesOf, additionalTypeLabel, tmonthKey, tmonthLabel, tdays } from "./tenderHelpers";
 
 /**
@@ -23,19 +23,20 @@ export function bucketOf(t: Tender): TenderBucket {
   // stage still read Applied used to fall through to "Applied", and its EMD counted as blocked.
   if (t.stage === "LOST" || t.status === "LOST" || t.status === "TECH_DISQUALIFIED") return "LOST";
   if (t.status === "COMPLETED") return "COMPLETED";
-  if (t.stage === "WON") return "WON";
-  if (t.status === "SUBMITTED" || t.status === "TECH_OPENED" || t.status === "TECH_QUALIFIED") return "UNDER_REVIEW";
+  if (t.stage === "WON") return t.status === "HOLD" ? "HOLD" : "WON";
+  if (isUnderReview(t.status)) return "UNDER_REVIEW";
   return "APPLIED";
 }
 
 /**
- * A shortlisted tender whose bid deadline has already gone by. Nobody closes these by hand — the
- * client's sheet simply hides them — so they drop out of every count, total and list on their own
- * the day after the deadline. A tender with no (or an unreadable) deadline stays: we cannot tell.
- * The Sorting list still has them under its "Lapsed" filter.
+ * A tender still in Sorting or Research whose bid deadline has already gone by. Nobody closes these
+ * by hand — the client's sheet simply hides them — so they drop out on their own the day after the
+ * deadline. A tender with no (or an unreadable) deadline stays: we cannot tell. The dashboard, the
+ * pipeline board and the Sorting / Research lists all use this one rule, so their counts agree; the
+ * lists still have these tenders under "Lapsed".
  */
-export function isLapsedShortlist(t: Tender): boolean {
-  if (t.stage !== "SORTING") return false;
+export function isLapsedBid(t: Tender): boolean {
+  if (t.stage !== "SORTING" && t.stage !== "RESEARCH") return false;
   // Money already paid out never disappears from view, whatever the date says.
   if (t.emdState === "PAID" && !t.emdReleasedOn) return false;
   const n = tdays(t.deadline);
@@ -55,9 +56,14 @@ export function needsEmdAhead(t: Tender): boolean {
   return n == null || n >= 0;
 }
 
-/** The tenders the dashboard, the EMD register and the rail badges work from. */
+/** The tenders the dashboard works from. */
+export function dashboardTenders(tenders: Tender[]): Tender[] {
+  return tenders.filter((t) => !isLapsedBid(t));
+}
+
+/** The tenders the EMD register works from: a Research tender keeps its EMD row past the deadline. */
 export function currentTenders(tenders: Tender[]): Tender[] {
-  return tenders.filter((t) => !isLapsedShortlist(t));
+  return tenders.filter((t) => !(t.stage === "SORTING" && isLapsedBid(t)));
 }
 
 export interface BucketRow {
@@ -69,6 +75,15 @@ export interface BucketRow {
   emd: number;
 }
 
+/** Every bid still waiting for a result, whatever its status — the Applied column on the board. */
+export const APPLIED_BUCKETS: TenderBucket[] = ["APPLIED", "UNDER_REVIEW"];
+
+/** Awarded and not finished, running or on hold — the Won column on the board. */
+export const WON_BUCKETS: TenderBucket[] = ["WON", "HOLD"];
+
+/** Tenders with a result: the fee paid on them is spent for good (the "Tender expense" card). */
+export const DECIDED_BUCKETS: TenderBucket[] = ["CANCELLED_RETENDERED", ...WON_BUCKETS, "COMPLETED", "LOST"];
+
 /** The client's "STATUS WISE TENDER ESTIMATED COST & CONTRACT VALUE" table, plus fee/EMD columns. */
 export function bucketRows(tenders: Tender[]): BucketRow[] {
   const blank = () => ({ count: 0, estimated: 0, contract: 0, fee: 0, emd: 0 });
@@ -77,7 +92,7 @@ export function bucketRows(tenders: Tender[]): BucketRow[] {
     const row = map.get(bucketOf(t))!;
     row.count += 1;
     row.estimated += t.estimatedCost ?? 0;
-    row.contract += t.contractValue ?? 0;
+    row.contract += contractValueOf(t) ?? 0;
     row.fee += t.fee ?? 0;
     row.emd += t.emd ?? 0;
   }
@@ -85,23 +100,23 @@ export function bucketRows(tenders: Tender[]): BucketRow[] {
 }
 
 export interface SuccessRate {
-  /** Awarded only, matching the client's numerator. */
+  /** Won and still in hand; completed jobs are counted on their own below. */
   won: number;
   completed: number;
+  /** Everything we were awarded: won + completed. */
+  awarded: number;
   lost: number;
   /** Everything bid on, excluding cancelled/retendered. The client's denominator. */
   contested: number;
-  /** Won ÷ contested — the figure their sheet reports (0.2292 on the source data). */
+  /** Awarded (won + completed) ÷ contested. */
   rate: number;
-  /** (Won + Completed) ÷ contested — arguably the truer number; shown alongside, never instead. */
-  rateInclCompleted: number;
   cancelled: number;
 }
 
 /**
- * The client's sheet computes 11/48 = 22.9%: awarded ÷ (everything bid on − cancelled/retendered),
- * with Completed counted separately from Won. We report exactly that, and also the variant that
- * counts completed jobs as wins, so nobody has to guess which definition a number came from.
+ * Awarded ÷ (everything bid on − cancelled/retendered). A completed job was won first, so it counts
+ * as awarded — the client asked for this on 2026-12-12. Their sheet leaves completed jobs out of the
+ * numerator, so its percentage is lower than ours.
  */
 export function successRate(tenders: Tender[]): SuccessRate {
   let won = 0, completed = 0, lost = 0, cancelled = 0, bid = 0;
@@ -109,7 +124,7 @@ export function successRate(tenders: Tender[]): SuccessRate {
     const b = bucketOf(t);
     if (b === "SHORTLISTED" || b === "UNDER_RESEARCH") continue;
     bid += 1;
-    if (b === "WON") won += 1;
+    if (WON_BUCKETS.includes(b)) won += 1;
     else if (b === "COMPLETED") completed += 1;
     else if (b === "LOST") lost += 1;
     else if (b === "CANCELLED_RETENDERED") cancelled += 1;
@@ -121,8 +136,8 @@ export function successRate(tenders: Tender[]): SuccessRate {
     lost,
     cancelled,
     contested,
-    rate: contested ? won / contested : 0,
-    rateInclCompleted: contested ? (won + completed) / contested : 0,
+    awarded: won + completed,
+    rate: contested ? (won + completed) / contested : 0,
   };
 }
 
@@ -264,7 +279,7 @@ export function monthlySubmissions(tenders: Tender[]): MonthPoint[] {
     if (!key) continue;
     const point = map.get(key) ?? { key, label: tmonthLabel(key), count: 0, contract: 0, estimated: 0 };
     point.count += 1;
-    point.contract += t.contractValue ?? 0;
+    point.contract += contractValueOf(t) ?? 0;
     point.estimated += t.estimatedCost ?? 0;
     map.set(key, point);
   }
@@ -414,9 +429,9 @@ export function departmentRows(tenders: Tender[], limit = 8): DeptRow[] {
     const b = bucketOf(t);
     if (b === "SHORTLISTED" || b === "UNDER_RESEARCH") continue;
     row.total += 1;
-    if (b === "WON" || b === "COMPLETED") {
+    if (WON_BUCKETS.includes(b) || b === "COMPLETED") {
       row.won += 1;
-      row.value += t.contractValue ?? t.estimatedCost ?? 0;
+      row.value += contractValueOf(t) || t.estimatedCost || 0;
     }
     if (b === "LOST") row.lost += 1;
     map.set(department, row);

@@ -32,7 +32,7 @@ import {
   additionalSecuritiesOf,
 } from "./tenderHelpers";
 import { bucketOf } from "./tenderMetrics";
-import { BUCKET_META, EMD_MODE_META } from "./tenderTypes";
+import { BUCKET_META, EMD_MODE_META, statusText } from "./tenderTypes";
 
 /* ---------- import ---------- */
 
@@ -126,6 +126,7 @@ const FIELD_BY_HEADER: Record<string, keyof Tender> = {
   "OFFICE ADDRESS": "officeAddress",
   "ESTIMATED COST": "estimatedCost",
   "CONTRACT VALUE": "contractValue",
+  "ACTUAL VALUE": "actualValue",
   "VAR.(%)": "variancePct",
   "FEE": "fee",
   "EMD": "emd",
@@ -165,15 +166,18 @@ const FIELD_BY_HEADER: Record<string, keyof Tender> = {
   "REMARKS": "remarks",
 };
 
-const NUMERIC = new Set<keyof Tender>(["estimatedCost", "contractValue", "variancePct", "fee", "emd"]);
+const NUMERIC = new Set<keyof Tender>(["estimatedCost", "contractValue", "actualValue", "variancePct", "fee", "emd"]);
 
 const STATUS_BY_LABEL: Record<string, { stage: TenderStage; status: TenderStatus }> = {
+  "WORK ON HAND": { stage: "WON", status: "WON" },
+  "HOLD": { stage: "WON", status: "HOLD" },
   "AWARDED (WIN)": { stage: "WON", status: "WON" },
   "COMPLETED": { stage: "WON", status: "COMPLETED" },
   "LOST": { stage: "LOST", status: "LOST" },
   "TECHNICALLY DISQUALIFIED": { stage: "LOST", status: "TECH_DISQUALIFIED" },
   "CANCELLED": { stage: "LOST", status: "CANCELLED" },
   "RETENDERED": { stage: "LOST", status: "RETENDERED" },
+  "CURRENT APPLIED": { stage: "APPLIED", status: "CURRENT_APPLIED" },
   "SUBMITTED / UNDER REVIEW": { stage: "APPLIED", status: "SUBMITTED" },
   "TECHNICAL OPENED": { stage: "APPLIED", status: "TECH_OPENED" },
   "TECHNICALLY QUALIFIED": { stage: "APPLIED", status: "TECH_QUALIFIED" },
@@ -239,7 +243,7 @@ export function toTenders(sheet: ParsedSheet, kind: SheetKind, idPrefix = "imp")
         t.status = "SUBMITTED";
       }
     } else if (defaultStage === "APPLIED") {
-      t.status = "SUBMITTED";
+      t.status = "CURRENT_APPLIED";
     }
 
     // Same normalisation as scripts/generate-tender-seed.py.
@@ -325,8 +329,9 @@ function tenderRow(t: Tender, index: number) {
     // --- the app's own fields ---
     "LOCATION": t.location ?? "",
     "STAGE": BUCKET_META[bucketOf(t)].label,
-    "STATUS": t.statusLabel ?? (t.status ?? ""),
+    "STATUS": statusText(t) ?? "",
     "CONTRACT VALUE": t.contractValue ?? "",
+    "ACTUAL VALUE": t.actualValue ?? "",
     "VAR.(%)": t.variancePct ?? "",
     "EMD STATE": t.emdState ?? "",
     "EMD PAID ON": t.emdPaidOn ?? "",

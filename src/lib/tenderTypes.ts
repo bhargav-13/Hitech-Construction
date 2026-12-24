@@ -15,11 +15,16 @@ export type TenderStage = "SORTING" | "RESEARCH" | "APPLIED" | "WON" | "LOST";
 
 /** Sub-status once a tender has been applied to. Decoded from the workbook's STATUS column. */
 export type TenderStatus =
+  /** Bid submitted, nothing heard yet — the default on moving to Applied. */
+  | "CURRENT_APPLIED"
   | "SUBMITTED"
   | "TECH_OPENED"
   | "TECH_QUALIFIED"
   | "TECH_DISQUALIFIED"
+  /** Awarded and running — shown as "Work on Hand", the default on moving to Won. */
   | "WON"
+  /** Awarded, but the work is on hold. */
+  | "HOLD"
   | "LOST"
   | "RETENDERED"
   | "CANCELLED"
@@ -55,6 +60,8 @@ export type TenderPriority = "HIGH" | "MEDIUM" | "LOW";
 
 export interface Tender {
   id: string;
+  /** When the record was added — set by the server. */
+  createdAt?: string | null;
   source: TenderSource;
   stage: TenderStage;
   status?: TenderStatus | null;
@@ -71,6 +78,8 @@ export interface Tender {
   contractValue?: number | null;
   /** Bid variance vs estimate, %. */
   variancePct?: number | null;
+  /** What the finished job really came to; see {@link contractValueOf}. */
+  actualValue?: number | null;
 
   duration?: string | null;
   /** Parsed from `duration` ("9 months" → 9) so completion dates can be derived. */
@@ -381,6 +390,7 @@ export type TenderBucket =
   | "UNDER_REVIEW"
   | "CANCELLED_RETENDERED"
   | "WON"
+  | "HOLD"
   | "COMPLETED"
   | "LOST";
 
@@ -391,6 +401,7 @@ export const BUCKET_ORDER: TenderBucket[] = [
   "UNDER_REVIEW",
   "CANCELLED_RETENDERED",
   "WON",
+  "HOLD",
   "COMPLETED",
   "LOST",
 ];
@@ -398,10 +409,13 @@ export const BUCKET_ORDER: TenderBucket[] = [
 export const BUCKET_META: Record<TenderBucket, { label: string; bar: string; chip: string }> = {
   SHORTLISTED: { label: "Shortlisted", bar: "bg-slate-400", chip: "bg-slate-100 text-slate-600 ring-slate-500/20" },
   UNDER_RESEARCH: { label: "Under Research", bar: "bg-blue-500", chip: "bg-blue-50 text-blue-700 ring-blue-600/20" },
-  APPLIED: { label: "Applied", bar: "bg-amber-500", chip: "bg-amber-50 text-amber-700 ring-amber-600/20" },
+  // Applied with no word from the department yet. The dashboard adds this and Under Review into "Applied".
+  APPLIED: { label: "Current Applied", bar: "bg-amber-500", chip: "bg-amber-50 text-amber-700 ring-amber-600/20" },
   UNDER_REVIEW: { label: "Under Review", bar: "bg-sky-500", chip: "bg-sky-50 text-sky-700 ring-sky-600/20" },
   CANCELLED_RETENDERED: { label: "Cancelled / Retendered", bar: "bg-gray-400", chip: "bg-gray-100 text-gray-600 ring-gray-500/20" },
-  WON: { label: "Won", bar: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  // The dashboard adds Work on Hand and Hold into "Won".
+  WON: { label: "Work on Hand", bar: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  HOLD: { label: "Hold", bar: "bg-orange-400", chip: "bg-orange-50 text-orange-700 ring-orange-600/20" },
   COMPLETED: { label: "Completed", bar: "bg-teal-500", chip: "bg-teal-50 text-teal-700 ring-teal-600/20" },
   LOST: { label: "Lost", bar: "bg-rose-500", chip: "bg-rose-50 text-rose-700 ring-rose-600/20" },
 };
@@ -417,16 +431,45 @@ export const STAGE_META: Record<TenderStage, { label: string; dot: string; chip:
 };
 
 export const STATUS_META: Record<TenderStatus, { label: string; chip: string }> = {
+  CURRENT_APPLIED: { label: "Current Applied", chip: "bg-amber-50 text-amber-700 ring-amber-600/20" },
   SUBMITTED: { label: "Submitted / Under Review", chip: "bg-sky-50 text-sky-700 ring-sky-600/20" },
   TECH_OPENED: { label: "Technical Opened", chip: "bg-indigo-50 text-indigo-700 ring-indigo-600/20" },
   TECH_QUALIFIED: { label: "Technically Qualified", chip: "bg-violet-50 text-violet-700 ring-violet-600/20" },
   TECH_DISQUALIFIED: { label: "Technically Disqualified", chip: "bg-rose-50 text-rose-700 ring-rose-600/20" },
-  WON: { label: "Awarded (Win)", chip: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  WON: { label: "Work on Hand", chip: "bg-emerald-50 text-emerald-700 ring-emerald-600/20" },
+  HOLD: { label: "Hold", chip: "bg-orange-50 text-orange-700 ring-orange-600/20" },
   LOST: { label: "Lost", chip: "bg-rose-50 text-rose-700 ring-rose-600/20" },
   RETENDERED: { label: "Retendered", chip: "bg-amber-50 text-amber-700 ring-amber-600/20" },
   CANCELLED: { label: "Cancelled", chip: "bg-gray-100 text-gray-600 ring-gray-500/20" },
   COMPLETED: { label: "Completed", chip: "bg-teal-50 text-teal-700 ring-teal-600/20" },
 };
+
+/** The status to show: a tender that was never given one takes its stage's default. */
+export const shownStatus = (t: Pick<Tender, "stage" | "status">): TenderStatus | null =>
+  t.status ?? (t.stage === "APPLIED" ? "CURRENT_APPLIED" : t.stage === "WON" ? "WON" : null);
+
+/**
+ * The wording for a tender's status. The workbook's own label is kept only where it says more than
+ * ours ("Technical Not Opened"); one that names another status is left over from before a change.
+ */
+export function statusText(t: Pick<Tender, "stage" | "status" | "statusLabel">): string | null {
+  const status = shownStatus(t);
+  if (!status) return null;
+  const own = t.statusLabel?.trim().toLowerCase();
+  const taken = own === "awarded (win)" || Object.values(STATUS_META).some((m) => m.label.toLowerCase() === own);
+  return own && !taken ? t.statusLabel! : STATUS_META[status].label;
+}
+
+/**
+ * The contract value to show and add up. A finished job often comes to less than was contracted, so
+ * once a completed tender has an actual value, that stands in for the contract value everywhere.
+ */
+export const contractValueOf = (t: Pick<Tender, "status" | "contractValue" | "actualValue">): number | null =>
+  (t.status === "COMPLETED" && t.actualValue ? t.actualValue : t.contractValue) ?? null;
+
+/** The department has the bid and is working through it. */
+export const isUnderReview = (status?: TenderStatus | null): boolean =>
+  status === "SUBMITTED" || status === "TECH_OPENED" || status === "TECH_QUALIFIED";
 
 export const SOURCE_META: Record<TenderSource, { label: string; chip: string }> = {
   PORTAL: { label: "Portal", chip: "bg-cyan-50 text-brand-accent ring-cyan-600/20" },

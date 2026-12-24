@@ -162,8 +162,13 @@ export interface MaterialRate {
 
 export const listMaterialRatesApi = () => apiRequest<MaterialRate[]>(`/api/v1/tenders/material-rates`);
 
-export async function updateTenderApi(id: string, patch: Partial<Tender>): Promise<Tender> {
-  const dto = await apiRequest<TenderApiResponse>(`/api/v1/tenders/${numId(id)}`, { method: "PUT", body: tenderToApi(patch) });
+/**
+ * Save a tender's details. The server leaves alone any field sent as null, so the ones the user
+ * emptied have to be named in `clear`; without it the old value came back on the next load.
+ */
+export async function updateTenderApi(id: string, patch: Partial<Tender>, clear: string[] = []): Promise<Tender> {
+  const qs = clear.length ? `?clear=${clear.join(",")}` : "";
+  const dto = await apiRequest<TenderApiResponse>(`/api/v1/tenders/${numId(id)}${qs}`, { method: "PUT", body: tenderToApi(patch) });
   return tenderFromApi(dto);
 }
 

@@ -56,10 +56,22 @@ function persistSteps(get: () => { backend: boolean; milestoneSteps: TrackerStep
 }
 
 /** Push the current state of a record to the backend (best-effort). No-op in local/offline mode. */
-const persistTender = (get: () => TenderState, id: string) => {
+/** The last save still on its way for each tender, so writes to one tender reach the server in order. */
+const savingTender = new Map<string, Promise<unknown>>();
+
+/** Save a tender. `before` is how it was before the edit; anything emptied since then is cleared on the server. */
+const persistTender = (get: () => TenderState, id: string, before?: Tender) => {
   if (!get().backend) return;
   const t = get().tenders.find((x) => x.id === id);
-  if (t) updateTenderApi(id, t).catch(warn("Tender update failed to sync"));
+  if (!t) return;
+  const clear = before ? (Object.keys(before) as (keyof Tender)[]).filter((k) => before[k] != null && t[k] == null) : [];
+  const save = (savingTender.get(id) ?? Promise.resolve())
+    .then(() => updateTenderApi(id, t, clear))
+    .catch(warn("Tender update failed to sync"))
+    .finally(() => {
+      if (savingTender.get(id) === save) savingTender.delete(id);
+    });
+  savingTender.set(id, save);
 };
 const persistMilestone = (get: () => TenderState, id: string) => {
   if (!get().backend) return;
@@ -186,6 +198,7 @@ interface TenderState {
 }
 
 const STATUS_TO_STAGE: Record<TenderStatus, TenderStage> = {
+  CURRENT_APPLIED: "APPLIED",
   SUBMITTED: "APPLIED",
   TECH_OPENED: "APPLIED",
   TECH_QUALIFIED: "APPLIED",
@@ -194,6 +207,7 @@ const STATUS_TO_STAGE: Record<TenderStatus, TenderStage> = {
   LOST: "LOST",
   CANCELLED: "LOST",
   WON: "WON",
+  HOLD: "WON",
   COMPLETED: "WON",
 };
 
@@ -245,14 +259,16 @@ async function moveStage(
   }
 
   if (patch && Object.keys(patch).length > 0) {
+    const before = new Map(get().tenders.filter((t) => idSet.has(t.id)).map((t) => [t.id, t]));
     set((s) => ({ tenders: s.tenders.map((t) => (idSet.has(t.id) ? { ...t, ...patch } : t)) }));
-    ids.forEach((id) => persistTender(get, id));
+    ids.forEach((id) => persistTender(get, id, before.get(id)));
   }
 
   let message: string | null = null;
   let failures = 0;
   for (const id of ids) {
     try {
+      await savingTender.get(id);
       const updated = await changeTenderStageApi(id, stage, status ?? null);
       set((s) => ({ tenders: s.tenders.map((t) => (t.id === id ? { ...t, ...updated } : t)) }));
       message = stageOutcomeMessage(updated) ?? message;
@@ -372,7 +388,7 @@ export const useTenderStore = create<TenderState>()(
           nameOfWork: t.nameOfWork ?? null,
           clientName: t.department ?? null,
           location: t.location ?? null,
-          contractValue: t.contractValue ?? t.estimatedCost ?? null,
+          contractValue: t.contractValue || t.estimatedCost || null,
           workOrderDate,
           completionPeriod: t.duration ?? null,
           completionDate: t.durationMonths != null ? taddMonths(workOrderDate, t.durationMonths) : null,
@@ -409,11 +425,12 @@ export const useTenderStore = create<TenderState>()(
       },
 
       updateTender: (id, patch) => {
+        const before = get().tenders.find((t) => t.id === id);
         set((s) => ({
           lastUndo: snapshot(s.tenders, new Set([id]), "Edit"),
           tenders: s.tenders.map((t) => (t.id === id ? { ...t, ...patch } : t)),
         }));
-        persistTender(get, id);
+        persistTender(get, id, before);
       },
 
       removeTender: (id) => {

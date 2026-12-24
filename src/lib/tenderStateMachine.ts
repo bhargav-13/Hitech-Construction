@@ -33,7 +33,7 @@ export type TransitionTone = "primary" | "danger" | "default";
 export interface TenderTransition {
   /** Destination stage. */
   to: TenderStage;
-  /** Optional applied-stage status to stamp on arrival (e.g. moving to APPLIED sets SUBMITTED). */
+  /** Optional applied-stage status to stamp on arrival (e.g. moving to APPLIED sets CURRENT_APPLIED). */
   status?: TenderStatus;
   /** Button label shown to the user. */
   label: string;
@@ -66,7 +66,7 @@ export const TENDER_STATES: TenderStateDef[] = [
     label: "Research",
     description: "Deep-dive to decide whether to bid.",
     transitions: [
-      { to: "APPLIED", status: "SUBMITTED", label: "Apply (bid)", tone: "primary" },
+      { to: "APPLIED", status: "CURRENT_APPLIED", label: "Apply (bid)", tone: "primary" },
       { to: "LOST", status: "LOST", label: "Closed / Lost", tone: "danger" },
       { to: "SORTING", label: "Back to Sorting" },
     ],

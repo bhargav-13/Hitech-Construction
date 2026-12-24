@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Award, CalendarClock, ExternalLink, FileText, Landmark, ShieldCheck } from "lucide-react";
 import { Spinner } from "@/components/Spinner";
 import { listTendersForProject } from "@/lib/tenderApi";
-import type { Tender } from "@/lib/tenderTypes";
+import { contractValueOf, type Tender } from "@/lib/tenderTypes";
 import { inr } from "@/lib/format";
 import { useProjectAccess } from "@/lib/projectAccess";
 
@@ -101,7 +101,7 @@ export function ProjectTender({ projectId }: { projectId: number }) {
 
           <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 text-sm md:grid-cols-4">
             {seesSale && (
-              <Field icon={<Award size={13} />} label="Contract value" value={t.contractValue != null ? inr(t.contractValue) : "—"} strong />
+              <Field icon={<Award size={13} />} label="Contract value" value={contractValueOf(t) != null ? inr(contractValueOf(t)!) : "—"} strong />
             )}
             {seesCost && (
               <Field icon={<FileText size={13} />} label="Estimated cost" value={t.estimatedCost != null ? inr(t.estimatedCost) : "—"} />

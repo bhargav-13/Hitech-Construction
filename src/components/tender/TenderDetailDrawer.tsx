@@ -8,6 +8,7 @@ import type { Tender, TenderAttachment, TenderStage, TenderStatus } from "@/lib/
 import {
   STAGE_META,
   STATUS_META,
+  shownStatus,
   SOURCE_META,
   EMD_MODE_META,
   EMD_STATE_META,
@@ -26,6 +27,8 @@ import { TenderActivity } from "@/components/tender/TenderActivity";
 import { ApprovalTrail, ApprovalProgressPill } from "@/components/approval/ApprovalTrail";
 import {
   DEADLINE_TONE_CLASS,
+  DUE_TONE_CLASS,
+  dueTone,
   deadlineLabel,
   deadlineTone,
   FOLLOWUP_TONE_CLASS,
@@ -75,6 +78,7 @@ export function TenderDetailDrawer({
   // Read the live record so the flow + buttons update in place after a transition.
   const live = useTenderStore((s) => s.tenders.find((x) => x.id === tender.id)) ?? tender;
   const t = live;
+  const shown = shownStatus(t);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -148,7 +152,7 @@ export function TenderDetailDrawer({
           <div className="flex flex-wrap items-center gap-2">
             <Chip className={SOURCE_META[t.source].chip}>{SOURCE_META[t.source].label}</Chip>
             <Chip className={STAGE_META[t.stage].chip}>{STAGE_META[t.stage].label}</Chip>
-            {t.status && <Chip className={STATUS_META[t.status].chip}>{STATUS_META[t.status].label}</Chip>}
+            {shown && <Chip className={STATUS_META[shown].chip}>{STATUS_META[shown].label}</Chip>}
             {t.priority && <Chip className={PRIORITY_META[t.priority].chip}>{PRIORITY_META[t.priority].label} priority</Chip>}
             {t.projectId != null &&
               (t.projectId > 0 ? (
@@ -189,7 +193,7 @@ export function TenderDetailDrawer({
 
         {/* Where it is in the flow */}
         <div className="rounded-xl border border-gray-100 bg-gray-50/60 p-3">
-          <TenderFlow stage={t.stage} projectId={t.projectId} />
+          <TenderFlow stage={t.stage} status={t.status} projectId={t.projectId} />
           <p className="mt-2 text-xs text-gray-500">{stateOf(t.stage)?.description}</p>
         </div>
 
@@ -308,6 +312,7 @@ export function TenderDetailDrawer({
           <SheetField label="Estimated Cost">{tmoney(t.estimatedCost)}</SheetField>
           <SheetField label="Contract Value"><ContractBreakup t={t} /></SheetField>
           <SheetField label="Variance %">{t.variancePct == null ? "—" : `${t.variancePct.toFixed(2)}%`}</SheetField>
+          <SheetField label="Actual Value">{tmoney(t.actualValue)}</SheetField>
           <SheetField label="Fee">{tmoney(t.fee)}</SheetField>
           <SheetField label="GST">{tval(t.gst)}</SheetField>
           <SheetField label="Deposit Details">{tval(t.depositDetails)}</SheetField>
@@ -387,7 +392,16 @@ export function TenderDetailDrawer({
         </SheetSection>
 
         <SheetSection id="schedule" title="Schedule">
-          <SheetField label="Deadline">{tdate(t.deadline)}</SheetField>
+          <SheetField label="Deadline">
+            {/* Coloured only while there is still a bid to put in; a decided tender's deadline is history. */}
+            {t.stage === "SORTING" || t.stage === "RESEARCH" ? (
+              <span className={`text-xs ${DUE_TONE_CLASS[dueTone(t.deadline)]}`} title={dueHint(t.deadline)}>
+                {tdate(t.deadline)}
+              </span>
+            ) : (
+              tdate(t.deadline)
+            )}
+          </SheetField>
           <SheetField label="Next Follow Up">
             <FollowUpBadge value={t.nextFollowUp} />
           </SheetField>
@@ -460,7 +474,7 @@ export function TenderDetailDrawer({
 
         <SheetSection id="location" title="Location">
           <SheetField label="Location" wide>{tval(t.location)}</SheetField>
-          <SheetField label="Office Address" wide>{tval(t.officeAddress)}</SheetField>
+          <SheetField label="Office Address" wide><span className="whitespace-pre-line">{tval(t.officeAddress)}</span></SheetField>
         </SheetSection>
 
         {/* Attachments */}
@@ -628,7 +642,9 @@ export function ContractBreakup({ t }: { t: Tender }) {
           ["TOTAL", inrNumber(calc.total)],
         ]
       : [];
-  if (lines.length === 0) return <>{tmoney(t.contractValue)}</>;
+  // A contract value typed by hand no longer matches the formula, so only the figure is shown.
+  const typed = !t.contractBreakup && calc && t.contractValue != null && Math.abs(calc.total - t.contractValue) > 1;
+  if (lines.length === 0 || typed) return <>{tmoney(t.contractValue)}</>;
   return (
     <div className="inline-grid grid-cols-[auto_auto] gap-x-3">
       {lines.map(([label, value]) => {

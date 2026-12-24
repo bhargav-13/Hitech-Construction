@@ -6,6 +6,7 @@ import { inr } from "@/lib/format";
 import { analysisTotals, sensitivity } from "@/lib/tenderAnalysisCalc";
 import { useAnalysisStore } from "@/lib/tenderAnalysisStore";
 import { useTenderStore } from "@/lib/tenderStore";
+import { contractValueOf } from "@/lib/tenderTypes";
 import type { HealthBand, TenderAnalysis } from "@/lib/tenderAnalysisTypes";
 
 /**
@@ -229,7 +230,7 @@ function DepartmentHistory({ analysis }: { analysis: TenderAnalysis }) {
       )
       .map((t) => {
         // The winning price, whoever won it: our contract value if we took it, the L1 value if not.
-        const winning = t.stage === "WON" ? (t.contractValue ?? t.estimatedCost!) : (t.l1Value ?? null);
+        const winning = t.stage === "WON" ? (contractValueOf(t) || t.estimatedCost!) : (t.l1Value ?? null);
         const discount = winning == null ? null : (1 - winning / t.estimatedCost!) * 100;
         return { t, discount };
       })

@@ -25,6 +25,13 @@ const KIND_DOT: Record<DeadlineKind, string> = {
   opening: "bg-teal-500",
 };
 
+const ALL_KINDS = Object.keys(DEADLINE_KIND_LABEL) as DeadlineKind[];
+
+const chipClass = (on: boolean) =>
+  `flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 ${
+    on ? "border-brand-accent bg-cyan-50 font-medium text-brand-accent" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+  }`;
+
 /**
  * Month view of every dated tender event.
  *
@@ -38,11 +45,10 @@ export default function TenderCalendarPage() {
     const d = today();
     return { year: d.getFullYear(), month: d.getMonth() };
   });
-  const [kinds, setKinds] = useState<Set<DeadlineKind>>(
-    () => new Set(Object.keys(DEADLINE_KIND_LABEL) as DeadlineKind[]),
-  );
+  /** The event types picked; none picked shows everything. */
+  const [kinds, setKinds] = useState<Set<DeadlineKind>>(() => new Set());
 
-  const items = useMemo(() => deadlineItems(tenders).filter((i) => kinds.has(i.kind)), [tenders, kinds]);
+  const items = useMemo(() => deadlineItems(tenders).filter((i) => kinds.size === 0 || kinds.has(i.kind)), [tenders, kinds]);
 
   /** Events keyed by ISO date, for O(1) lookup while painting the grid. */
   const byDate = useMemo(() => {
@@ -114,33 +120,33 @@ export default function TenderCalendarPage() {
           </div>
         </div>
 
-        {/* Event type filters */}
+        {/* Event type filters: click one to see only that; more can be added. "All" goes back. */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {(Object.keys(DEADLINE_KIND_LABEL) as DeadlineKind[]).map((k) => {
-            const on = kinds.has(k);
-            return (
-              <button
-                key={k}
-                onClick={() =>
-                  setKinds((prev) => {
-                    const next = new Set(prev);
-                    if (next.has(k)) next.delete(k);
-                    else next.add(k);
-                    return next;
-                  })
-                }
-                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 ${
-                  on ? "border-gray-300 bg-white text-gray-700" : "border-gray-200 bg-gray-50 text-gray-400"
-                }`}
-              >
-                <span className={`h-2 w-2 rounded-full ${on ? KIND_DOT[k] : "bg-gray-300"}`} />
-                {DEADLINE_KIND_LABEL[k]}
-              </button>
-            );
-          })}
+          <button onClick={() => setKinds(new Set())} aria-pressed={kinds.size === 0} className={chipClass(kinds.size === 0)}>
+            All
+          </button>
+          {ALL_KINDS.map((k) => (
+            <button
+              key={k}
+              aria-pressed={kinds.has(k)}
+              onClick={() =>
+                setKinds((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(k)) next.delete(k);
+                  else next.add(k);
+                  // Every type picked is the same as "All".
+                  return next.size === ALL_KINDS.length ? new Set() : next;
+                })
+              }
+              className={chipClass(kinds.has(k))}
+            >
+              <span className={`h-2 w-2 rounded-full ${KIND_DOT[k]}`} />
+              {DEADLINE_KIND_LABEL[k]}
+            </button>
+          ))}
         </div>
 
-        <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           {/* Month grid */}
           <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
             <div className="grid grid-cols-7 border-b border-gray-100 bg-gray-50 text-center text-[11px] font-medium text-gray-500">

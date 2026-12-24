@@ -28,6 +28,7 @@ import {
   LOSS_REASON_META,
   SOURCE_META,
   STATUS_META,
+  contractValueOf,
   type Tender,
   type TenderBucket,
 } from "@/lib/tenderTypes";
@@ -35,7 +36,7 @@ import { tdate, tmoney, tval } from "@/lib/tenderHelpers";
 import { projectAvatarColor } from "@/lib/projectHelpers";
 
 /** Decided tenders — the ones worth keeping as reference for the next bid. */
-const PAST_BUCKETS: TenderBucket[] = ["WON", "COMPLETED", "LOST", "CANCELLED_RETENDERED"];
+const PAST_BUCKETS: TenderBucket[] = ["WON", "HOLD", "COMPLETED", "LOST", "CANCELLED_RETENDERED"];
 
 export function isPastTender(t: Tender): boolean {
   return PAST_BUCKETS.includes(bucketOf(t));
@@ -98,9 +99,9 @@ export function TenderLibrary() {
   }, [past, bucket, dept, search]);
 
   const totals = useMemo(() => {
-    const won = filtered.filter((t) => ["WON", "COMPLETED"].includes(bucketOf(t)));
+    const won = filtered.filter((t) => ["WON", "HOLD", "COMPLETED"].includes(bucketOf(t)));
     return {
-      wonValue: won.reduce((s, t) => s + (t.contractValue ?? t.estimatedCost ?? 0), 0),
+      wonValue: won.reduce((s, t) => s + (contractValueOf(t) || t.estimatedCost || 0), 0),
       wonCount: won.length,
     };
   }, [filtered]);
@@ -206,7 +207,7 @@ export function TenderLibrary() {
                       {tval(t.department)}
                     </td>
                     <td className="px-4 py-2.5 text-right whitespace-nowrap text-gray-600">{tmoney(t.estimatedCost)}</td>
-                    <td className="px-4 py-2.5 text-right whitespace-nowrap text-gray-800">{tmoney(t.contractValue)}</td>
+                    <td className="px-4 py-2.5 text-right whitespace-nowrap text-gray-800">{tmoney(contractValueOf(t))}</td>
                     <td className="px-4 py-2.5">
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ring-1 ring-inset ${BUCKET_META[b].chip}`}>
                         {BUCKET_META[b].label}
@@ -308,7 +309,7 @@ function TenderProfileDrawer({ tender: t, onClose, onEdit }: { tender: Tender; o
         <Section title="Commercials" icon={Banknote}>
           <FieldGrid>
             <Field label="Estimated cost" value={tmoney(t.estimatedCost)} />
-            <Field label="Contract value" value={tmoney(t.contractValue)} />
+            <Field label="Contract value" value={tmoney(contractValueOf(t))} />
             <Field label="Variance" value={variance} />
             <Field label="Fee" value={tmoney(t.fee)} />
             <Field label="GST" value={tval(t.gst)} />

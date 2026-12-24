@@ -5,7 +5,7 @@ import { FolderKanban } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
 import { useProjects } from "@/lib/useProjects";
 import { bucketOf, isEmdBlocked, needsEmdAhead } from "@/lib/tenderMetrics";
-import { BUCKET_META } from "@/lib/tenderTypes";
+import { BUCKET_META, contractValueOf } from "@/lib/tenderTypes";
 import type { EmdMode, SecurityType, Tender, TenderBucket } from "@/lib/tenderTypes";
 import { SECURITY_DUE_TONE_CLASS, additionalSecuritiesOf, additionalTypeLabel, dueHint, securityDueTone, tdate } from "@/lib/tenderHelpers";
 import { inr } from "@/lib/format";
@@ -45,7 +45,13 @@ export function TenderDrillDrawer({ drill, onClose }: { drill: Drill; onClose: (
     id == null ? null : (projects.find((p) => p.id === String(id))?.name ?? `Project #${id}`);
   const showAmount = !!drill.amountLabel;
   const total = drill.rows.reduce((s, r) => s + (r.amount ?? 0), 0);
-  const rows = showAmount ? [...drill.rows].sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0)) : drill.rows;
+  // Money lists open with the tender added last. A list with no amounts (the next 14 days) keeps the
+  // order it was given.
+  const rows = showAmount
+    ? [...drill.rows].sort(
+        ({ tender: a }, { tender: b }) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "") || (Number(b.id) || 0) - (Number(a.id) || 0),
+      )
+    : drill.rows;
 
   return (
     <Drawer title={drill.title} onClose={onClose} width="max-w-2xl" guardOnClose={false}>
@@ -89,7 +95,7 @@ export function TenderDrillDrawer({ drill, onClose }: { drill: Drill; onClose: (
                           <FolderKanban size={11} /> {project}
                         </Link>
                       ) : (
-                        <span className="text-gray-400">{bucket === "WON" || bucket === "COMPLETED" ? "Won — no project yet" : "No project"}</span>
+                        <span className="text-gray-400">{t.stage === "WON" ? "Won — no project yet" : "No project"}</span>
                       )}
                     </div>
                   </div>
@@ -148,8 +154,8 @@ export function bgChargeRows(tenders: Tender[]): DrillRow[] {
   return tenders.filter((t) => (t.bgCharges ?? 0) > 0).map((t) => ({ tender: t, amount: t.bgCharges ?? 0 }));
 }
 
-export function feeRows(tenders: Tender[], bucket: TenderBucket): DrillRow[] {
-  return tenders.filter((t) => bucketOf(t) === bucket && (t.fee ?? 0) > 0).map((t) => ({ tender: t, amount: t.fee ?? 0 }));
+export function feeRows(tenders: Tender[], buckets: TenderBucket[]): DrillRow[] {
+  return tenders.filter((t) => buckets.includes(bucketOf(t)) && (t.fee ?? 0) > 0).map((t) => ({ tender: t, amount: t.fee ?? 0 }));
 }
 
 /** EMD blocked + security held, one row per tender. */
@@ -165,5 +171,5 @@ export function moneyBlockedRows(tenders: Tender[]): DrillRow[] {
 export function bucketTenderRows(tenders: Tender[], buckets: TenderBucket[], amount: "contract" | "estimated" = "estimated"): DrillRow[] {
   return tenders
     .filter((t) => buckets.includes(bucketOf(t)))
-    .map((t) => ({ tender: t, amount: amount === "contract" ? (t.contractValue ?? 0) : (t.estimatedCost ?? 0) }));
+    .map((t) => ({ tender: t, amount: amount === "contract" ? (contractValueOf(t) ?? 0) : (t.estimatedCost ?? 0) }));
 }

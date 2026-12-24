@@ -27,7 +27,7 @@ import type { PayrollProfileResponse } from "@/lib/api";
 import { PARTY_TYPE_STYLE, type LibraryParty } from "@/lib/libraryTypes";
 import { useTenderStore } from "@/lib/tenderStore";
 import { bucketOf } from "@/lib/tenderMetrics";
-import { BUCKET_META, type Tender } from "@/lib/tenderTypes";
+import { BUCKET_META, contractValueOf, type Tender } from "@/lib/tenderTypes";
 import { tmoney, tval } from "@/lib/tenderHelpers";
 import { useCan } from "@/lib/permissions";
 
@@ -306,7 +306,7 @@ function TenderHistory({ tenders, partyName }: { tenders: Tender[]; partyName: s
                 {asCompetitor ? " · beat us as L1" : ""}
               </div>
             </div>
-            <span className="text-sm whitespace-nowrap text-gray-600">{tmoney(t.contractValue ?? t.estimatedCost)}</span>
+            <span className="text-sm whitespace-nowrap text-gray-600">{tmoney(contractValueOf(t) || t.estimatedCost)}</span>
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ring-1 ring-inset ${BUCKET_META[b].chip}`}>
               {BUCKET_META[b].label}
             </span>

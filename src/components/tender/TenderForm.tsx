@@ -30,7 +30,7 @@ import {
   type TenderStatus,
 } from "@/lib/tenderTypes";
 import type { AdditionalSecurity, TenderCustomField } from "@/lib/tenderTypes";
-import { additionalSecuritiesOf, additionalTypeLabel, contractCalc, dueHint, parseDurationMonths, parseValidityDays, parseLooseDate, securityDueTone } from "@/lib/tenderHelpers";
+import { additionalSecuritiesOf, additionalTypeLabel, contractCalc, dueHint, dueTone, type DueTone, parseDurationMonths, parseValidityDays, parseLooseDate, securityDueTone } from "@/lib/tenderHelpers";
 import { transitionsFor } from "@/lib/tenderStateMachine";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -151,7 +151,7 @@ function instrumentNoPlaceholder(mode: EmdMode | null | undefined): string {
 
 /** Default applied-stage status for a stage, so a directly-created WON/LOST/APPLIED tender is consistent. */
 function defaultStatus(stage: TenderStage): TenderStatus | null {
-  if (stage === "APPLIED") return "SUBMITTED";
+  if (stage === "APPLIED") return "CURRENT_APPLIED";
   if (stage === "WON") return "WON";
   if (stage === "LOST") return "LOST";
   return null;
@@ -206,7 +206,9 @@ export function TenderForm({
     setF((prev) => {
       const next = { ...prev, ...patch };
       const calc = contractCalc(next.estimatedCost, next.variancePct);
-      return calc ? { ...next, contractValue: Math.round(calc.total * 100) / 100, contractBreakup: "" } : next;
+      if (calc) return { ...next, contractValue: Math.round(calc.total * 100) / 100, contractBreakup: "" };
+      // No variance means no bid worked out yet, so there is no contract value either (client's rule).
+      return "variancePct" in patch && !patch.variancePct ? { ...next, contractValue: 0, contractBreakup: "" } : next;
     });
 
   // --- User-defined custom fields (add/remove freely) ---
@@ -233,6 +235,8 @@ export function TenderForm({
     const allowed = new Set<TenderStage>([tender.stage, ...transitionsFor(tender.stage).map((t) => t.to)]);
     return STAGE_OPTIONS.filter((o) => allowed.has(o.value));
   }, [tender]);
+  /** The deadline is coloured only while there is still a bid to put in. */
+  const deadlineOpen = stage === "SORTING" || stage === "RESEARCH";
   const isGem = f.source === "GEM";
   const isApplied = stage === "APPLIED" || stage === "WON" || stage === "LOST";
   /**
@@ -394,7 +398,7 @@ export function TenderForm({
 
         {/* Where it is in the flow — the same strip as the tender's page, with the controls under it. */}
         <div className="rounded-xl border border-gray-100 bg-gray-50/60 p-3">
-          <TenderFlow stage={stage} projectId={tender?.projectId} />
+          <TenderFlow stage={stage} status={f.status} projectId={tender?.projectId} />
           <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3.5 @4xl:grid-cols-4">
             <SheetField label="Stage" required>
               <Select
@@ -405,7 +409,7 @@ export function TenderForm({
             </SheetField>
             {isApplied && (
               <SheetField label="Status">
-                <Select value={f.status ?? "SUBMITTED"} onChange={(v) => set({ status: v as TenderStatus })} options={STATUS_OPTIONS} />
+                <Select value={f.status ?? defaultStatus(stage) ?? ""} onChange={(v) => set({ status: v as TenderStatus })} options={STATUS_OPTIONS} />
               </SheetField>
             )}
             <SheetField label="Source">
@@ -431,7 +435,7 @@ export function TenderForm({
             <input type="number" className="input" value={f.estimatedCost ?? ""} onChange={(e) => setBid({ estimatedCost: num(e.target.value) })} />
           </SheetField>
           <SheetField label="Contract Value">
-            <input type="number" className="input" value={f.contractValue ?? ""} onChange={(e) => set({ contractValue: num(e.target.value) })} />
+            <input type="number" className="input" value={f.contractValue ?? ""} onChange={(e) => set({ contractValue: num(e.target.value), contractBreakup: "" })} />
             {/* The Variation / Tender Value / GST / TOTAL lines the tender's page shows. */}
             {(f.contractBreakup || contractCalc(f.estimatedCost, f.variancePct)) && (
               <div className="mt-1.5 text-xs text-gray-500">
@@ -441,6 +445,10 @@ export function TenderForm({
           </SheetField>
           <SheetField label="Variance %">
             <input type="number" className="input" value={f.variancePct ?? ""} onChange={(e) => setBid({ variancePct: num(e.target.value) })} />
+          </SheetField>
+          {/* Sits under Contract Value. Used in its place once the job is completed. */}
+          <SheetField label="Actual Value">
+            <input type="number" className="input" value={f.actualValue ?? ""} onChange={(e) => set({ actualValue: num(e.target.value) })} placeholder="Final value of the finished job" />
           </SheetField>
           <SheetField label="Fee">
             <input type="number" className="input" value={f.fee ?? ""} onChange={(e) => set({ fee: num(e.target.value) })} />
@@ -612,7 +620,14 @@ export function TenderForm({
 
         <SheetSection id="schedule" title="Schedule">
           <SheetField label="Deadline">
-            <DatePicker value={f.deadline ?? ""} onChange={(v) => set({ deadline: v })} />
+            <DatePicker
+              value={f.deadline ?? ""}
+              onChange={(v) => set({ deadline: v })}
+              className={deadlineOpen ? DEADLINE_FIELD_CLASS[dueTone(f.deadline)] : ""}
+            />
+            {deadlineOpen && dueHint(f.deadline) && (
+              <p className={`mt-1 text-[11px] ${DEADLINE_HINT_CLASS[dueTone(f.deadline)]}`}>{dueHint(f.deadline)}</p>
+            )}
           </SheetField>
           <SheetField label="Next Follow Up">
             <DatePicker value={f.nextFollowUp ?? ""} onChange={(v) => set({ nextFollowUp: v })} />
@@ -760,7 +775,16 @@ export function TenderForm({
 
         <SheetSection id="location" title="Location">
           <TextField label="Location" value={f.location} onChange={(v) => set({ location: v })} wide />
-          <TextField label="Office Address" value={f.officeAddress} onChange={(v) => set({ officeAddress: v })} wide />
+          <SheetField label="Office Address" wide>
+            <textarea
+              aria-label="Office Address"
+              className="input field-sizing-content min-h-[96px] resize-y"
+              rows={4}
+              maxLength={1000}
+              value={f.officeAddress ?? ""}
+              onChange={(e) => set({ officeAddress: e.target.value })}
+            />
+          </SheetField>
         </SheetSection>
 
         {/* User-defined custom fields — for the one-off columns no fixed schema should model. */}
@@ -830,6 +854,20 @@ export function TenderForm({
     </Drawer>
   );
 }
+
+/** The Deadline box in the colour of how close it is: red, orange, green. */
+const DEADLINE_FIELD_CLASS: Record<DueTone, string> = {
+  red: "!border-rose-300 !bg-rose-50 [&_span]:!text-rose-700 [&_svg]:!text-rose-600",
+  orange: "!border-orange-300 !bg-orange-50 [&_span]:!text-orange-700 [&_svg]:!text-orange-600",
+  green: "!border-emerald-300 !bg-emerald-50 [&_span]:!text-emerald-700 [&_svg]:!text-emerald-600",
+  none: "",
+};
+const DEADLINE_HINT_CLASS: Record<DueTone, string> = {
+  red: "text-rose-600",
+  orange: "text-orange-600",
+  green: "text-emerald-600",
+  none: "",
+};
 
 /** Under a security due date: how far off it is, in the dashboard's own colours. */
 function DueNote({ value, released }: { value?: string | null; released: boolean }) {

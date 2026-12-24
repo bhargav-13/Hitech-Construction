@@ -14,16 +14,18 @@ import {
 } from "recharts";
 import { TenderShell } from "@/components/tender/TenderShell";
 import { useTenderStore } from "@/lib/tenderStore";
-import { BUCKET_META, EMD_MODE_META, LOSS_REASON_META, SECURITY_TYPE_META } from "@/lib/tenderTypes";
+import { BUCKET_META, EMD_MODE_META, LOSS_REASON_META, SECURITY_TYPE_META, contractValueOf } from "@/lib/tenderTypes";
 import type { EmdMode, SecurityType, Tender, TenderBucket } from "@/lib/tenderTypes";
 import {
   DEADLINE_KIND_LABEL,
   bucketRows,
   competitorRows,
-  currentTenders,
+  APPLIED_BUCKETS,
+  DECIDED_BUCKETS,
+  WON_BUCKETS,
+  dashboardTenders,
   departmentRows,
   exposure,
-  isEmdRecoverable,
   lossBreakdown,
   monthlySubmissions,
   successRate,
@@ -33,7 +35,6 @@ import { DEADLINE_TONE_CLASS, SECURITY_DUE_TONE_CLASS, deadlineLabel, deadlineTo
 import { inr, inrAxis } from "@/lib/format";
 import {
   AlertTriangle,
-  ArrowRight,
   ArrowUpRight,
   CalendarClock,
   IndianRupee,
@@ -41,7 +42,7 @@ import {
   Percent,
   ShieldCheck,
   Trophy,
-  Undo2,
+  Receipt,
   Users,
 } from "lucide-react";
 import { FitText } from "@/components/FitText";
@@ -66,11 +67,12 @@ import { CustomizeWidgetsPanel } from "@/components/CustomizeWidgetsPanel";
 const BUCKET_ROUTE: Record<TenderBucket, string> = {
   SHORTLISTED: "/tender/sorting",
   UNDER_RESEARCH: "/tender/research",
-  APPLIED: "/tender/applied",
-  UNDER_REVIEW: "/tender/applied",
+  APPLIED: "/tender/applied?outcome=APPLIED",
+  UNDER_REVIEW: "/tender/applied?outcome=APPLIED",
   CANCELLED_RETENDERED: "/tender/applied",
   WON: "/tender/applied?outcome=WON",
-  COMPLETED: "/tender/applied?outcome=WON",
+  HOLD: "/tender/applied?outcome=WON",
+  COMPLETED: "/tender/applied?outcome=COMPLETED",
   LOST: "/tender/applied?outcome=LOST",
 };
 
@@ -79,12 +81,10 @@ const TENDER_WIDGETS: WidgetDef[] = [
   { id: "headline", label: "Headline numbers", span: "full" },
   { id: "success", label: "Success rate", span: "full" },
   { id: "status", label: "Status-wise value", span: "half" },
-  { id: "funnel", label: "Funnel", span: "half" },
-  { id: "money", label: "Money blocked", span: "full" },
-  { id: "emd", label: "EMD to recover", span: "full" },
-  { id: "won", label: "Won, not yet handed over", span: "full" },
   { id: "next14", label: "Next 14 days", span: "half" },
-  { id: "monthly", label: "Monthly submissions", span: "half" },
+  { id: "money", label: "Money blocked", span: "full" },
+  { id: "won", label: "Won, not yet handed over", span: "full" },
+  { id: "monthly", label: "Monthly submissions", span: "full" },
   { id: "lose", label: "Why we lose", span: "third" },
   { id: "beats", label: "Who beats us", span: "third" },
   { id: "depts", label: "Departments", span: "third" },
@@ -92,9 +92,9 @@ const TENDER_WIDGETS: WidgetDef[] = [
 
 export default function TenderDashboard() {
   const allTenders = useTenderStore((s) => s.tenders);
-  // Shortlisted tenders past their deadline leave every figure and list below on their own.
-  const tenders = useMemo(() => currentTenders(allTenders), [allTenders]);
-  const lapsed = allTenders.length - tenders.length;
+  // Shortlisted and Research tenders past their deadline leave every figure and list below on their
+  // own — the same rule as the Pipeline board, so the two always show the same count.
+  const tenders = useMemo(() => dashboardTenders(allTenders), [allTenders]);
 
   const rows = useMemo(() => bucketRows(tenders), [tenders]);
   const rate = useMemo(() => successRate(tenders), [tenders]);
@@ -104,27 +104,45 @@ export default function TenderDashboard() {
   const losses = useMemo(() => lossBreakdown(tenders), [tenders]);
   const competitors = useMemo(() => competitorRows(tenders), [tenders]);
   const departments = useMemo(() => departmentRows(tenders), [tenders]);
-  const recoverable = useMemo(
-    () => tenders.filter(isEmdRecoverable).sort((a, b) => (b.emd ?? 0) - (a.emd ?? 0)),
-    [tenders],
-  );
   const awaitingHandover = useMemo(
     () => tenders.filter((t) => t.stage === "WON" && t.projectId == null),
     [tenders],
   );
 
-  const totals = useMemo(
-    () =>
-      rows.reduce(
-        (acc, r) => ({
-          count: acc.count + r.count,
-          estimated: acc.estimated + r.estimated,
-          contract: acc.contract + r.contract,
-        }),
-        { count: 0, estimated: 0, contract: 0 },
-      ),
-    [rows],
-  );
+
+  /**
+   * The rows as shown: "Applied" and "Won" each count every tender in that stage, with its statuses
+   * under it as parts.
+   */
+  const statusRows = useMemo(() => {
+    const groups = [
+      { key: "ALL_APPLIED", label: "Applied", bar: "bg-amber-500", href: BUCKET_ROUTE.APPLIED, buckets: APPLIED_BUCKETS },
+      { key: "ALL_WON", label: "Won", bar: "bg-emerald-500", href: BUCKET_ROUTE.WON, buckets: WON_BUCKETS },
+    ];
+    return rows.flatMap((r) => {
+      const group = groups.find((g) => g.buckets.includes(r.bucket));
+      const row = {
+        key: r.bucket as string,
+        label: BUCKET_META[r.bucket].label,
+        bar: BUCKET_META[r.bucket].bar,
+        href: BUCKET_ROUTE[r.bucket],
+        buckets: [r.bucket],
+        sub: !!group,
+        count: r.count,
+        estimated: r.estimated,
+        contract: r.contract,
+      };
+      if (!group || group.buckets[0] !== r.bucket) return [row];
+      const parts = rows.filter((x) => group.buckets.includes(x.bucket));
+      const sum = (f: "count" | "estimated" | "contract") => parts.reduce((n, x) => n + x[f], 0);
+      return [{ ...group, sub: false, count: sum("count"), estimated: sum("estimated"), contract: sum("contract") }, row];
+    });
+  }, [rows]);
+
+  // A completed job was won first, so "awarded" is always Won + Completed.
+  const contractOf = (b: TenderBucket) => rows.find((r) => r.bucket === b)?.contract ?? 0;
+  const completedValue = contractOf("COMPLETED");
+  const awardedValue = WON_BUCKETS.reduce((n, b) => n + contractOf(b), 0) + completedValue;
 
   const dueToday = upcoming.filter((u) => u.days === 0).length;
 
@@ -146,17 +164,18 @@ export default function TenderDashboard() {
           <StatCard
             label="Success rate"
             value={`${(rate.rate * 100).toFixed(1)}%`}
-            hint={`${rate.won} won ÷ ${rate.contested} contested`}
+            hint={`${rate.awarded} won ÷ ${rate.contested} contested`}
             accent="green"
             icon={Percent}
-            onClick={() => show({ title: "Won tenders", subtitle: "The tenders behind the success rate.", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}
+            onClick={() => show({ title: "Won tenders", subtitle: "The tenders behind the success rate, completed jobs included.", rows: bucketTenderRows(tenders, [...WON_BUCKETS, "COMPLETED"], "contract"), amountLabel: "Contract" })}
           />
           <StatCard
             label="Contract value won"
-            value={inr(rows.find((r) => r.bucket === "WON")?.contract ?? 0)}
+            value={inr(awardedValue)}
+            hint={`${rate.won} won + ${rate.completed} completed`}
             accent="cyan"
             icon={Trophy}
-            onClick={() => show({ title: "Contract value won", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}
+            onClick={() => show({ title: "Contract value won", subtitle: "Won and completed tenders.", rows: bucketTenderRows(tenders, [...WON_BUCKETS, "COMPLETED"], "contract"), amountLabel: "Contract" })}
           />
           <StatCard
             label="Money blocked"
@@ -185,28 +204,28 @@ export default function TenderDashboard() {
         return (
         <Panel
           title="Success rate"
-          subtitle="Matching the workbook's definition, with the alternative shown beside it so no figure is ambiguous."
+          subtitle={`${(rate.rate * 100).toFixed(1)}% — ${rate.awarded} awarded ÷ ${rate.contested} contested. Cancelled and retendered tenders are left out.`}
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <RateBlock
+            <AwardBlock
               label="Awarded"
-              pct={rate.rate}
-              formula={`${rate.won} won ÷ ${rate.contested} contested`}
-              note="The workbook's figure. Completed jobs are counted separately; cancelled and retendered tenders are excluded from the denominator."
+              value={awardedValue}
+              formula={`${rate.awarded} tenders: ${rate.won} won + ${rate.completed} completed`}
+              note="Total contract value of every tender awarded to us, completed jobs included."
               tone="emerald"
-              onClick={() => show({ title: "Awarded", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}
+              onClick={() => show({ title: "Awarded", subtitle: "Won and completed tenders.", rows: bucketTenderRows(tenders, [...WON_BUCKETS, "COMPLETED"], "contract"), amountLabel: "Contract" })}
             />
-            <RateBlock
+            <AwardBlock
               label="Completed"
-              pct={rate.contested ? rate.completed / rate.contested : 0}
-              formula={`${rate.completed} completed ÷ ${rate.contested} contested`}
-              note="Jobs that have been finished, out of the same contested tenders."
+              value={completedValue}
+              formula={`${rate.completed} of the ${rate.awarded} awarded tenders`}
+              note="Total contract value of the jobs that have been finished."
               tone="cyan"
               onClick={() => show({ title: "Completed", rows: bucketTenderRows(tenders, ["COMPLETED"], "contract"), amountLabel: "Contract" })}
             />
           </div>
           <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-gray-500">
-            <Tag onClick={() => show({ title: "Awarded", rows: bucketTenderRows(tenders, ["WON"], "contract"), amountLabel: "Contract" })}>{rate.won} awarded</Tag>
+            <Tag onClick={() => show({ title: "Won", rows: bucketTenderRows(tenders, WON_BUCKETS, "contract"), amountLabel: "Contract" })}>{rate.won} won</Tag>
             <Tag onClick={() => show({ title: "Completed", rows: bucketTenderRows(tenders, ["COMPLETED"], "contract"), amountLabel: "Contract" })}>{rate.completed} completed</Tag>
             <Tag onClick={() => show({ title: "Lost", rows: bucketTenderRows(tenders, ["LOST"]), amountLabel: "Estimated" })}>{rate.lost} lost</Tag>
             <Tag onClick={() => show({ title: "Cancelled / retendered", rows: bucketTenderRows(tenders, ["CANCELLED_RETENDERED"]), amountLabel: "Estimated" })}>
@@ -229,20 +248,20 @@ export default function TenderDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((r) => (
-                  <tr key={r.bucket} className="border-b border-gray-50 last:border-b-0">
+                {statusRows.map((r) => (
+                  <tr key={r.key} className="border-b border-gray-50 last:border-b-0">
                     <td className="py-2 pr-2">
-                      <Link href={BUCKET_ROUTE[r.bucket]} className="inline-flex items-center gap-1.5 text-gray-700 hover:text-brand-accent">
-                        <span className={`h-2 w-2 shrink-0 rounded-full ${BUCKET_META[r.bucket].bar}`} />
-                        {BUCKET_META[r.bucket].label}
+                      <Link href={r.href} className={`inline-flex items-center gap-1.5 hover:text-brand-accent ${r.sub ? "pl-5 text-[13px] text-gray-500" : "text-gray-700"}`}>
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${r.bar}`} />
+                        {r.label}
                       </Link>
                     </td>
                     <td className="py-2 px-2 text-right tabular-nums text-gray-700">
-                      <NumButton onClick={() => show({ title: BUCKET_META[r.bucket].label, rows: bucketTenderRows(tenders, [r.bucket]), amountLabel: "Estimated" })}>{r.count}</NumButton>
+                      <NumButton onClick={() => show({ title: r.label, rows: bucketTenderRows(tenders, r.buckets), amountLabel: "Estimated" })}>{r.count}</NumButton>
                     </td>
                     <td className="py-2 px-2 text-right tabular-nums text-gray-600">
                       {r.estimated ? (
-                        <NumButton onClick={() => show({ title: `${BUCKET_META[r.bucket].label} — estimated`, rows: bucketTenderRows(tenders, [r.bucket]), amountLabel: "Estimated" })}>
+                        <NumButton onClick={() => show({ title: `${r.label} — estimated`, rows: bucketTenderRows(tenders, r.buckets), amountLabel: "Estimated" })}>
                           {inr(r.estimated)}
                         </NumButton>
                       ) : (
@@ -251,7 +270,7 @@ export default function TenderDashboard() {
                     </td>
                     <td className="py-2 pl-2 text-right tabular-nums text-gray-600">
                       {r.contract ? (
-                        <NumButton onClick={() => show({ title: `${BUCKET_META[r.bucket].label} — contract`, rows: bucketTenderRows(tenders, [r.bucket], "contract"), amountLabel: "Contract" })}>
+                        <NumButton onClick={() => show({ title: `${r.label} — contract`, rows: bucketTenderRows(tenders, r.buckets, "contract"), amountLabel: "Contract" })}>
                           {inr(r.contract)}
                         </NumButton>
                       ) : (
@@ -260,42 +279,8 @@ export default function TenderDashboard() {
                     </td>
                   </tr>
                 ))}
-                <tr className="border-t border-gray-200 font-semibold text-gray-800">
-                  <td className="py-2 pr-2">Total</td>
-                  <td className="py-2 px-2 text-right tabular-nums">{totals.count}</td>
-                  <td className="py-2 px-2 text-right tabular-nums">{inr(totals.estimated)}</td>
-                  <td className="py-2 pl-2 text-right tabular-nums">{inr(totals.contract)}</td>
-                </tr>
               </tbody>
             </table>
-          </div>
-        </Panel>
-        );
-      case "funnel":
-        return (
-        <Panel title="Funnel" subtitle="Where every tender currently sits.">
-          <div className="space-y-1.5">
-            {rows.map((r) => {
-              const max = Math.max(1, ...rows.map((x) => x.count));
-              const pct = Math.round((r.count / max) * 100);
-              return (
-                <Link
-                  key={r.bucket}
-                  href={BUCKET_ROUTE[r.bucket]}
-                  className="flex items-center gap-3 rounded-md py-0.5 hover:bg-gray-50"
-                >
-                  <div className="w-40 shrink-0 truncate text-[13px] text-gray-600">{BUCKET_META[r.bucket].label}</div>
-                  <div className="relative h-6 flex-1 overflow-hidden rounded-md bg-gray-100">
-                    <div
-                      className={`h-full ${BUCKET_META[r.bucket].bar} opacity-80 transition-all duration-300`}
-                      style={{ width: `${Math.max(pct, r.count ? 3 : 0)}%` }}
-                    />
-                    <span className="absolute inset-y-0 left-2 flex items-center text-xs font-medium text-gray-700">{r.count}</span>
-                  </div>
-                  <ArrowRight size={13} className="shrink-0 text-gray-300" />
-                </Link>
-              );
-            })}
           </div>
         </Panel>
         );
@@ -305,7 +290,7 @@ export default function TenderDashboard() {
           title="Money blocked"
           subtitle="Working capital tied up in EMDs and security deposits — the reason this desk exists."
         >
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
             <MoneyCard
               label="EMD blocked"
               value={money.emdBlocked}
@@ -337,6 +322,14 @@ export default function TenderDashboard() {
               tone="gray"
               hint="Cost of carrying bank guarantees — an expense, not blocked capital."
               onClick={() => show({ title: "BG charges", rows: bgChargeRows(tenders), amountLabel: "Charges" })}
+            />
+            <MoneyCard
+              label="Tender expense"
+              value={DECIDED_BUCKETS.reduce((n, b) => n + money.feeByBucket[b], 0)}
+              icon={Receipt}
+              tone="gray"
+              hint="Tender fees on won, completed, lost and cancelled / retendered tenders."
+              onClick={() => show({ title: "Tender expense", subtitle: "Tender fees on won, completed, lost and cancelled / retendered tenders.", rows: feeRows(tenders, DECIDED_BUCKETS), amountLabel: "Fee" })}
             />
           </div>
 
@@ -381,49 +374,12 @@ export default function TenderDashboard() {
                 .map(([bucket, value]) => ({
                   label: BUCKET_META[bucket as TenderBucket].label,
                   value,
-                  onClick: () => show({ title: `Tender fee — ${BUCKET_META[bucket as TenderBucket].label}`, rows: feeRows(tenders, bucket as TenderBucket), amountLabel: "Fee" }),
+                  onClick: () => show({ title: `Tender fee — ${BUCKET_META[bucket as TenderBucket].label}`, rows: feeRows(tenders, [bucket as TenderBucket]), amountLabel: "Fee" }),
                 }))
                 .filter((r) => r.value > 0)}
               total={money.feeSpent + money.feePipeline}
             />
           </div>
-        </Panel>
-        );
-      case "emd":
-        // Only when there is something to show; hidden otherwise, as before.
-        if (!(recoverable.length > 0)) return null;
-        return (
-        <Panel
-          title="EMD to recover"
-          subtitle="The part of the blocked EMD that sits on tenders already lost or cancelled, with no refund recorded. Mark it released once the money is back."
-          accent="rose"
-        >
-          <div className="mb-3 flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700 ring-1 ring-inset ring-rose-600/20">
-            <Undo2 size={15} />
-            <span>
-              <strong>{inr(money.emdRecoverable)}</strong> across {recoverable.length} tenders is refundable and unaccounted for.
-            </span>
-          </div>
-          <ul className="divide-y divide-gray-50">
-            {recoverable.slice(0, 6).map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-3 py-2">
-                <Link href={`/tender/applied?open=${t.id}`} className="min-w-0 flex-1 hover:text-brand-accent">
-                  <div className="truncate text-sm text-gray-700" title={t.nameOfWork ?? ""}>
-                    {t.nameOfWork ?? "Untitled tender"}
-                  </div>
-                  <div className="text-[11px] text-gray-400">
-                    {t.department ?? "—"} · {t.statusLabel ?? t.status ?? "—"}
-                  </div>
-                </Link>
-                <span className="shrink-0 text-sm font-medium text-gray-700">{tmoney(t.emd)}</span>
-              </li>
-            ))}
-          </ul>
-          {recoverable.length > 6 && (
-            <Link href="/tender/emd" className="mt-2 inline-block text-xs font-medium text-brand-accent hover:underline">
-              See all {recoverable.length} →
-            </Link>
-          )}
         </Panel>
         );
       case "won":
@@ -444,7 +400,7 @@ export default function TenderDashboard() {
                   <div className="text-[11px] text-gray-400">{t.department ?? "—"}</div>
                 </Link>
                 <span className="shrink-0 text-sm font-medium text-gray-700">
-                  {tmoney(t.contractValue ?? t.estimatedCost)}
+                  {tmoney(contractValueOf(t) || t.estimatedCost)}
                 </span>
               </li>
             ))}
@@ -463,7 +419,7 @@ export default function TenderDashboard() {
           {upcoming.length === 0 ? (
             <p className="text-sm text-gray-400">Nothing due in the next fortnight.</p>
           ) : (
-            <ul className="max-h-[320px] divide-y divide-gray-50 overflow-y-auto">
+            <ul className="max-h-[460px] divide-y divide-gray-50 overflow-y-auto">
               {upcoming.slice(0, 25).map((item) => (
                 <li key={`${item.tender.id}-${item.kind}`} className="flex items-center gap-3 py-2">
                   <span
@@ -496,7 +452,7 @@ export default function TenderDashboard() {
           {months.length === 0 ? (
             <p className="text-sm text-gray-400">No submission dates recorded yet.</p>
           ) : (
-            <div className="h-[280px] w-full">
+            <div className="h-[420px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
                   data={months}
@@ -510,13 +466,13 @@ export default function TenderDashboard() {
                       title: `Submitted in ${m.label}`,
                       rows: tenders
                         .filter((t) => tmonthKey(t.submissionDate) === m.key)
-                        .map((t) => ({ tender: t, amount: t.contractValue ?? t.estimatedCost ?? 0 })),
+                        .map((t) => ({ tender: t, amount: contractValueOf(t) || t.estimatedCost || 0 })),
                       amountLabel: "Value",
                     });
                   }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#64748b" }} axisLine={false} tickLine={false} interval="preserveStartEnd" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} interval={0} angle={-90} textAnchor="end" dx={-4} height={64} />
                   <YAxis yAxisId="count" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} allowDecimals={false} />
                   <YAxis
                     yAxisId="value"
@@ -632,7 +588,7 @@ export default function TenderDashboard() {
                       subtitle: "Decided tenders from this department.",
                       rows: decided(tenders)
                         .filter((t) => (t.department ?? "Unknown") === d.department)
-                        .map((t) => ({ tender: t, amount: t.contractValue ?? t.estimatedCost ?? 0 })),
+                        .map((t) => ({ tender: t, amount: contractValueOf(t) || t.estimatedCost || 0 })),
                       amountLabel: "Value",
                     })
                   }
@@ -663,17 +619,6 @@ export default function TenderDashboard() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-lg font-semibold text-gray-800">Tender Dashboard</h1>
-            <p className="text-sm text-gray-500">
-              {totals.count} tenders · {inr(totals.estimated)} estimated · {inr(totals.contract)} contracted
-            </p>
-            {lapsed > 0 && (
-              <p className="mt-0.5 text-xs text-gray-400">
-                {lapsed} shortlisted tender{lapsed === 1 ? "" : "s"} past the bid deadline {lapsed === 1 ? "is" : "are"} left out.{" "}
-                <Link href="/tender/sorting?lapsed=LAPSED" className="font-medium text-brand-accent hover:underline">
-                  See them
-                </Link>
-              </p>
-            )}
           </div>
           <CustomizeButton onClick={() => setCustomizing(true)} />
         </div>
@@ -779,36 +724,29 @@ function StatCard({
   );
 }
 
-function RateBlock({
+function AwardBlock({
   label,
-  pct,
+  value,
   formula,
   note,
   tone,
   onClick,
 }: {
   label: string;
-  pct: number;
+  value: number;
   formula: string;
   note: string;
   tone: "emerald" | "cyan";
   onClick?: () => void;
 }) {
-  const bar = tone === "emerald" ? "bg-emerald-500" : "bg-brand-accent";
-  const text = tone === "emerald" ? "text-emerald-600" : "text-brand-accent";
   return (
     <button
       type="button"
       onClick={onClick}
       className="w-full rounded-lg border border-gray-100 bg-gray-50/60 p-3 text-left transition-colors duration-150 hover:border-brand-accent/40"
     >
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[13px] font-medium text-gray-700">{label}</span>
-        <span className={`text-xl font-semibold ${text}`}>{(pct * 100).toFixed(1)}%</span>
-      </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-gray-200">
-        <div className={`h-full ${bar}`} style={{ width: `${Math.min(pct * 100, 100)}%` }} />
-      </div>
+      <div className="text-[13px] font-medium text-gray-700">{label}</div>
+      <FitText className={`mt-0.5 text-xl font-semibold ${tone === "emerald" ? "text-emerald-600" : "text-brand-accent"}`}>{inr(value)}</FitText>
       <div className="mt-1.5 text-[11px] font-medium text-gray-500">{formula}</div>
       <p className="mt-1 text-[11px] leading-relaxed text-gray-400">{note}</p>
     </button>

@@ -14,6 +14,9 @@ import { useCompanyProfile, bidFlags, worstFlag, FLAG_TONE_CLASS } from "@/lib/t
 import {
   STAGE_META,
   STATUS_META,
+  shownStatus,
+  contractValueOf,
+  statusText,
   SOURCE_META,
   PRIORITY_META,
   EMD_MODE_META,
@@ -31,12 +34,10 @@ import {
   dueHint,
   dueTone,
   tdate,
-  today,
-  tparse,
   tmoney,
   tval,
 } from "@/lib/tenderHelpers";
-import { exposure } from "@/lib/tenderMetrics";
+import { exposure, isLapsedBid } from "@/lib/tenderMetrics";
 import { exportTenders } from "@/lib/tenderExcel";
 import { transitionsFor } from "@/lib/tenderStateMachine";
 import { TenderDetailDrawer } from "@/components/tender/TenderDetailDrawer";
@@ -252,7 +253,7 @@ const COLS: Record<PipelineVariant, Col[]> = {
     { key: "nameOfWork", label: "Name of Work", sort: (t) => t.nameOfWork, cell: nameCell },
     healthCol,
     { key: "estimatedCost", label: "Est. Cost", align: "right", sort: (t) => t.estimatedCost, cell: (t) => tmoney(t.estimatedCost) },
-    { key: "contractValue", label: "Contract Value", align: "right", sort: (t) => t.contractValue, cell: (t) => tmoney(t.contractValue) },
+    { key: "contractValue", label: "Contract Value", align: "right", sort: (t) => contractValueOf(t), cell: (t) => tmoney(contractValueOf(t)) },
     { key: "variancePct", label: "Var %", align: "right", sort: (t) => t.variancePct, cell: (t) => (t.variancePct == null ? "—" : `${t.variancePct.toFixed(2)}%`) },
     { key: "submissionDate", label: "Submitted", sort: (t) => t.submissionDate, cell: (t) => tdate(t.submissionDate) },
     { key: "nextFollowUp", label: "Next Follow Up", sort: (t) => t.nextFollowUp, cell: (t) => <FollowUpCell t={t} /> },
@@ -260,17 +261,19 @@ const COLS: Record<PipelineVariant, Col[]> = {
     {
       key: "status",
       label: "Status",
-      sort: (t) => t.status,
-      cell: (t) =>
-        t.status ? (
-          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_META[t.status].chip}`}>
-            {t.statusLabel ?? STATUS_META[t.status].label}
+      sort: (t) => shownStatus(t),
+      cell: (t) => {
+        const status = shownStatus(t);
+        return status ? (
+          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_META[status].chip}`}>
+            {statusText(t)}
           </span>
         ) : (
           <span className={`rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${STAGE_META[t.stage].chip}`}>
             {STAGE_META[t.stage].label}
           </span>
-        ),
+        );
+      },
     },
   ],
 };
@@ -304,12 +307,6 @@ const DEFAULT_SORT: Record<PipelineVariant, { key: string; dir: "asc" | "desc" }
   applied: { key: "submissionDate", dir: "desc" },
 };
 
-/** Past its deadline with no decision recorded. A tender with no date is treated as live. */
-const isLapsed = (t: Tender) => {
-  const d = tparse(t.deadline);
-  return d != null && d < today();
-};
-
 export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -341,8 +338,9 @@ export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
   const [cls, setCls] = useState("ALL");
   // Applied-only outcome filter — this is where Won and Lost tenders are isolated.
   // Sorting and Research: the client hides lapsed tenders in the sheet rather than closing them.
-  // Sorting opens on the live ones: a shortlisted tender past its deadline is noise until asked for.
-  const defaultLapsed: "ALL" | "LIVE" = variant === "sorting" ? "LIVE" : "ALL";
+  // Both open on the live ones, matching the dashboard and the board: a tender past its deadline is
+  // noise until asked for.
+  const defaultLapsed: "ALL" | "LIVE" = variant === "applied" ? "ALL" : "LIVE";
   const [lapsed, setLapsed] = useState<"ALL" | "LIVE" | "LAPSED">(() => {
     const asked = params?.get("lapsed");
     if (asked === "ALL" || asked === "LIVE" || asked === "LAPSED") return asked;
@@ -405,7 +403,7 @@ export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
     const q = search.trim().toLowerCase();
     return inScope.filter((t) => {
       if (variant === "applied" && outcome !== "ALL" && !matchesOutcome(t, outcome)) return false;
-      if (variant !== "applied" && lapsed !== "ALL" && isLapsed(t) !== (lapsed === "LAPSED")) return false;
+      if (variant !== "applied" && lapsed !== "ALL" && isLapsedBid(t) !== (lapsed === "LAPSED")) return false;
       if (dept !== "ALL" && t.department !== dept) return false;
       if (cls !== "ALL" && t.classReq !== cls) return false;
       if (!q) return true;
@@ -417,7 +415,7 @@ export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
     });
   }, [inScope, variant, outcome, lapsed, dept, cls, search]);
 
-  const lapsedCount = useMemo(() => inScope.filter(isLapsed).length, [inScope]);
+  const lapsedCount = useMemo(() => inScope.filter(isLapsedBid).length, [inScope]);
 
   const filtersActive =
     source !== "ALL" || dept !== "ALL" || cls !== "ALL" || outcome !== "ALL" || lapsed !== defaultLapsed || search.trim() !== "";
@@ -560,7 +558,7 @@ export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
   }
 
   const totalValue = useMemo(
-    () => filtered.reduce((s, t) => s + (t.contractValue ?? t.estimatedCost ?? 0), 0),
+    () => filtered.reduce((s, t) => s + (contractValueOf(t) || t.estimatedCost || 0), 0),
     [filtered],
   );
 
@@ -783,7 +781,7 @@ export function TenderPipeline({ variant }: { variant: PipelineVariant }) {
             {variant === "research" && (
               <>
                 <BulkButton onClick={() => applyBulk("SORTING")} icon={ArrowRight} label="Back to Sorting" />
-                <BulkButton onClick={() => applyBulk("APPLIED", "SUBMITTED")} icon={Send} label="Mark Applied" />
+                <BulkButton onClick={() => applyBulk("APPLIED", "CURRENT_APPLIED")} icon={Send} label="Mark Applied" />
               </>
             )}
             {(variant === "sorting" || variant === "research") && (
@@ -1128,6 +1126,7 @@ function TenderCard({
   onCheck: (shift: boolean) => void;
   onOpen: () => void;
 }) {
+  const status = shownStatus(t);
   const tone = followUpTone(t.nextFollowUp);
   return (
     <div className={`rounded-xl border bg-white p-3 ${checked ? "border-cyan-300 bg-cyan-50/40" : "border-gray-200"}`}>
@@ -1140,9 +1139,9 @@ function TenderCard({
             <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${SOURCE_META[t.source].chip}`}>
               {SOURCE_META[t.source].label}
             </span>
-            {t.status && (
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ring-inset ${STATUS_META[t.status].chip}`}>
-                {t.statusLabel ?? STATUS_META[t.status].label}
+            {status && (
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ring-1 ring-inset ${STATUS_META[status].chip}`}>
+                {statusText(t)}
               </span>
             )}
             {tone !== "none" && (
@@ -1157,7 +1156,7 @@ function TenderCard({
           </div>
           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-gray-600">
             <span>Est. {tmoney(t.estimatedCost)}</span>
-            {variant === "applied" ? <span>Contract {tmoney(t.contractValue)}</span> : <span>EMD {tmoney(t.emd)}</span>}
+            {variant === "applied" ? <span>Contract {tmoney(contractValueOf(t))}</span> : <span>EMD {tmoney(t.emd)}</span>}
             {variant === "applied" ? (
               <span>Submitted {tdate(t.submissionDate)}</span>
             ) : (
@@ -1232,11 +1231,13 @@ function ColumnsMenu({ variant, cols, hidden }: { variant: PipelineVariant; cols
 }
 
 const APPLIED_STATUSES: TenderStatus[] = [
+  "CURRENT_APPLIED",
   "SUBMITTED",
   "TECH_OPENED",
   "TECH_QUALIFIED",
   "TECH_DISQUALIFIED",
   "WON",
+  "HOLD",
   "LOST",
   "RETENDERED",
   "CANCELLED",

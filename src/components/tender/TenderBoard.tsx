@@ -11,12 +11,15 @@ import {
   SOURCE_META,
   STAGE_META,
   STATUS_META,
+  shownStatus,
+  contractValueOf,
   type Tender,
   type TenderSource,
   type TenderStage,
   type TenderStatus,
 } from "@/lib/tenderTypes";
 import { DUE_TONE_CLASS, FOLLOWUP_TONE_CLASS, dueHint, dueTone, followUpLabel, followUpTone, tdate, tmoney } from "@/lib/tenderHelpers";
+import { isLapsedBid } from "@/lib/tenderMetrics";
 import { stateOf, transitionsFor } from "@/lib/tenderStateMachine";
 import { todayIST } from "@/lib/datetime";
 import { TenderDetailDrawer } from "@/components/tender/TenderDetailDrawer";
@@ -130,7 +133,7 @@ export function TenderBoard() {
       // deadline by nature.
       if ((t.stage === "SORTING" || t.stage === "RESEARCH") && due !== "ALL") {
         const overdue = !!t.deadline && t.deadline.slice(0, 10) < today;
-        if (due === "UPCOMING" && overdue) return false;
+        if (due === "UPCOMING" && isLapsedBid(t)) return false; // same rule as the dashboard's counts
         if (due === "OVERDUE" && !overdue) return false;
       }
       if (!q) return true;
@@ -273,7 +276,7 @@ export function TenderBoard() {
         {COLUMNS.map((stage) => {
           const cards = byStage[stage];
           const shown = expanded.has(stage) ? cards : cards.slice(0, PAGE);
-          const value = cards.reduce((s, t) => s + (t.contractValue ?? t.estimatedCost ?? 0), 0);
+          const value = cards.reduce((s, t) => s + (contractValueOf(t) || t.estimatedCost || 0), 0);
           const canDrop = !!dragged && allowed.has(stage);
           const dimmed = !!dragged && dragged.stage !== stage && !canDrop;
           return (
@@ -420,7 +423,8 @@ function BoardCard({
   onOpenProject: (id: number) => void;
 }) {
   const bidding = t.stage === "SORTING" || t.stage === "RESEARCH";
-  const value = t.contractValue ?? t.estimatedCost ?? null;
+  const value = contractValueOf(t) || t.estimatedCost || null;
+  const status = shownStatus(t);
   const tone = followUpTone(t.nextFollowUp);
   return (
     <div
@@ -453,16 +457,16 @@ function BoardCard({
             {PRIORITY_META[t.priority].label}
           </span>
         )}
-        {t.stage === "APPLIED" && t.status && (
-          <span className={`rounded-full px-1.5 py-0.5 font-medium ring-1 ring-inset ${STATUS_META[t.status].chip}`}>
-            {STATUS_META[t.status].label}
+        {(t.stage === "APPLIED" || (t.stage === "WON" && status !== "COMPLETED")) && status && (
+          <span className={`rounded-full px-1.5 py-0.5 font-medium ring-1 ring-inset ${STATUS_META[status].chip}`}>
+            {STATUS_META[status].label}
           </span>
         )}
       </div>
 
       <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500">
         {bidding ? (
-          // Red under 5 days (or past), orange within 10 — a deadline coming up reads at a glance.
+          // Red under 5 days (or past), orange 5–10, green beyond — a deadline reads at a glance.
           <span className={DUE_TONE_CLASS[dueTone(t.deadline)]} title={dueHint(t.deadline)}>
             Due {tdate(t.deadline)}
           </span>

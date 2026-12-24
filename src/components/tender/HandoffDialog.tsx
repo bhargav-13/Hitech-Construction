@@ -60,7 +60,7 @@ export function HandoffDialog({
         <h2 className="text-base font-semibold text-gray-800">Hand over to the Project module</h2>
         <p className="mt-1 text-sm leading-relaxed text-gray-600">
           <strong className="font-medium text-gray-800">{tender.nameOfWork ?? tender.tenderId}</strong> will be created
-          as a project with a contract value of {tmoney(tender.contractValue ?? tender.estimatedCost)}
+          as a project with a contract value of {tmoney(tender.contractValue || tender.estimatedCost)}
           {tender.duration ? `, a ${tender.duration} completion period` : ""} and{" "}
           {tender.department ?? "the department"} as the customer. Execution is tracked there from then on.
         </p>
