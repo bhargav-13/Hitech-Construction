@@ -10,8 +10,9 @@ import { apiRequest } from "./api";
  *    not store one — `StockRow.onHand` is the sum of the movement rows, computed per request. A
  *    `setStock` would be the one call that could put the ledger and the balance out of step, so it
  *    does not exist on either side.
- *  - **There is no delete for a movement.** A correction is an `ADJUSTMENT` carrying a reason, which
- *    leaves both facts in the book. A ledger you can quietly delete rows from is a spreadsheet.
+ *  - **A store's movements are not deleted.** A correction is an `ADJUSTMENT` carrying a reason, which
+ *    leaves both facts in the book. The exception is a project site's own entries, which the
+ *    person who made one may delete (`deleteSiteEntry`); the Recycle Bin keeps it, so nothing goes quietly.
  *
  * Every id here is a number, as the server sends it. The store maps them to strings at its own edge
  * so the screens keep the ids they were written against.
@@ -181,6 +182,8 @@ export interface ApiMovement {
   sourceDocNo: string | null;
   requestId: number | null;
   note: string | null;
+  /** Receipts brought over from Onsite that were billed there. */
+  billedElsewhere: boolean;
 }
 
 export interface ApiMovementInput {
@@ -402,6 +405,9 @@ export const recordSiteEntry = (body: {
   lines: SiteEntryLine[];
 }) => apiRequest<ApiMovement[]>(`${BASE}/entries`, { method: "POST", body });
 
+/** Delete one site entry made by mistake: its creator or Super Admin. It goes to the Recycle Bin. */
+export const deleteSiteEntry = (id: number) => apiRequest<void>(`${BASE}/entries/${id}`, { method: "DELETE" });
+
 /** Send material on; it lands when the receiving store / site accepts it. */
 export const dispatchTransfer = (body: {
   fromWarehouseId: number;
@@ -505,6 +511,8 @@ export interface ApiUnbilledReceipt {
   poNo: string | null;
   sourceDocNo: string | null;
   note?: string | null;
+  /** Who recorded it: they or Super Admin may delete it. */
+  byUserId: number | null;
 }
 
 /** Correct an unbilled delivery; fields left out stay as they are. */

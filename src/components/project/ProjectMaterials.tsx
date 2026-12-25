@@ -11,6 +11,7 @@ import { MaterialEntryDrawer, ENTRY_TITLES, type MaterialEntryKind } from "@/com
 import { PendingReceiveDrawer, countPendingToReceive } from "@/components/material/PendingReceiveDrawer";
 import { MaterialItemDrawer } from "@/components/material/MaterialItemDrawer";
 import { BadgeButton, MaterialRequestsDrawer, bucketOf } from "@/components/procurement/PoTrackingPanels";
+import { useOwnsMaterialEntry } from "@/lib/permissions";
 import { useProjectAccess } from "@/lib/projectAccess";
 import { useProjects } from "@/lib/useProjects";
 import { exportRowsToCsv } from "@/lib/vyaparExport";
@@ -76,6 +77,8 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
   const canRequest = can(["WAREHOUSE_REQUESTS:CREATE", "PROJECT_MAT_REQUEST:CREATE"]);
   const canSeeRequests = can(["WAREHOUSE:VIEW", "PROJECT_MAT_REQUEST"]);
   const canNewItem = can("VYAPAR_ITEM:CREATE");
+  const canAdjust = can("WAREHOUSE_REQUESTS:APPROVE");
+  const ownsEntry = useOwnsMaterialEntry();
   const { projects } = useProjects();
 
   const [store, setStore] = useState<ApiWarehouse | null>(null);
@@ -209,6 +212,34 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save the estimate.");
+    }
+  }
+
+  /** One's own entries, while one may still add that kind; Super Admin, any. Received transfers and returns have two sides, so no. */
+  function canDeleteEntry(m: ApiMovement): boolean {
+    if (!ownsEntry(m.byUserId)) return false;
+    switch (m.kind) {
+      case "RECEIPT":
+        return canReceive;
+      case "ISSUE":
+        return canUse && m.issuedToUserId == null;
+      case "TRANSFER_OUT":
+        return canTransfer;
+      case "ADJUSTMENT":
+        return canAdjust;
+      default:
+        return false;
+    }
+  }
+
+  async function deleteEntry(m: ApiMovement) {
+    await wh.deleteSiteEntry(m.id);
+    // The material leaves the list with its last entry (unless it has an estimate): close its drawer.
+    const last = !movements.some((x) => x.itemId === m.itemId && x.id !== m.id);
+    await load();
+    if (last) {
+      setOpenItemId(null);
+      setNotice(`${m.number} deleted.`);
     }
   }
 
@@ -528,6 +559,8 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
               canEstimate={canEstimate}
               canRequest={canRequest}
               seesCost={seesCost}
+              canDelete={canDeleteEntry}
+              onDelete={deleteEntry}
               onClose={() => setOpenItemId(null)}
               onSetEstimate={() => void setEstimate(r)}
               onEntry={(kind) => {

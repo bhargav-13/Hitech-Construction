@@ -65,3 +65,16 @@ export function useOwnRecordLock() {
     [me],
   );
 }
+
+/**
+ * A site's material entry is deleted by the person who made it, or Super Admin (mirrors the server's
+ * `WarehouseAccess.requireOwnEntry`). Entries brought over from Onsite name nobody.
+ */
+export function useOwnsMaterialEntry() {
+  const me = useAuthStore((s) => s.user);
+  return useCallback(
+    (byUserId: number | null | undefined) =>
+      !!me && (me.role?.name?.toLowerCase() === "super admin" || (byUserId != null && me.id === byUserId)),
+    [me],
+  );
+}

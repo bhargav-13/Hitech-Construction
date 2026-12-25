@@ -12,7 +12,7 @@ import { todayIST } from "@/lib/datetime";
 import { gstCodeForPercent } from "@/lib/gstRates";
 import { getItems, getParties, type Item, type Party } from "@/lib/vyaparApi";
 import { Select } from "@/components/Select";
-import { useCan } from "@/lib/permissions";
+import { useCan, useOwnsMaterialEntry } from "@/lib/permissions";
 import * as wh from "@/lib/warehouseApi";
 import type { ApiUnbilledReceipt } from "@/lib/warehouseApi";
 
@@ -46,6 +46,7 @@ export function UnbilledMaterialDrawer({
   onBilled?: () => void;
 }) {
   const can = useCan();
+  const ownsEntry = useOwnsMaterialEntry();
   // A delivery is a site GRN; the bill is a Vyapar purchase bill — two separate rights.
   const canReceive = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MAT_RECEIVE:CREATE"]);
   const canBill = can(["VYAPAR_PURCHASE_BILL:CREATE", "PROCUREMENT_PURCHASES:CREATE"]);
@@ -359,15 +360,17 @@ export function UnbilledMaterialDrawer({
                       >
                         <Pencil size={14} />
                       </button>
-                      <button
-                        type="button"
-                        title="Delete delivery"
-                        disabled={deleting === r.id}
-                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); void remove(r); }}
-                        className="rounded-md p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      {ownsEntry(r.byUserId) && (
+                        <button
+                          type="button"
+                          title="Delete delivery"
+                          disabled={deleting === r.id}
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); void remove(r); }}
+                          className="rounded-md p-1.5 text-gray-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
                     </>
                   )}
                 </label>
