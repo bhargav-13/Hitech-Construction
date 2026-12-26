@@ -10,6 +10,9 @@ import { SortTh } from "@/components/vyapar/SortTh";
 import { ModuleAttachments, PendingAttachmentList, usePendingAttachments } from "@/components/files/ModuleAttachments";
 import { exportRowsToCsv } from "@/lib/vyaparExport";
 import { useTableSort } from "@/lib/useTableSort";
+import { useProjectScope } from "@/lib/projectScope";
+import { useProjects, type ProjectOption } from "@/lib/useProjects";
+import { useTenderStore } from "@/lib/tenderStore";
 import { useCan } from "@/lib/permissions";
 import { tdate, tval } from "@/lib/tenderHelpers";
 import { attachmentsFor, fileUrl, thumbUrl, type FileNode } from "@/lib/filesApi";
@@ -48,6 +51,28 @@ export default function TenderLettersPage() {
   const dirOf = (l: TenderLetter) => (l.direction === "SENT" ? "SENT" : "RECEIVED");
   const sent = tab === "SENT";
 
+  // The project picked at the top of the page. A letter with no project of its own belongs to the
+  // project its tender became, if it names one.
+  const scope = useProjectScope((s) => s.projectId);
+  const { projects } = useProjects();
+  const tenders = useTenderStore((s) => s.tenders);
+  const projectByTender = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of tenders) if (t.projectId && t.tenderId?.trim()) map.set(t.tenderId.trim(), t.projectId);
+    return map;
+  }, [tenders]);
+  const projectOf = useCallback(
+    (l: TenderLetter): number | null => l.projectId ?? projectByTender.get(l.tenderRef?.trim() ?? "") ?? null,
+    [projectByTender],
+  );
+  const projectName = (id: number | null) => (id == null ? null : (projects.find((p) => p.id === String(id))?.name ?? `Project #${id}`));
+  const [showUnfiled, setShowUnfiled] = useState(false);
+  const scoped = useMemo(
+    () => (scope === "all" ? letters : letters.filter((l) => String(projectOf(l)) === scope || (showUnfiled && projectOf(l) == null))),
+    [letters, scope, projectOf, showUnfiled],
+  );
+  const unfiled = scope === "all" ? 0 : letters.filter((l) => dirOf(l) === tab && projectOf(l) == null).length;
+
   const load = useCallback(async () => {
     try {
       const [l, c] = await Promise.all([listLetters(), listLetterChannels()]);
@@ -78,12 +103,12 @@ export default function TenderLettersPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const mine = letters.filter((l) => dirOf(l) === tab);
+    const mine = scoped.filter((l) => dirOf(l) === tab);
     if (!q) return mine;
     return mine.filter((l) =>
       [l.referenceNo, l.description, l.receivedThrough, l.notes, l.tenderRef].some((v) => (v ?? "").toLowerCase().includes(q)),
     );
-  }, [letters, search, tab]);
+  }, [scoped, search, tab]);
 
   const { sorted, sortKey, sortDir, toggle } = useTableSort<TenderLetter>(
     filtered,
@@ -118,8 +143,8 @@ export default function TenderLettersPage() {
               onClick={() =>
                 exportRowsToCsv(
                   sent ? "tender-letters-sent" : "tender-letters-received",
-                  ["Date", "Reference No.", "Description", sent ? "Send By" : "Received Through", "Notes", "Tender"],
-                  sorted.map((l) => [l.letterDate, l.referenceNo, l.description, l.receivedThrough, l.notes, l.tenderRef]),
+                  ["Date", "Reference No.", "Description", sent ? "Send By" : "Received Through", "Notes", "Tender", "Project"],
+                  sorted.map((l) => [l.letterDate, l.referenceNo, l.description, l.receivedThrough, l.notes, l.tenderRef, projectName(projectOf(l))]),
                 )
               }
               className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 transition-colors duration-150 hover:bg-gray-50"
@@ -148,7 +173,7 @@ export default function TenderLettersPage() {
 
         <div className="flex gap-1 rounded-lg border border-gray-200 bg-white p-1 sm:w-fit">
           {(["RECEIVED", "SENT"] as const).map((d) => {
-            const n = letters.filter((l) => dirOf(l) === d).length;
+            const n = scoped.filter((l) => dirOf(l) === d).length;
             return (
               <button
                 key={d}
@@ -173,6 +198,17 @@ export default function TenderLettersPage() {
           />
         </div>
 
+        {unfiled > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-4 py-2 text-sm text-amber-800">
+            <span>
+              {unfiled} {sent ? "sent" : "received"} letter{unfiled === 1 ? " has" : "s have"} no project yet. Open a letter to choose its project.
+            </span>
+            <button onClick={() => setShowUnfiled((v) => !v)} className="font-medium text-brand-accent hover:underline">
+              {showUnfiled ? "Hide them" : "Show them"}
+            </button>
+          </div>
+        )}
+
         {error && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</div>}
 
         {loading ? (
@@ -187,6 +223,7 @@ export default function TenderLettersPage() {
                   <SortTh label="Date" sortKey="letterDate" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <SortTh label="Reference No." sortKey="referenceNo" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <th className="px-4 py-2 font-medium text-gray-500">Description</th>
+                  <th className="px-4 py-2 font-medium text-gray-500">Project</th>
                   <SortTh label={sent ? "Send By" : "Received Through"} sortKey="receivedThrough" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <th className="px-4 py-2 font-medium text-gray-500">Notes</th>
                   <th className="px-4 py-2 font-medium text-gray-500">Attachment</th>
@@ -196,8 +233,8 @@ export default function TenderLettersPage() {
               <tbody>
                 {sorted.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-sm text-gray-400">
-                      {search.trim() ? <>No letters match &ldquo;{search.trim()}&rdquo;.</> : sent ? "No letters sent yet." : "No letters received yet."}
+                    <td colSpan={8} className="px-4 py-10 text-center text-sm text-gray-400">
+                      {search.trim() ? <>No letters match &ldquo;{search.trim()}&rdquo;.</> : scope !== "all" ? "No letters for this project." : sent ? "No letters sent yet." : "No letters received yet."}
                     </td>
                   </tr>
                 )}
@@ -212,6 +249,11 @@ export default function TenderLettersPage() {
                     <td className="px-4 py-2.5 text-gray-700">
                       <span className="line-clamp-2 block max-w-[360px] whitespace-pre-wrap" title={l.description ?? ""}>
                         {tval(l.description)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 text-gray-600">
+                      <span className="line-clamp-2 block max-w-[200px]" title={projectName(projectOf(l)) ?? ""}>
+                        {projectName(projectOf(l)) ?? <span className="text-gray-400">—</span>}
                       </span>
                     </td>
                     <td className="px-4 py-2.5">
@@ -263,6 +305,8 @@ export default function TenderLettersPage() {
           direction={typeof editing === "string" ? editing : dirOf(editing)}
           channels={channels}
           onChannels={setChannels}
+          projects={projects}
+          defaultProjectId={typeof editing === "string" ? (scope === "all" ? null : Number(scope)) : projectOf(editing)}
           canEdit={typeof editing === "string" ? canCreate : canEdit}
           onClose={() => setEditing(null)}
           onSaved={() => {
@@ -281,6 +325,8 @@ function LetterDrawer({
   direction,
   channels,
   onChannels,
+  projects,
+  defaultProjectId,
   canEdit,
   onClose,
   onSaved,
@@ -289,6 +335,9 @@ function LetterDrawer({
   direction: "RECEIVED" | "SENT";
   channels: LetterChannel[];
   onChannels: (c: LetterChannel[]) => void;
+  projects: ProjectOption[];
+  /** The letter's project, or the one picked at the top of the page for a new letter. */
+  defaultProjectId: number | null;
   canEdit: boolean;
   onClose: () => void;
   onSaved: () => void;
@@ -300,6 +349,7 @@ function LetterDrawer({
     receivedThrough: letter?.receivedThrough ?? "",
     notes: letter?.notes ?? "",
     tenderRef: letter?.tenderRef ?? "",
+    projectId: defaultProjectId,
     direction,
   }));
   const isSent = direction === "SENT";
@@ -321,7 +371,7 @@ function LetterDrawer({
       const saved = letter ? await updateLetter(letter.id, f) : await createLetter(f);
       if (!letter) {
         try {
-          await pending.flush(saved.id, null);
+          await pending.flush(saved.id, f.projectId);
         } catch {
           // The letter is saved; the scan can be attached again from the letter.
         }
@@ -366,6 +416,13 @@ function LetterDrawer({
       : []),
   ];
 
+  // A project this person can't open still shows on the letter instead of looking empty.
+  const projectOptions = [
+    { value: "", label: "No project" },
+    ...projects.map((p) => ({ value: p.id, label: p.name })),
+    ...(f.projectId != null && !projects.some((p) => p.id === String(f.projectId)) ? [{ value: String(f.projectId), label: `Project #${f.projectId}` }] : []),
+  ];
+
   return (
     <Drawer
       title={letter ? (isSent ? "Sent letter" : "Letter") : isSent ? "Send letter" : "Add letter"}
@@ -376,6 +433,16 @@ function LetterDrawer({
     >
       <div className="space-y-4">
         {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</div>}
+        <DrawerField label="Project">
+          <Select
+            value={f.projectId == null ? "" : String(f.projectId)}
+            onChange={(v) => set({ projectId: v ? Number(v) : null })}
+            options={projectOptions}
+            disabled={!canEdit}
+            searchable
+            searchPlaceholder="Search project"
+          />
+        </DrawerField>
         <div className="grid grid-cols-2 gap-3">
           <DrawerField label="Date">
             <DatePicker value={f.letterDate ?? ""} onChange={(v) => set({ letterDate: v || null })} disabled={!canEdit} />
@@ -456,7 +523,7 @@ function LetterDrawer({
           />
         </DrawerField>
         {letter ? (
-          <ModuleAttachments module="TENDER" type="LETTER" sourceId={letter.id} projectId={null} label={`Letter ${letter.referenceNo ?? ""}`.trim()} canEdit={canEdit} />
+          <ModuleAttachments module="TENDER" type="LETTER" sourceId={letter.id} projectId={f.projectId} label={`Letter ${letter.referenceNo ?? ""}`.trim()} canEdit={canEdit} />
         ) : (
           <PendingAttachmentList pending={pending} canEdit={canEdit} />
         )}

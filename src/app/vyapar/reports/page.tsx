@@ -452,6 +452,7 @@ function ReportBody({
     // own Day Book columns, with each bill's items, Sub Total and Description under it.
     type Entry = {
       key: string;
+      privateBook?: boolean | null;
       date: string | null;
       name: string;
       refNo: string;
@@ -472,6 +473,7 @@ function ReportBody({
         .filter((i) => moneyIn(i.docType) || moneyOut(i.docType))
         .map((i) => ({
           key: `i${i.id}`,
+          privateBook: i.privateBook,
           date: i.invoiceDate,
           // An expense is listed under its category, the way Vyapar's Day Book shows it.
           name: (i.docType === "EXPENSE" ? i.lines[0]?.itemName : null) ?? i.partyName ?? i.billingName ?? "—",
@@ -488,6 +490,7 @@ function ReportBody({
         })),
       ...payments.map((p) => ({
         key: `p${p.id}`,
+        privateBook: p.privateBook,
         date: p.paymentDate,
         name: p.partyName ?? "—",
         refNo: "",
@@ -662,7 +665,7 @@ function ReportBody({
         )}
         <SimpleTable
           head={["Date", "Invoice", "Party", "Revenue", "Cost", "Profit"]}
-          rows={rows.map((r) => [fmt(r.inv.invoiceDate), fullInvoiceNo(r.inv), r.inv.partyName ?? "—", inr(r.revenue), inr(r.cost), inr(r.profit)])}
+          rows={rows.map((r) => tagged(r.inv, [fmt(r.inv.invoiceDate), fullInvoiceNo(r.inv), r.inv.partyName ?? "—", inr(r.revenue), inr(r.cost), inr(r.profit)]))}
           links={rows.map((r) => docTypeHref(r.inv.docType, r.inv.id))}
           alignRight={[3, 4, 5]}
         />
@@ -1077,7 +1080,7 @@ function ReportBody({
         />
         <SimpleTable
           head={["GSTIN", "Party", "Invoice", "Date", "Place of Supply", "Taxable Value", "Tax", "Invoice Value"]}
-          rows={rows.map((r) => [
+          rows={rows.map((r) => tagged(r.inv, [
             r.gstin || "—",
             r.inv.partyName ?? "—",
             fullInvoiceNo(r.inv),
@@ -1086,7 +1089,7 @@ function ReportBody({
             inr(taxableOf(r.inv)),
             inr(r.inv.taxAmount),
             inr(r.inv.total),
-          ])}
+          ]))}
           links={rows.map((r) => docTypeHref(r.inv.docType, r.inv.id))}
           alignRight={[5, 6, 7]}
         />
@@ -1417,7 +1420,7 @@ function ReportBody({
         />
         <SimpleTable
           head={["Date", "Type", "Invoice", "Party", "Discount", "Total"]}
-          rows={rows.map((i) => [fmt(i.invoiceDate), vyapar.DOC_LABEL[i.docType], fullInvoiceNo(i), i.partyName ?? "—", inr(i.discount), inr(i.total)])}
+          rows={rows.map((i) => tagged(i, [fmt(i.invoiceDate), vyapar.DOC_LABEL[i.docType], fullInvoiceNo(i), i.partyName ?? "—", inr(i.discount), inr(i.total)]))}
           links={rows.map((i) => docTypeHref(i.docType, i.id))}
           alignRight={[4, 5]}
         />
@@ -1499,7 +1502,7 @@ function ReportBody({
       />
       <SimpleTable
         head={["Date", "Type", "Invoice", "Party", "Total", "Status"]}
-        rows={allInvoices.map((i) => [fmt(i.invoiceDate), vyapar.DOC_LABEL[i.docType], fullInvoiceNo(i), i.partyName ?? "—", inr(i.total), i.status])}
+        rows={allInvoices.map((i) => tagged(i, [fmt(i.invoiceDate), vyapar.DOC_LABEL[i.docType], fullInvoiceNo(i), i.partyName ?? "—", inr(i.total), i.status]))}
         links={allInvoices.map((i) => docTypeHref(i.docType, i.id))}
         alignRight={[4]}
         selectCols={[1, 5]}
@@ -1935,6 +1938,9 @@ function SimpleTable({
     />
   );
 }
+
+/** A row of plain cells that still knows which books its entry is in, for the Normal / Private tag. */
+const tagged = (of: { privateBook?: boolean | null }, cells: (string | number)[]) => Object.assign(cells, { privateBook: of.privateBook });
 
 /** "₹1,23,456.78" → 123456.78; "- ₹500" → -500; anything not a number is left as text. */
 function sortableValue(cell: string | number | undefined): string | number {

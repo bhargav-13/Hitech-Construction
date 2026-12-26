@@ -6,6 +6,7 @@ import { Modal } from "@/components/Modal";
 import { Select } from "@/components/Select";
 import { readBoq, type BoqReadResult } from "@/lib/boqPdf";
 import { useAnalysisStore } from "@/lib/tenderAnalysisStore";
+import { BoqRateAdjust, adjusted, percentOf } from "@/components/BoqRateAdjust";
 import { inr } from "@/lib/format";
 import type { TenderAnalysis } from "@/lib/tenderAnalysisTypes";
 
@@ -17,7 +18,7 @@ import type { TenderAnalysis } from "@/lib/tenderAnalysisTypes";
 export function BoqPdfImport({ analysis, file, onClose, onDone }: { analysis: TenderAnalysis; file: File; onClose: () => void; onDone: (added: number) => void }) {
   const appendBoqRows = useAnalysisStore((s) => s.appendBoqRows);
   const [progress, setProgress] = useState("Opening PDF…");
-  const [result, setResult] = useState<BoqReadResult | null>(null);
+  const [fileResult, setResult] = useState<BoqReadResult | null>(null);
   const [error, setError] = useState("");
   const [target, setTarget] = useState("__new");
   const [newTitle, setNewTitle] = useState(file.name.replace(/\.[^.]+$/, ""));
@@ -33,6 +34,25 @@ export function BoqPdfImport({ analysis, file, onClose, onDone }: { analysis: Te
       live = false;
     };
   }, [file]);
+
+  // The rise or cut goes on the rates, so what is previewed is exactly what is added.
+  const [pct, setPct] = useState<{ size: string; direction: "UP" | "DOWN" | null }>({ size: "", direction: null });
+  const percent = percentOf(pct.size, pct.direction);
+  const result = useMemo<BoqReadResult | null>(
+    () =>
+      !fileResult || percent === 0
+        ? fileResult
+        : {
+            ...fileResult,
+            rows: fileResult.rows.map((r) => {
+              if (r.heading) return r;
+              const rate = adjusted(r.rate || (r.amount && r.qty ? r.amount / r.qty : 0), percent);
+              return { ...r, rate, amount: r.qty ? Math.round(r.qty * rate * 100) / 100 : r.amount == null ? r.amount : adjusted(r.amount, percent) };
+            }),
+          },
+    [fileResult, percent],
+  );
+  const fileTotal = (fileResult?.rows ?? []).reduce((s, r) => s + (r.heading ? 0 : (r.amount ?? r.qty * r.rate)), 0);
 
   const items = useMemo(() => result?.rows.filter((r) => !r.heading) ?? [], [result]);
   const headings = useMemo(() => result?.rows.filter((r) => r.heading) ?? [], [result]);
@@ -140,6 +160,9 @@ export function BoqPdfImport({ analysis, file, onClose, onDone }: { analysis: Te
                   <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm focus:border-brand-accent focus:outline-none" />
                 </label>
               )}
+            </div>
+            <div className="sm:max-w-[calc(50%-6px)]">
+              <BoqRateAdjust size={pct.size} direction={pct.direction} onChange={(size, direction) => setPct({ size, direction })} before={fileTotal} after={total} />
             </div>
             {headings.length > 0 && (
               <div className="space-y-1.5 text-sm text-gray-600">

@@ -70,6 +70,7 @@ export function TransactionDetailDrawer({
   attachment,
   approval,
   extra,
+  tag,
   onClose,
   onEdit,
   editLabel = "Edit",
@@ -93,6 +94,8 @@ export function TransactionDetailDrawer({
   approval?: React.ReactNode;
   /** Anything else under the facts — attachments, notes. */
   extra?: React.ReactNode;
+  /** A small label beside the title. */
+  tag?: React.ReactNode;
   onClose: () => void;
   onEdit?: () => void;
   editLabel?: string;
@@ -152,8 +155,9 @@ export function TransactionDetailDrawer({
                 onMinimize={() => setMinimized(true)}
               />
               <div className="min-w-0">
-                <h2 className="text-sm font-bold tracking-wide text-gray-900 uppercase">
+                <h2 className="flex items-center gap-2 text-sm font-bold tracking-wide text-gray-900 uppercase">
                   {title}
+                  {tag && <span className="tracking-normal normal-case">{tag}</span>}
                 </h2>
                 {subtitle && (
                   <p className="truncate text-xs text-gray-500">{subtitle}</p>

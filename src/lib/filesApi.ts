@@ -37,7 +37,11 @@ export type SourceModule =
   | "VYAPAR_PAYMENT"
   | "VYAPAR_PAYMENT_REQUEST"
   /** Bills attached to a reimbursement claim (KAN-164) — the claimant and the reimbursements team see them. */
-  | "PAYROLL_CLAIM";
+  | "PAYROLL_CLAIM"
+  /** Equipment: a paper, a reading's meter photos, a service bill. Three id sequences, three modules. */
+  | "EQUIPMENT_PAPER"
+  | "EQUIPMENT_READING"
+  | "EQUIPMENT_SERVICE";
 
 export interface FileNode {
   /** Null for a module's file, which lives in the registry but not in anyone's folder tree. */

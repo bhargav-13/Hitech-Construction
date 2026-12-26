@@ -1,228 +1,128 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { Select } from "@/components/Select";
-import { Spinner } from "@/components/Spinner";
 import { SortTh } from "@/components/vyapar/SortTh";
-import { EquipmentFormDialog, UsageDialog, num2, unitLabel } from "@/components/equipment/EquipmentDialogs";
-import { ApiError } from "@/lib/api";
-import { listEquipment } from "@/lib/equipmentApi";
+import { DailyPanel } from "@/components/equipment/DailyPanel";
+import { Alerts, Dash, Empty, IDLE_AFTER, Loading, OwnerTag, Problem, Remaining, Stat, Tabs } from "@/components/equipment/EquipmentBits";
+import { MachineForm, useEquipmentCosts } from "@/components/equipment/EquipmentForms";
+import { ReportPanel, ServicesPanel, UnbilledPanel, useMachines } from "@/components/equipment/MoneyPanels";
+import { machineName, mileageText, num2, unitShort } from "@/lib/equipmentApi";
 import type { Equipment } from "@/lib/equipmentApi";
 import { useProjects } from "@/lib/useProjects";
 import { useCan } from "@/lib/permissions";
 import { useTableSort } from "@/lib/useTableSort";
-import { bookDate } from "@/lib/format";
+import { bookDate, inr } from "@/lib/format";
 import { useVyaparProjectId } from "@/lib/projectScope";
 import { exportRowsToCsv } from "@/lib/vyaparExport";
-import { Clock, FileSpreadsheet, Plus, Search, Tractor, Truck } from "lucide-react";
-import { FitText } from "@/components/FitText";
+import { FileSpreadsheet, Plus, Search } from "lucide-react";
 
+type View = "MACHINES" | "DAILY" | "SERVICE" | "UNBILLED" | "REPORT";
+type Show = "active" | "attention" | "site" | "free" | "inactive" | "all";
+
+const needsAttention = (e: Equipment) =>
+  e.active && (["OVERDUE", "DUE_SOON"].includes(e.service.status) || (e.paperStatus != null && e.paperStatus !== "OK") || e.overConsuming || (e.idleDays ?? 0) >= IDLE_AFTER || (e.remainingFuel != null && Number(e.remainingFuel) < 0));
+const SHOW: Record<Show, (e: Equipment) => boolean> = {
+  active: (e) => e.active, attention: needsAttention, site: (e) => e.active && e.activeProjectIds.length > 0, free: (e) => e.active && e.activeProjectIds.length === 0, inactive: (e) => !e.active, all: () => true,
+};
 const SORT = {
-  name: (e: Equipment) => e.name.toLowerCase(),
-  type: (e: Equipment) => e.ownership,
-  vendor: (e: Equipment) => (e.vendorName ?? "").toLowerCase(),
-  entries: (e: Equipment) => e.usageEntries,
-  hours: (e: Equipment) => Number(e.usedHours),
-  distance: (e: Equipment) => Number(e.distance),
-  last: (e: Equipment) => e.lastUsedOn ?? "",
+  name: (e: Equipment) => e.name.toLowerCase(), vendor: (e: Equipment) => (e.vendorName ?? "").toLowerCase(), used: (e: Equipment) => Number(e.usedQty), fuel: (e: Equipment) => e.remainingFuel,
+  mileage: (e: Equipment) => e.actualMileage, unbilled: (e: Equipment) => Number(e.unbilledRent ?? 0), last: (e: Equipment) => e.lastUsedOn,
 };
 
-/**
- * Equipment — the machines on the sites (Onsite's Equipment screen): rented or owned, the vendor
- * it is hired from, where it is now, and how much it has run. A row opens its deployments and log.
- */
-export default function EquipmentListPage() {
+/** Equipment for the whole company (or the header's project): machines, the day's log, services, unbilled rent, reports. */
+export default function EquipmentPage() {
   const router = useRouter();
   const can = useCan();
+  const costs = useEquipmentCosts();
+  const projectId = useVyaparProjectId() ?? null;
   const { projects } = useProjects();
   const projectName = useMemo(() => new Map(projects.map((p) => [Number(p.id), p.name])), [projects]);
-  const [items, setItems] = useState<Equipment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const { items, error, reload } = useMachines(projectId);
+  const [view, setView] = useState<View>("MACHINES");
+  const [show, setShow] = useState<Show>("active");
   const [search, setSearch] = useState("");
-  // Follows the header's project picker, like every module.
-  const projectId = useVyaparProjectId() ?? null;
-  const [status, setStatus] = useState("active");
-  const [dialog, setDialog] = useState<null | { kind: "NEW" } | { kind: "USAGE"; item: Equipment }>(null);
+  const [adding, setAdding] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setItems(await listEquipment(projectId));
-      setError("");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Unable to load equipment.");
-    } finally {
-      setLoading(false);
-    }
-  }, [projectId]);
-  useEffect(() => { void load(); }, [load]);
-
+  const all = useMemo(() => items ?? [], [items]);
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return items.filter((e) => {
-      if (status === "active" && !e.active) return false;
-      if (status === "inactive" && e.active) return false;
-      if (!q) return true;
-      return [e.name, e.code ?? "", e.vendorName ?? "", e.fuel ?? ""].some((f) => f.toLowerCase().includes(q));
-    });
-  }, [items, search, status]);
+    return all.filter((e) => SHOW[show](e) && (!q || [e.name, e.code, e.vendorName, e.category, e.make, e.model].some((x) => (x ?? "").toLowerCase().includes(q))));
+  }, [all, show, search]);
   const { sorted, sortKey, sortDir, toggle } = useTableSort(rows, SORT, { key: "name", dir: "asc" });
+  const count = (s: Show) => all.filter(SHOW[s]).length;
+  const sites = (e: Equipment) => e.activeProjectIds.map((p) => projectName.get(p) ?? `#${p}`).join(", ");
+  const th = (label: string, key: string, right = false) => <SortTh label={label} sortKey={key} activeKey={sortKey} dir={sortDir} onSort={toggle} align={right ? "right" : "left"} className="px-3" />;
 
-  const totals = useMemo(() => ({
-    rented: items.filter((e) => e.ownership === "RENTED").length,
-    owned: items.filter((e) => e.ownership === "OWNED").length,
-    deployed: items.filter((e) => e.activeProjectIds.length > 0).length,
-    hours: items.reduce((s, e) => s + Number(e.usedHours), 0),
-    entries: items.reduce((s, e) => s + e.usageEntries, 0),
-  }), [items]);
-
-  const canCreate = can("EQUIPMENT:CREATE");
-
-  function exportCsv() {
+  const exportCsv = () =>
     exportRowsToCsv(
       "equipment",
-      ["Equipment", "Code", "Type", "Vendor", "Unit", "Deployed on", "Entries", "Hours", "Distance (km)", "Last used"],
-      sorted.map((e) => [
-        e.name, e.code ?? "", e.ownership === "RENTED" ? "Rented" : "Owned", e.vendorName ?? "", unitLabel(e.unit),
-        e.activeProjectIds.map((id) => projectName.get(id) ?? `#${id}`).join(", "),
-        e.usageEntries, Number(e.usedHours), Number(e.distance), e.lastUsedOn ?? "",
-      ]),
+      ["Equipment", "Number", "Make", "Model", "Category", "Type", "Vendor", "On site", "Unit", "Used", "Remaining fuel (L)", "Mileage", "Service", "Last used", ...(costs ? ["Unbilled rent"] : [])],
+      sorted.map((e) => [e.name, e.code ?? "", e.make ?? "", e.model ?? "", e.category ?? "", e.ownership === "RENTED" ? "Rented" : "Owned", e.vendorName ?? "", sites(e), e.unit, Number(e.usedQty), e.remainingFuel ?? "", e.actualMileage ?? "", e.service.status.replace("_", " ").toLowerCase(), e.lastUsedOn ?? "", ...(costs ? [Number(e.unbilledRent ?? 0)] : [])]),
     );
-  }
 
   return (
     <AppShell title="Equipment">
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-gray-800">Equipment</h2>
-            <p className="mt-0.5 text-sm text-gray-500">Machines on the sites — where each one is, on what rent, and how long it has run.</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={exportCsv} className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 hover:bg-gray-50">
-              <FileSpreadsheet size={14} /> Export
-            </button>
-            {canCreate && (
-              <button onClick={() => setDialog({ kind: "NEW" })} className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white hover:opacity-90">
-                <Plus size={15} /> New Equipment
-              </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs value={view} onChange={setView} options={[{ value: "MACHINES", label: "Machines" }, { value: "DAILY", label: "Daily" }, { value: "SERVICE", label: "Service" }, ...(costs ? [{ value: "UNBILLED" as const, label: "Unbilled" }] : []), { value: "REPORT", label: "Reports" }]} />
+          {view === "MACHINES" && (
+            <div className="ml-auto flex items-center gap-2">
+              <button onClick={exportCsv} className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 hover:bg-gray-50"><FileSpreadsheet size={14} /> Export</button>
+              {can("EQUIPMENT:CREATE") && <button onClick={() => setAdding(true)} className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white hover:opacity-90"><Plus size={15} /> New equipment</button>}
+            </div>
+          )}
+        </div>
+
+        {view === "DAILY" && (projectId ? <DailyPanel key={projectId} projectId={projectId} /> : <Empty title="Pick a project">The daily log is for one site. Choose it in the project list at the top.</Empty>)}
+        {view === "UNBILLED" && costs && <UnbilledPanel projectId={projectId} />}
+        {view === "REPORT" && <ReportPanel projectId={projectId} />}
+        {error && (view === "MACHINES" || view === "SERVICE") && <Problem text={error} />}
+        {!items && !error && (view === "MACHINES" || view === "SERVICE") && <Loading what="equipment" />}
+        {view === "SERVICE" && items && <ServicesPanel projectId={projectId} machines={all} onChanged={() => void reload()} />}
+
+        {view === "MACHINES" && items && (
+          <>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Stat label="Active machines" value={String(count("active"))} hint={`${all.filter((e) => e.active && e.ownership === "RENTED").length} rented · ${all.filter((e) => e.active && e.ownership === "OWNED").length} owned`} onClick={() => setShow("active")} />
+              <Stat label="On a site now" value={String(count("site"))} hint={`${count("free")} not on any site`} onClick={() => setShow("site")} />
+              <Stat label="Need attention" value={String(count("attention"))} hint="service, papers, fuel or idle" onClick={() => setShow("attention")} />
+              {costs ? <Stat label="Unbilled rent" value={inr(all.reduce((s, e) => s + Number(e.unbilledRent ?? 0), 0))} onClick={() => setView("UNBILLED")} /> : <Stat label="Hours run" value={num2(all.reduce((s, e) => s + Number(e.usedHours), 0))} />}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 focus-within:border-brand-accent">
+                <Search size={15} className="text-gray-400" />
+                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, number, vendor" className="w-full bg-transparent text-sm outline-none" />
+              </div>
+              <div className="w-48"><Select value={show} onChange={(v) => setShow(v as Show)} options={[{ value: "active", label: "Active" }, { value: "site", label: "On a site" }, { value: "free", label: "Not on any site" }, { value: "attention", label: "Need attention" }, { value: "inactive", label: "Inactive" }, { value: "all", label: "All" }]} /></div>
+            </div>
+            {sorted.length === 0 ? <Empty title={all.length === 0 ? "No equipment yet" : "No machine matches"}>{all.length === 0 && "Add the JCBs, tractors and breakers the sites use, then assign them to a project."}</Empty> : (
+              <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+                <table className="w-full min-w-[980px] border-collapse text-sm">
+                  <thead><tr className="border-b border-gray-100 bg-gray-50 text-left text-xs text-gray-500">{th("Equipment", "name")}{th("Vendor", "vendor")}<th className="px-3 py-2 font-medium">On site</th>{th("Ran", "used", true)}{th("Remaining fuel", "fuel", true)}{th("Mileage", "mileage", true)}{costs && th("Unbilled rent", "unbilled", true)}{th("Last used", "last")}</tr></thead>
+                  <tbody>
+                    {sorted.map((e) => (
+                      <tr key={e.id} onClick={() => router.push(`/equipment/${e.id}`)} className="cursor-pointer border-b border-gray-50 last:border-b-0 hover:bg-cyan-50/40">
+                        <td className="px-3 py-2.5"><div className="font-medium text-gray-800">{machineName(e)}</div><div className="mt-0.5 flex flex-wrap gap-1"><OwnerTag e={e} /><Alerts e={e} /></div></td>
+                        <td className="px-3 py-2.5 text-gray-700">{e.vendorName ?? <Dash />}</td>
+                        <td className="px-3 py-2.5 text-xs text-gray-600">{sites(e) || <Dash />}</td>
+                        <td className="px-3 py-2.5 text-right font-medium tabular-nums text-gray-800">{num2(e.usedQty)} {unitShort(e.unit)}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums text-gray-700"><Remaining e={e} /></td>
+                        <td className="px-3 py-2.5 text-right tabular-nums text-gray-700">{mileageText(e.actualMileage, e.unit, e.mileageBasis)}</td>
+                        {costs && <td className="px-3 py-2.5 text-right tabular-nums text-gray-700">{Number(e.unbilledRent) > 0 ? inr(Number(e.unbilledRent)) : <Dash />}</td>}
+                        <td className="px-3 py-2.5 whitespace-nowrap text-gray-600">{e.lastUsedOn ? bookDate(e.lastUsedOn) : <Dash />}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Stat label="Equipment" value={String(items.length)} hint={`${totals.rented} rented · ${totals.owned} owned`} icon={Tractor} />
-          <Stat label="On a site now" value={String(totals.deployed)} icon={Truck} />
-          <Stat label="Hours run" value={num2(totals.hours)} hint={projectId ? "on this project" : "all projects"} icon={Clock} />
-          <Stat label="Usage entries" value={String(totals.entries)} />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-3">
-          <div className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 focus-within:border-cyan-500">
-            <Search size={15} className="text-gray-400" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, code, vendor…" className="w-full bg-transparent text-sm outline-none" />
-          </div>
-          <div className="w-36">
-            <Select value={status} onChange={setStatus} options={[{ value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }, { value: "all", label: "All" }]} />
-          </div>
-          <span className="text-sm text-gray-500">({rows.length})</span>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-gray-300 bg-white py-16 text-sm text-gray-400">
-            <Spinner size={16} className="text-brand-accent" /> Loading equipment…
-          </div>
-        ) : error ? (
-          <div className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-600">{error}</div>
-        ) : items.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-gray-300 bg-white py-16 text-center">
-            <Tractor size={26} className="mx-auto mb-2 text-gray-300" />
-            <p className="text-sm font-medium text-gray-700">{projectId ? "No equipment on this project" : "No equipment yet"}</p>
-            <p className="mt-1 text-xs text-gray-400">Add the tractors, JCBs and breakers the sites hire, deploy them to a project, and log each day&apos;s run.</p>
-            {canCreate && !projectId && (
-              <button onClick={() => setDialog({ kind: "NEW" })} className="mt-4 rounded-lg bg-brand-accent px-4 py-2 text-sm font-semibold text-white hover:opacity-90">
-                Add first equipment
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-            <table className="w-full min-w-[900px] border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 bg-gray-50 text-left text-xs text-gray-500">
-                  <SortTh label="Equipment" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={toggle} className="px-4" />
-                  <SortTh label="Type" sortKey="type" activeKey={sortKey} dir={sortDir} onSort={toggle} className="px-3" />
-                  <SortTh label="Vendor" sortKey="vendor" activeKey={sortKey} dir={sortDir} onSort={toggle} className="px-3" />
-                  <th className="px-3 py-2 font-medium">On site</th>
-                  <SortTh label="Entries" sortKey="entries" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" className="px-3" />
-                  <SortTh label="Hours" sortKey="hours" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" className="px-3" />
-                  <SortTh label="Km" sortKey="distance" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" className="px-3" />
-                  <SortTh label="Last used" sortKey="last" activeKey={sortKey} dir={sortDir} onSort={toggle} className="px-3" />
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((e) => (
-                  <tr key={e.id} onClick={() => router.push(`/equipment/${e.id}`)} className="cursor-pointer border-b border-gray-50 last:border-b-0 hover:bg-cyan-50/40">
-                    <td className="px-4 py-2.5">
-                      <div className="font-medium text-gray-800">{e.name}{!e.active && <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">Inactive</span>}</div>
-                      <div className="text-xs text-gray-400">{[e.code, unitLabel(e.unit), e.fuel].filter(Boolean).join(" · ")}</div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${e.ownership === "RENTED" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
-                        {e.ownership === "RENTED" ? "Rented" : "Owned"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-gray-700">{e.vendorName ?? <span className="text-gray-300">—</span>}</td>
-                    <td className="px-3 py-2.5 text-xs text-gray-600">
-                      {e.activeProjectIds.length === 0 ? <span className="text-gray-300">—</span> : e.activeProjectIds.map((id) => projectName.get(id) ?? `#${id}`).join(", ")}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-gray-700">{e.usageEntries}</td>
-                    <td className="px-3 py-2.5 text-right font-medium text-gray-800">{num2(e.usedHours)}</td>
-                    <td className="px-3 py-2.5 text-right text-gray-700">{Number(e.distance) > 0 ? num2(e.distance) : <span className="text-gray-300">—</span>}</td>
-                    <td className="px-3 py-2.5 text-gray-600">{e.lastUsedOn ? bookDate(e.lastUsedOn) : <span className="text-gray-300">—</span>}</td>
-                    <td className="px-3 py-2.5 text-right" onClick={(ev) => ev.stopPropagation()}>
-                      {canCreate && e.active && (
-                        <button
-                          onClick={() => setDialog({ kind: "USAGE", item: e })}
-                          className="rounded-lg bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
-                        >
-                          + Usage
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {sorted.length === 0 && (
-                  <tr><td colSpan={9} className="px-4 py-10 text-center text-sm text-gray-400">No equipment matches.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          </>
         )}
       </div>
-
-      {dialog?.kind === "NEW" && (
-        <EquipmentFormDialog onClose={() => setDialog(null)} onSaved={(e) => { void load(); router.push(`/equipment/${e.id}`); }} />
-      )}
-      {dialog?.kind === "USAGE" && (
-        <UsageDialog equipment={dialog.item} projectId={projectId} onClose={() => setDialog(null)} onDone={() => void load()} />
-      )}
+      {adding && <MachineForm onClose={() => setAdding(false)} onSaved={(e) => router.push(`/equipment/${e.id}`)} />}
     </AppShell>
-  );
-}
-
-function Stat({ label, value, hint, icon: Icon }: { label: string; value: string; hint?: string; icon?: React.ComponentType<{ size?: number }> }) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white p-3">
-      <div className="flex items-start justify-between">
-        <div className="text-xs text-gray-500">{label}</div>
-        {Icon && <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-50 text-brand-accent"><Icon size={14} /></span>}
-      </div>
-      <FitText className="mt-1 text-lg font-semibold text-gray-900">{value}</FitText>
-      {hint && <div className="text-[11px] text-gray-400">{hint}</div>}
-    </div>
   );
 }

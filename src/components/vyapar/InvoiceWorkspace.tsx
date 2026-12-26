@@ -1,5 +1,7 @@
 "use client";
 
+import { BookTag, isViewOnly, isNormalHere, sideBillHref, useBookFilter } from "@/components/vyapar/BookTag";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { decideApproval, getApprovalChainActive, resubmitApproval } from "@/lib/api";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -204,6 +206,10 @@ export function InvoiceWorkspace({
   // Vyapar opens every transaction list on the current year, not on everything ever recorded.
   const [range, setRange] = useState<DateRange>(() => defaultRange("This Year"));
 
+  /** In the private books a normal entry opens as a read-only panel instead of the form. */
+  const openRow = (i: Invoice) => (isViewOnly(i) ? setViewing(i) : setEditing(i));
+  const { shown: ofBook, control: bookFilter } = useBookFilter(invoices);
+
   const load = useCallback(async () => {
     if (!isBackgroundRefresh()) setLoading(true);
     setError("");
@@ -254,12 +260,12 @@ export function InvoiceWorkspace({
     const openId = params?.get("open");
     if (!openId) return;
     const found = invoices.find((i) => String(i.id) === openId);
-    if (found) setEditing(found);
+    if (found) openRow(found);
   }, [params, invoices]);
 
   const rows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return invoices.filter((i) => {
+    return ofBook.filter((i) => {
       if (!inRange(i.invoiceDate, range)) return false;
       if (statusFilter !== "All" && i.status !== statusFilter) return false;
       if (isPoList && approvalFilter !== "All") {
@@ -270,7 +276,7 @@ export function InvoiceWorkspace({
       if (!q) return true;
       return [fullInvoiceNo(i), i.partyName, i.invoiceDate].some((f) => f?.toLowerCase().includes(q));
     });
-  }, [invoices, search, statusFilter, range, isPoList, approvalFilter, approvals, approvalBucket]);
+  }, [ofBook, search, statusFilter, range, isPoList, approvalFilter, approvals, approvalBucket]);
 
   // Vyapar-style per-column funnels stack on top of the search/status filter.
   const columns = useMemo(
@@ -587,6 +593,7 @@ export function InvoiceWorkspace({
             className="w-full bg-transparent text-sm outline-none"
           />
         </div>
+        {bookFilter}
         {!NON_PAYMENT &&
           (["All", "Unpaid", "Partial", "Paid"] as const).map((s) => (
             <button
@@ -673,13 +680,14 @@ export function InvoiceWorkspace({
               {sorted.map((i) => (
                 <tr
                   key={i.id}
-                  onClick={() => setEditing(i)}
+                  onClick={() => openRow(i)}
                   className="cursor-pointer border-b border-gray-50 transition-colors duration-150 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/40"
                 >
                   <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">{bookDate(i.invoiceDate)}</td>
                   <td className={`px-4 py-2.5 font-medium text-gray-800 ${i.cancelled ? "line-through decoration-rose-400" : ""}`}>
                     <span className="flex items-center gap-2">
                       {fullInvoiceNo(i)}
+                      <BookTag of={i} />
                       {!isPoList && <ApprovalBadge state={approvals[i.id]} />}
                     </span>
                   </td>
@@ -706,7 +714,7 @@ export function InvoiceWorkspace({
                   )}
                   {isPoList && (
                     <td className="px-4 py-2.5" onClick={(e) => e.stopPropagation()}>
-                      {approvalBucket(i) === "Not sent" && !i.cancelled ? (
+                      {approvalBucket(i) === "Not sent" && !i.cancelled && !isNormalHere(i) ? (
                         <span className="flex items-center gap-1.5 whitespace-nowrap">
                           <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700">Draft</span>
                           <button
@@ -720,7 +728,7 @@ export function InvoiceWorkspace({
                       ) : (
                         <span className="flex flex-wrap items-center gap-1.5">
                           <ApprovalBadge state={approvals[i.id]} />
-                          {approvals[i.id]?.canActNow && approvals[i.id]?.status === "PENDING" && !i.cancelled && (
+                          {approvals[i.id]?.canActNow && approvals[i.id]?.status === "PENDING" && !i.cancelled && !isNormalHere(i) && (
                             <>
                               <button
                                 onClick={() => void decidePo(i, true)}
@@ -762,6 +770,7 @@ export function InvoiceWorkspace({
                       hasBalance={!NON_PAYMENT && i.balance > 0}
                       label={fullInvoiceNo(i)}
                       locks={poLocks(i)}
+                      viewOnly={isNormalHere(i) || (sideBillHref(i) ? "PAY" : false)}
                       handlers={{
                         onEdit: () => setEditing(i),
                         onDelete: () => remove(i),
@@ -808,7 +817,7 @@ export function InvoiceWorkspace({
           projectName={projects.find((p) => p.id === String(viewing.projectId))?.name ?? "—"}
           locks={poLocks(viewing)}
           approval={
-            approvalType && approvals[viewing.id] && approvals[viewing.id].status !== "CANCELLED" ? (
+            approvalType && !isNormalHere(viewing) && approvals[viewing.id] && approvals[viewing.id].status !== "CANCELLED" ? (
               <ApprovalPanel
                 entityType={approvalType}
                 entityId={viewing.id}
@@ -823,9 +832,9 @@ export function InvoiceWorkspace({
             ) : undefined
           }
           onClose={() => setViewing(null)}
-          onEdit={() => { setEditing(viewing); setViewing(null); }}
+          onEdit={isViewOnly(viewing) ? undefined : () => { setEditing(viewing); setViewing(null); }}
           onDownload={() => downloadInvoicePdf(viewing, partyOf(viewing), items)}
-          onDelete={async () => {
+          onDelete={isViewOnly(viewing) ? undefined : async () => {
             const target = viewing;
             setViewing(null);
             await remove(target);
@@ -1066,9 +1075,9 @@ function InvoiceDetail({
   locks?: TxnRowLocks;
   approval?: React.ReactNode;
   onClose: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onDownload: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const isIn = MONEY_IN.has(v.docType);
   const partyName = v.partyName || v.billingName || "Walk-in";
@@ -1121,6 +1130,8 @@ function InvoiceDetail({
       from={isIn ? party : account}
       to={isIn ? account : party}
       rows={rows}
+      tag={<BookTag of={v} />}
+      extra={sideBillHref(v) ? <Link href={sideBillHref(v)!} className="text-sm font-medium text-brand-accent hover:underline">This bill is changed on its {v.sourceRef!.startsWith("PRIVATE:WO") ? "work order" : "machine"} →</Link> : undefined}
       linked={v.lines.map((l, i) => ({
         key: `${i}`,
         label: l.itemName || "Item",

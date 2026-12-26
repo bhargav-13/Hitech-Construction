@@ -125,6 +125,12 @@ export interface NavNode {
   badge?: string;
 }
 
+/** Only while the private books are open: bills against work orders and machines, kept apart from the normal ones. */
+export const PRIVATE_NAV: NavNode[] = [
+  { label: "Work Orders", href: "/vyapar/work-orders", feature: "PROCUREMENT_WORK_ORDER", icon: "workorder" },
+  { label: "Equipment", href: "/vyapar/equipment", feature: "EQUIPMENT", icon: "equipment" },
+];
+
 export const VYAPAR_NAV: NavNode[] = [
   { label: "Home", href: "/vyapar", icon: "home" },
   // Parties is a direct link — Details and Groups live as tabs on the one page, and Party

@@ -8,6 +8,7 @@ import { TenderShell, TenderEmpty } from "@/components/tender/TenderShell";
 import { AnalysisVerdictBar } from "@/components/tender/analysis/AnalysisVerdictBar";
 import { AnalysisItemsTab } from "@/components/tender/analysis/AnalysisItemsTab";
 import { AnalysisScenariosTab } from "@/components/tender/analysis/AnalysisScenariosTab";
+import { AnalysisResourceTab } from "@/components/tender/analysis/AnalysisResourceTab";
 import { AnalysisLibraryTab } from "@/components/tender/analysis/AnalysisLibraryTab";
 import { analysisTotals } from "@/lib/tenderAnalysisCalc";
 import { findAnalysis, useAnalysisStore } from "@/lib/tenderAnalysisStore";
@@ -24,7 +25,7 @@ import { useCan } from "@/lib/permissions";
  * a tender that has never been analysed offers to start one instead of 404ing.
  */
 
-const TABS = ["Items", "Scenarios", "Rate library"] as const;
+const TABS = ["Items", "Scenarios", "Rate library", "Materials", "Labour"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function TenderAnalysisPage() {
@@ -38,7 +39,7 @@ export default function TenderAnalysisPage() {
   const can = useCan();
   const showCosts = can("TENDER_ANALYSIS_COSTS");
   const showScenarios = showCosts && can("TENDER_ANALYSIS_SCENARIOS");
-  const tabs = TABS.filter((t) => (t === "Scenarios" ? showScenarios : t === "Rate library" ? showCosts : true));
+  const tabs = TABS.filter((t) => (t === "Scenarios" ? showScenarios : t === "Items" ? true : showCosts));
   const current: Tab = tabs.includes(tab) ? tab : "Items";
 
   const tender = useTenderStore((s) => s.tenders.find((t) => t.id === tenderRef));
@@ -218,6 +219,8 @@ export default function TenderAnalysisPage() {
         {current === "Items" && <AnalysisItemsTab analysis={analysis} totals={totals!} showCosts={showCosts} />}
         {current === "Scenarios" && <AnalysisScenariosTab analysis={analysis} />}
         {current === "Rate library" && <AnalysisLibraryTab analysis={analysis} />}
+        {current === "Materials" && <AnalysisResourceTab key="m" analysis={analysis} kind="MATERIAL" />}
+        {current === "Labour" && <AnalysisResourceTab key="l" analysis={analysis} kind="LABOUR" />}
       </div>
     </TenderShell>
   );

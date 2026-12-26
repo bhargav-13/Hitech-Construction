@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
@@ -97,16 +98,12 @@ export default function PartiesPage() {
     if (!isBackgroundRefresh()) setLoading(true);
     setError("");
     try {
-      // Staff ledgers are the company's payroll money, which never enters the private books — they
-      // start with no staff at all, like every other list in them.
-      const priv = api.isPrivateBooks();
       const [list, users, loanList, reimbList] = await Promise.all([
         vyapar.getParties(undefined, projectId, true),
-        priv ? ([] as UserResponse[]) :
         // An inactive member is hidden everywhere until made Active again.
         api.getUsers(0, 500).then((r) => r.content.filter((u) => !u.isInactive)).catch(() => [] as UserResponse[]),
-        priv ? ([] as PayrollLoan[]) : getAllLoans().catch(() => [] as PayrollLoan[]),
-        priv ? ([] as PayrollReimbursement[]) : getAllReimbursements().catch(() => [] as PayrollReimbursement[]),
+        getAllLoans().catch(() => [] as PayrollLoan[]),
+        getAllReimbursements().catch(() => [] as PayrollReimbursement[]),
       ]);
       setParties(list);
       setMembers(users);
@@ -622,7 +619,7 @@ export default function PartiesPage() {
                     >
                       <span className="min-w-0">
                         <span className={`block truncate text-sm ${active ? "font-medium text-brand-accent" : "text-gray-700"}`}>
-                          {p.name}
+                          {p.name} <BookTag of={p} quiet />
                         </span>
                         {(p.partyGroup || p.userId != null) && (
                           <span className="block truncate text-[11px] text-gray-400">{p.partyGroup ?? "Staff"}</span>
@@ -690,8 +687,10 @@ export default function PartiesPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate text-lg font-semibold text-gray-800">{selected.name}</h3>
+                        <BookTag of={selected} />
                         <button
                           onClick={() => setEditing(selected)}
+                          hidden={isNormalHere(selected)}
                           title="Edit party"
                           className="rounded-md p-1 text-gray-400 transition-colors duration-150 hover:bg-cyan-50 hover:text-brand-accent"
                         >
@@ -753,7 +752,7 @@ export default function PartiesPage() {
                       <RowMenu align="right" buttonLabel={`Actions for ${selected.name}`}>
                         {(close) => (
                           <>
-                            <RowMenuItem icon={Pencil} label="Edit party" onClick={() => { close(); setEditing(selected); }} />
+                            {!isNormalHere(selected) && <RowMenuItem icon={Pencil} label="Edit party" onClick={() => { close(); setEditing(selected); }} />}
                             <RowMenuItem
                               icon={FileSpreadsheet}
                               label="Export ledger"
@@ -767,8 +766,8 @@ export default function PartiesPage() {
                                 void statementOut("print");
                               }}
                             />
-                            <RowMenuDivider />
-                            <RowMenuItem icon={Trash2} label="Delete party" tone="danger" onClick={() => { close(); remove(selected); }} />
+                            {!isNormalHere(selected) && <><RowMenuDivider />
+                            <RowMenuItem icon={Trash2} label="Delete party" tone="danger" onClick={() => { close(); remove(selected); }} /></>}
                           </>
                         )}
                       </RowMenu>
@@ -881,7 +880,7 @@ export default function PartiesPage() {
                                     </Link>
                                   ) : (
                                     <span className="text-gray-700">{r.type}</span>
-                                  )}
+                                  )} <BookTag of={r} />
                                 </td>
                                 <td className="px-4 py-2.5 font-mono text-xs text-gray-500">
                                   {href ? (

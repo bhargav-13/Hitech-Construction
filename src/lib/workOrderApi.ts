@@ -61,6 +61,8 @@ export interface SubconBillLine {
 }
 
 export interface SubconBill {
+  /** Private books only: true = private, false = a normal bill shown there. */
+  privateBook?: boolean | null;
   id: number;
   billNo: string | null;
   billDate: string | null;

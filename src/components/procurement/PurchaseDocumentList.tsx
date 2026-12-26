@@ -63,7 +63,10 @@ export function PurchaseDocumentList({
   emptyHint,
   vyaparHref,
   onChanged,
+  defaultSource = "procurement",
 }: {
+  /** Which documents the list opens on. Orders open on "all": a PO is a buying record wherever it was typed. */
+  defaultSource?: "procurement" | "all";
   /** Reload the list after an edit made from the drawer. */
   onChanged?: () => void;
   rows: Invoice[];
@@ -87,12 +90,12 @@ export function PurchaseDocumentList({
    *
    * This screen used to list the firm's entire purchase ledger — 245 bills, nearly all of them cash
    * purchases and one-offs typed straight into Vyapar — so the module's own screen could not tell a
-   * buyer what the module had actually produced. It now opens on documents raised *through*
+   * buyer what the module had actually produced. Bills therefore open on documents raised *through*
    * procurement: an RFQ award, a subcontractor bill. Those carry a source stamp; everything older
    * does not, and rather than hide it behind a rule nobody can see, "Everything" stays one click
    * away and the count says how many are being left out.
    */
-  const [source, setSource] = useState<"procurement" | "all">("procurement");
+  const [source, setSource] = useState<"procurement" | "all">(defaultSource);
   const [approvalFilter, setApprovalFilter] = useState("all");
   /** Onsite's PO Status filter: Open / Closed (purchase orders only). */
   const [poState, setPoState] = useState("all");

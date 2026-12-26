@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { FolderKanban } from "lucide-react";
+import { Activity, FilePlus2, FileSearch, FileText, FolderKanban, ListChecks, type LucideIcon } from "lucide-react";
 import { Drawer } from "@/components/Drawer";
+import { useCan } from "@/lib/permissions";
+import { useTenderStore } from "@/lib/tenderStore";
 import { useProjects } from "@/lib/useProjects";
 import { bucketOf, isEmdBlocked, needsEmdAhead } from "@/lib/tenderMetrics";
-import { BUCKET_META, contractValueOf } from "@/lib/tenderTypes";
+import { BUCKET_META, EMD_STATE_META, STATUS_META, contractValueOf, shownStatus } from "@/lib/tenderTypes";
 import type { EmdMode, SecurityType, Tender, TenderBucket } from "@/lib/tenderTypes";
-import { SECURITY_DUE_TONE_CLASS, additionalSecuritiesOf, additionalTypeLabel, dueHint, securityDueTone, tdate } from "@/lib/tenderHelpers";
+import { DUE_TONE_CLASS, SECURITY_DUE_TONE_CLASS, additionalSecuritiesOf, additionalTypeLabel, documentStatus, dueHint, dueTone, milestoneStatus, securityDueTone, tdate } from "@/lib/tenderHelpers";
 import { inr } from "@/lib/format";
 
 /** One tender behind a dashboard figure, with the part of that figure it accounts for. */
@@ -68,45 +70,131 @@ export function TenderDrillDrawer({ drill, onClose }: { drill: Drill; onClose: (
         ) : (
           <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
             {rows.map(({ tender: t, amount, note, due }, i) => {
-              const project = projectName(t.projectId);
-              const bucket = bucketOf(t);
-              return (
-                <li key={`${t.id}-${i}`} className="flex items-start gap-3 px-3 py-2.5 hover:bg-gray-50">
-                  <div className="min-w-0 flex-1">
-                    <Link href={tenderHref(t)} className="block truncate text-sm font-medium text-gray-800 hover:text-brand-accent" title={t.nameOfWork ?? ""}>
-                      {t.nameOfWork ?? "Untitled tender"}
-                    </Link>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-500">
-                      <span className="inline-flex items-center gap-1">
-                        <span className={`h-1.5 w-1.5 rounded-full ${BUCKET_META[bucket].bar}`} />
-                        {BUCKET_META[bucket].label}
-                      </span>
-                      {t.department && <span>· {t.department}</span>}
-                      {note && <span>· {note}</span>}
-                      {due && (
-                        <span className={SECURITY_DUE_TONE_CLASS[securityDueTone(due)]} title={dueHint(due)}>
-                          Due {tdate(due)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-1 text-[11px]">
-                      {project ? (
-                        <Link href={`/project/${t.projectId}`} className="inline-flex items-center gap-1 font-medium text-brand-accent hover:underline">
-                          <FolderKanban size={11} /> {project}
-                        </Link>
-                      ) : (
-                        <span className="text-gray-400">{t.stage === "WON" ? "Won — no project yet" : "No project"}</span>
-                      )}
-                    </div>
-                  </div>
-                  {showAmount && <span className="shrink-0 text-sm font-semibold whitespace-nowrap text-gray-800 tabular-nums">{inr(amount ?? 0)}</span>}
-                </li>
-              );
+              return <DrillItem key={`${t.id}-${i}`} t={t} amount={showAmount ? (amount ?? 0) : null} note={note} due={due} project={projectName(t.projectId)} />;
             })}
           </ul>
         )}
       </div>
     </Drawer>
+  );
+}
+
+/** One tender in the list: where it stands, its figures and dates, what is still pending, and where to go next. */
+function DrillItem({ t, amount, note, due, project }: { t: Tender; amount: number | null; note?: string | null; due?: string | null; project: string | null }) {
+  const can = useCan();
+  const documents = useTenderStore((s) => s.documents);
+  const documentSteps = useTenderStore((s) => s.documentSteps);
+  const hardcopy = useTenderStore((s) => s.hardcopy);
+  const milestones = useTenderStore((s) => s.milestones);
+  const milestoneSteps = useTenderStore((s) => s.milestoneSteps);
+
+  const ref = t.tenderId?.trim();
+  const doc = ref ? documents.find((d) => d.tenderId?.trim() === ref) : undefined;
+  const track = ref ? milestones.find((m) => m.tenderId?.trim() === ref) : undefined;
+  const docs = doc ? documentStatus(doc, documentSteps) : null;
+  const sent = ref ? hardcopy.find((h) => h.tenderId?.trim() === ref) : undefined;
+  const progress = track ? milestoneStatus(track, milestoneSteps) : null;
+
+  const bucket = bucketOf(t);
+  const status = shownStatus(t);
+  const bidding = t.stage === "SORTING" || t.stage === "RESEARCH";
+  // A lost or cancelled tender has nothing left to chase.
+  const open = t.stage !== "LOST" && status !== "CANCELLED" && status !== "RETENDERED";
+  const contract = contractValueOf(t);
+  const query = encodeURIComponent(ref ?? "");
+
+  const facts: [string, string][] = [];
+  if (ref) facts.push(["Tender ID", ref]);
+  if (t.estimatedCost) facts.push(["Estimated", inr(t.estimatedCost)]);
+  if (contract) facts.push(["Contract", inr(contract)]);
+  if (t.emd) facts.push(["EMD", `${inr(t.emd)}${t.emdState ? ` (${EMD_STATE_META[t.emdState].label})` : ""}`]);
+  if (!bidding && t.submissionDate) facts.push(["Submitted", tdate(t.submissionDate)]);
+  if (sent) facts.push(["Hardcopy", sent.arrived || (sent.date ? `Sent ${tdate(sent.date)}` : "Not sent")]);
+  else if (open && t.hardcopyDue) facts.push(["Hardcopy due", tdate(t.hardcopyDue)]);
+  if (open && t.nextFollowUp) facts.push(["Follow up", `${tdate(t.nextFollowUp)}${t.nextFollowUpNote ? ` — ${t.nextFollowUpNote}` : ""}`]);
+
+  return (
+    <li className="px-3 py-3 hover:bg-gray-50/60">
+      <div className="flex items-start gap-3">
+        <Link href={tenderHref(t)} className="min-w-0 flex-1 truncate text-sm font-medium text-gray-800 hover:text-brand-accent" title={t.nameOfWork ?? ""}>
+          {t.nameOfWork ?? "Untitled tender"}
+        </Link>
+        {amount != null && <span className="shrink-0 text-sm font-semibold whitespace-nowrap text-gray-800 tabular-nums">{inr(amount)}</span>}
+      </div>
+
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-gray-500">
+        <span className={`rounded-full px-1.5 py-0.5 font-medium ring-1 ring-inset ${status && !bidding ? STATUS_META[status].chip : BUCKET_META[bucket].chip}`}>
+          {status && !bidding ? STATUS_META[status].label : BUCKET_META[bucket].label}
+        </span>
+        {t.pendingStage && <span className="rounded-full bg-violet-50 px-1.5 py-0.5 font-medium text-violet-700 ring-1 ring-inset ring-violet-600/20">Waiting for approval</span>}
+        {bidding && t.deadline && (
+          <span className={DUE_TONE_CLASS[dueTone(t.deadline)]} title={dueHint(t.deadline)}>
+            Deadline {tdate(t.deadline)}
+          </span>
+        )}
+        {due && (
+          <span className={SECURITY_DUE_TONE_CLASS[securityDueTone(due)]} title={dueHint(due)}>
+            Due {tdate(due)}
+          </span>
+        )}
+        {t.department && <span>{t.department}</span>}
+        {note && <span>· {note}</span>}
+      </div>
+
+      {facts.length > 0 && (
+        <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px]">
+          {facts.map(([k, v]) => (
+            <div key={k} className="flex gap-1">
+              <dt className="text-gray-400">{k}</dt>
+              <dd className="font-medium text-gray-600">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {open && progress?.current && (
+        <p className="mt-1.5 text-[11px] text-gray-500">
+          Next step: <span className="font-medium text-gray-700">{progress.current.label}</span> · {progress.done}/{progress.total} steps done
+        </p>
+      )}
+      {open && docs && (
+        <p className="mt-1 text-[11px]">
+          {docs.pending.length === 0 ? (
+            <span className="text-emerald-600">All {docs.total} documents are in</span>
+          ) : (
+            <span className="text-amber-700">
+              {docs.pending.length} pending document{docs.pending.length === 1 ? "" : "s"}:{" "}
+              <span className="text-gray-600">{docs.pending.map((p) => (p.missing === "both copies" ? p.label : `${p.label} (${p.missing})`)).join(", ")}</span>
+            </span>
+          )}
+        </p>
+      )}
+      {open && !doc && (t.stage === "APPLIED" || t.stage === "WON") && <p className="mt-1 text-[11px] text-gray-400">No document record yet</p>}
+
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <RowLink href={tenderHref(t)} icon={FileSearch} label="Open tender" />
+        {doc && can("TENDER_DOCUMENTS:VIEW") && <RowLink href={`/tender/documents?open=${query}`} icon={FileText} label="Documents" />}
+        {open && !doc && ref && (t.stage === "APPLIED" || t.stage === "WON") && can("TENDER_DOCUMENTS:CREATE") && (
+          <RowLink href={`/tender/documents?add=${t.id}`} icon={FilePlus2} label="Start documents" />
+        )}
+        {track && can("TENDER_TRACKER:VIEW") && <RowLink href={`/tender/tracker?open=${query}`} icon={ListChecks} label="Status tracker" />}
+        {open && can("TENDER_ANALYSIS:VIEW") && <RowLink href={`/tender/analysis/${t.id}`} icon={Activity} label="Health analysis" />}
+        {project && <RowLink href={`/project/${t.projectId}`} icon={FolderKanban} label={project} />}
+        {!project && t.stage === "WON" && <span className="self-center text-[11px] text-gray-400">Won, no project yet</span>}
+      </div>
+    </li>
+  );
+}
+
+function RowLink({ href, icon: Icon, label }: { href: string; icon: LucideIcon; label: string }) {
+  return (
+    <Link
+      href={href}
+      title={label}
+      className="inline-flex max-w-[260px] items-center gap-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-600 transition-colors hover:border-brand-accent hover:text-brand-accent"
+    >
+      <Icon size={11} className="shrink-0" /> <span className="truncate">{label}</span>
+    </Link>
   );
 }
 

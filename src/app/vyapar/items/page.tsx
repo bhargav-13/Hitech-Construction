@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
@@ -529,8 +530,8 @@ export default function ItemsPage() {
                 <input
                   type="checkbox"
                   aria-label="Select all"
-                  checked={filtered.length > 0 && filtered.every((i) => picked.has(i.id))}
-                  onChange={(e) => setPicked(e.target.checked ? new Set(filtered.map((i) => i.id)) : new Set())}
+                  checked={filtered.length > 0 && filtered.filter((i) => !isNormalHere(i)).every((i) => picked.has(i.id)) && picked.size > 0}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(filtered.filter((i) => !isNormalHere(i)).map((i) => i.id)) : new Set())}
                   className="mr-2 h-3.5 w-3.5 accent-cyan-600"
                 />
                 <button
@@ -571,6 +572,7 @@ export default function ItemsPage() {
                         type="checkbox"
                         aria-label={`Select ${i.name}`}
                         checked={picked.has(i.id)}
+                        disabled={isNormalHere(i)}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) =>
                           setPicked((prev) => {
@@ -584,7 +586,7 @@ export default function ItemsPage() {
                       />
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-sm ${active ? "font-medium text-brand-accent" : "text-gray-700"}`}>
-                          {i.name}
+                          {i.name} <BookTag of={i} quiet />
                         </span>
                         {i.category && <span className="block truncate text-[11px] text-gray-400">{i.category}</span>}
                       </span>
@@ -625,8 +627,10 @@ export default function ItemsPage() {
                       <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate text-lg font-semibold text-gray-800">{selected.name}</h3>
+                        <BookTag of={selected} />
                         <button
                           onClick={() => setEditing(selected)}
+                          hidden={isNormalHere(selected)}
                           title="Edit item"
                           className="rounded-md p-1 text-gray-400 transition-colors duration-150 hover:bg-cyan-50 hover:text-brand-accent"
                         >
@@ -679,7 +683,7 @@ export default function ItemsPage() {
                       <RowMenu align="right" buttonLabel={`Actions for ${selected.name}`}>
                         {(close) => (
                           <>
-                            <RowMenuItem icon={Pencil} label="Edit item" onClick={() => { close(); setEditing(selected); }} />
+                            {!isNormalHere(selected) && <RowMenuItem icon={Pencil} label="Edit item" onClick={() => { close(); setEditing(selected); }} />}
                             <RowMenuItem
                               icon={FileSpreadsheet}
                               label="Export ledger"
@@ -718,8 +722,8 @@ export default function ItemsPage() {
                                 );
                               }}
                             />
-                            <RowMenuDivider />
-                            <RowMenuItem icon={Trash2} label="Delete item" tone="danger" onClick={() => { close(); remove(selected); }} />
+                            {!isNormalHere(selected) && <><RowMenuDivider />
+                            <RowMenuItem icon={Trash2} label="Delete item" tone="danger" onClick={() => { close(); remove(selected); }} /></>}
                           </>
                         )}
                       </RowMenu>
@@ -806,6 +810,7 @@ export default function ItemsPage() {
                                     }`}
                                   />
                                   {r.type}
+                                  <BookTag of={r} />
                                 </span>
                               </td>
                               <td className="px-4 py-2.5 font-mono text-xs">

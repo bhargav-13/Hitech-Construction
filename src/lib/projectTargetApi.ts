@@ -339,6 +339,14 @@ export const addResource = (
   },
 ) => apiRequest<ApiTarget>(`${base(projectId)}/targets/${targetId}/resources`, { method: "POST", body });
 
+/** Save one kind's whole list. Rows with an id are updated, rows left out are removed. */
+export const setResources = (
+  projectId: number,
+  targetId: number,
+  kind: ResourceKind,
+  rows: { id: number | null; refId: number | null; name: string; unit: string | null; quantity: number; rate?: number; note: string | null }[],
+) => apiRequest<ApiTarget>(`${base(projectId)}/targets/${targetId}/resources/${kind}`, { method: "PUT", body: rows });
+
 export const removeResource = (projectId: number, targetId: number, resourceId: number) =>
   apiRequest<ApiTarget>(`${base(projectId)}/targets/${targetId}/resources/${resourceId}`, {
     method: "DELETE",

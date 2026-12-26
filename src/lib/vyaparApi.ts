@@ -31,6 +31,8 @@ export const GST_TYPES = [
 export type GstType = (typeof GST_TYPES)[number];
 
 export interface Party {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   name: string;
   partyType: PartyType;
@@ -67,6 +69,8 @@ export interface Party {
 
 /** A single line in a party's ledger — documents and payments interleaved by date. */
 export interface PartyLedgerRow {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   kind: "INVOICE" | "PAYMENT";
   type: string;
@@ -78,6 +82,8 @@ export interface PartyLedgerRow {
 }
 
 export interface Item {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   name: string;
   category: string | null;
@@ -118,6 +124,8 @@ export interface Item {
 
 /** A single movement in an item's stock ledger. */
 export interface ItemLedgerRow {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   type: string;
   ref: string | null;
@@ -156,6 +164,8 @@ export interface InvoiceLine {
 }
 
 export interface Invoice {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   docType: DocType;
   invoiceNo: string;
@@ -232,6 +242,8 @@ export interface Invoice {
 }
 
 export interface Payment {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   direction: "IN" | "OUT";
   partyId: number | null;
@@ -608,6 +620,8 @@ export const DOC_LABEL: Record<DocType, string> = {
 
 // ---- Cash & Bank ----
 export interface BankAccount {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   name: string;
   openingBalance: number;
@@ -626,6 +640,8 @@ export interface BankAccount {
 
 /** One movement against a bank or cash account. */
 export interface CashBankTxn {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   accountId: number | null;
   type: string;
@@ -643,6 +659,8 @@ export interface CashBankTxn {
 }
 
 export interface Cheque {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   chequeNo: string;
   partyName: string | null;
@@ -656,6 +674,8 @@ export interface Cheque {
 }
 
 export interface LoanAccount {
+  /** Private books only: true = private, false = a normal entry shown there. */
+  privateBook?: boolean | null;
   id: number;
   name: string;
   lender: string | null;

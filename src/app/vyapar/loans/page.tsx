@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useState } from "react";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
 import { Drawer } from "@/components/Drawer";
@@ -126,7 +127,7 @@ export default function LoanAccountsPage() {
                 <div key={l.id} className="rounded-xl border border-gray-200 bg-white p-4 transition-shadow duration-150 hover:shadow-md">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold text-gray-800">{l.name}</h3>
+                      <h3 className="truncate text-sm font-semibold text-gray-800">{l.name} <BookTag of={l} /></h3>
                       {l.lender && <p className="truncate text-xs text-gray-400">{l.lender}</p>}
                     </div>
                     <span className="shrink-0 rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500">{l.interestRate}%</span>

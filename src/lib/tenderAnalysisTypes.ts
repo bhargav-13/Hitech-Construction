@@ -14,6 +14,8 @@
  * tenderAnalysisCalc.ts, so a rate edit can never leave a stale total behind.
  */
 
+import type { ResourceUse } from "./resourceLibraryApi";
+
 /** Site overheads are quoted either as a share of the tender value or as a flat sum. */
 export type ExpenseBasis = "PCT_OF_TENDER" | "FLAT";
 
@@ -54,6 +56,13 @@ export interface BoqLine {
   labourRate: number | null;
   /** Machinery, subcontract, carriage — anything that is neither material nor labour. */
   otherRate: number | null;
+
+  /**
+   * The materials / labour picked for one unit of this item. When there are any, they ARE the
+   * material / labour rate (Σ qty × rate); a line without them holds a rate typed or remembered.
+   */
+  materials?: ResourceUse[];
+  labour?: ResourceUse[];
 
   /** Rate-library row this was matched to, when it came from there. */
   libraryItemId?: string | null;
@@ -127,6 +136,9 @@ export interface RateLibraryItem {
   labourRate: number | null;
   materialRate: number | null;
   otherRate?: number | null;
+  /** What the rates were built from last time, so the next tender gets the list and not just a sum. */
+  materials?: ResourceUse[];
+  labour?: ResourceUse[];
   /** How many sheets across the workbook priced this item. A proxy for how trustworthy the rate is. */
   usageCount: number;
   /** Which tenders/sheets it came from, for provenance. */

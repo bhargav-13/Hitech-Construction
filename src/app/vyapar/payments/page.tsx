@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
 import { Drawer, DrawerField } from "@/components/Drawer";
@@ -148,7 +149,7 @@ export default function VyaparPaymentsPage() {
                 {rows.map((p) => (
                   <tr key={p.id} className="border-b border-gray-50 transition-colors duration-150 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/40">
                     <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">{formatDate(p.paymentDate)}</td>
-                    <td className="px-4 py-2.5 font-medium text-gray-800">{p.partyName ?? "—"}</td>
+                    <td className="px-4 py-2.5 font-medium text-gray-800">{p.partyName ?? "—"} <BookTag of={p} /></td>
                     <td className="px-4 py-2.5">
                       <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${p.direction === "IN" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
                         {p.direction === "IN" ? <ArrowDownLeft size={11} /> : <ArrowUpRight size={11} />}
@@ -162,11 +163,11 @@ export default function VyaparPaymentsPage() {
                     </td>
                     <td className="px-4 py-2.5 text-right">
                       <div className="inline-flex">
-                        <RowMenu align="right" buttonLabel="Payment actions">
+                        {!isNormalHere(p) && <RowMenu align="right" buttonLabel="Payment actions">
                           {(close) => (
                             <RowMenuItem icon={Trash2} label="Delete" tone="danger" onClick={() => { close(); remove(p); }} />
                           )}
-                        </RowMenu>
+                        </RowMenu>}
                       </div>
                     </td>
                   </tr>

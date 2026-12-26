@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere, useBookFilter } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { VyaparEmpty } from "@/components/vyapar/VyaparShell";
@@ -122,14 +123,15 @@ export function PaymentWorkspace({
   const openId = params?.get("open");
   const highlightRef = useRef<HTMLTableRowElement>(null);
 
+  const { shown: ofBook, control: bookFilter } = useBookFilter(payments);
   const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return payments.filter((p) => {
+    return ofBook.filter((p) => {
       if (!inRange(p.paymentDate, range)) return false;
       if (!q) return true;
       return [p.partyName, p.notes, p.reference, p.paymentDate, p.mode].some((f) => f?.toLowerCase().includes(q));
     });
-  }, [payments, search, range]);
+  }, [ofBook, search, range]);
 
   // Vyapar-style per-column funnels, stacked on the search and date range — the same filters the
   // sale and purchase lists have. Totals, count, PDF and export all follow what is filtered.
@@ -310,6 +312,7 @@ export function PaymentWorkspace({
             className="w-full bg-transparent text-sm outline-none"
           />
         </div>
+        {bookFilter}
       </div>
 
       {error && <div className="rounded-lg bg-rose-50 px-4 py-2 text-sm text-rose-600">{error}</div>}
@@ -384,6 +387,7 @@ export function PaymentWorkspace({
                   <td className="px-4 py-2.5 font-medium text-gray-800">
                     <span className="flex items-center gap-2">
                       {p.partyName ?? "—"}
+                      <BookTag of={p} />
                       <ApprovalBadge state={approvals[p.id]} />
                     </span>
                   </td>
@@ -398,6 +402,7 @@ export function PaymentWorkspace({
                   <td className="px-4 py-2.5" onClick={(ev) => ev.stopPropagation()}>
                     <TxnRowActions
                       kind="PAYMENT"
+                      viewOnly={isNormalHere(p)}
                       label={descOf(p) || `${title} ${p.id}`}
                       handlers={{
                         onEdit: () => setEditingPayment(p),
@@ -422,13 +427,13 @@ export function PaymentWorkspace({
       {viewing && (
         <PaymentDetail
           payment={viewing}
-          approval={approvals[viewing.id]}
+          approval={isNormalHere(viewing) ? undefined : approvals[viewing.id]}
           onApprovalChanged={() => void reloadApprovals()}
           projectName={projects.find((x) => x.id === String(viewing.projectId))?.name ?? null}
           onClose={() => setViewing(null)}
-          onEdit={() => { setEditingPayment(viewing); setViewing(null); }}
+          onEdit={isNormalHere(viewing) ? undefined : () => { setEditingPayment(viewing); setViewing(null); }}
           onDownload={() => printOne(viewing)}
-          onDelete={async () => {
+          onDelete={isNormalHere(viewing) ? undefined : async () => {
             setViewing(null);
             await remove(viewing);
           }}
@@ -878,7 +883,7 @@ function PaymentDetail({
   onClose: () => void;
   onEdit?: () => void;
   onDownload: () => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const isIn = p.direction === "IN";
   const account = { caption: isIn ? "Received in" : "Paid by", name: p.mode || "—", kind: "account" as const };
@@ -895,6 +900,7 @@ function PaymentDetail({
       title={isIn ? "Payment In" : "Payment Out"}
       subtitle={formatDate(p.paymentDate)}
       tone={isIn ? "in" : "out"}
+      tag={<BookTag of={p} />}
       number={`${isIn ? "PI" : "PO"}-${p.id}`}
       amountLabel={isIn ? "Amount received" : "Amount paid"}
       amount={p.amount}

@@ -16,6 +16,8 @@ import {
 import { Drawer } from "@/components/Drawer";
 import { Modal } from "@/components/Modal";
 import { Select } from "@/components/Select";
+import { ResourceDrawer } from "@/components/resources/ResourceDrawer";
+import type { LibraryKind } from "@/lib/resourceLibraryApi";
 import { inr } from "@/lib/format";
 import { useUsers } from "@/lib/useUsers";
 import * as api from "@/lib/projectTargetApi";
@@ -478,9 +480,11 @@ function ProgressModal({
 
 const RESOURCE_META: Record<ResourceKind, { label: string; icon: typeof Package }> = {
   MATERIAL: { label: "Material", icon: Package },
-  WORKFORCE: { label: "Workforce", icon: HardHat },
+  WORKFORCE: { label: "Labour", icon: HardHat },
   EQUIPMENT: { label: "Equipment", icon: Hammer },
 };
+
+const LIBRARY_OF: Record<ResourceKind, LibraryKind> = { MATERIAL: "MATERIAL", WORKFORCE: "LABOUR", EQUIPMENT: "EQUIPMENT" };
 
 function ResourcesTab({
   projectId,
@@ -520,7 +524,7 @@ function ResourcesTab({
                   disabled={busy}
                   className="ml-auto rounded-md border border-gray-200 px-2 py-1 text-[11px] text-gray-600 transition-colors duration-150 hover:bg-gray-50 disabled:opacity-40"
                 >
-                  Add
+                  {rows.length > 0 ? "Edit" : "Add"}
                 </button>
               )}
             </div>
@@ -570,104 +574,49 @@ function ResourcesTab({
       })}
 
       {adding && (
-        <ResourceModal
-          kind={adding}
+        <ResourceDrawer
+          kind={LIBRARY_OF[adding]}
+          workName={target.name}
+          workQty={target.targetQty}
+          workUnit={target.unit}
+          totalOnly={adding === "EQUIPMENT" || !(target.targetQty > 0)}
+          showCosts={seesCost}
+          canAddNew={adding !== "EQUIPMENT"}
+          canRemove={canRemove}
+          initial={target.resources
+            .filter((r) => r.kind === adding)
+            .map((r) => ({
+              id: String(r.id),
+              refId: r.refId,
+              name: r.name,
+              unit: r.unit ?? "",
+              qty: adding === "EQUIPMENT" || !(target.targetQty > 0) ? r.quantity : r.quantity / target.targetQty,
+              rate: r.rate,
+            }))}
           onClose={() => setAdding(null)}
-          onSave={async (body) => {
-            await api.addResource(projectId, target.id, { kind: adding, ...body });
+          onSave={async (rows) => {
+            const total = adding === "EQUIPMENT" || !(target.targetQty > 0) ? 1 : target.targetQty;
+            await api.setResources(
+              projectId,
+              target.id,
+              adding,
+              rows.map((r) => ({
+                // Rows from the server carry its id; freshly picked ones don't have one yet.
+                id: /^\d+$/.test(r.id) ? Number(r.id) : null,
+                refId: r.refId,
+                name: r.name,
+                unit: r.unit || null,
+                quantity: Math.round(r.qty * total * 1000) / 1000,
+                // No costs shown → send none, and the server keeps or looks up the rate.
+                rate: seesCost ? r.rate : undefined,
+                note: null,
+              })),
+            );
             await onChanged();
-            setAdding(null);
           }}
         />
       )}
     </section>
-  );
-}
-
-function ResourceModal({
-  kind,
-  onClose,
-  onSave,
-}: {
-  kind: ResourceKind;
-  onClose: () => void;
-  onSave: (b: { name: string; unit: string | null; quantity: number; rate?: number; note: string | null }) => Promise<void>;
-}) {
-  const { seesCost } = useProjectAccess();
-  const [name, setName] = useState("");
-  const [unit, setUnit] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [rate, setRate] = useState("");
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const amount = (Number(quantity) || 0) * (Number(rate) || 0);
-
-  return (
-    <Modal onClose={onClose}>
-      <div className="w-[400px] max-w-full space-y-4 p-5">
-        <h2 className="text-base font-semibold text-gray-800">Add {RESOURCE_META[kind].label.toLowerCase()}</h2>
-        {error && <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">{error}</div>}
-
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          autoFocus
-          placeholder={kind === "MATERIAL" ? "DWC pipe 300mm" : kind === "WORKFORCE" ? "Pipe gang" : "JCB 3DX"}
-          className="w-full rounded-lg border border-gray-200 px-2.5 py-2 text-sm focus:border-brand-accent focus:outline-none"
-        />
-        <div className={`grid gap-2 ${seesCost ? "grid-cols-3" : "grid-cols-2"}`}>
-          <input
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            inputMode="decimal"
-            placeholder="Qty"
-            className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
-          />
-          <input
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            placeholder="Unit"
-            className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm focus:border-brand-accent focus:outline-none"
-          />
-          {seesCost && (
-            <input
-              value={rate}
-              onChange={(e) => setRate(e.target.value)}
-              inputMode="decimal"
-              placeholder="Rate"
-              className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm tabular-nums focus:border-brand-accent focus:outline-none"
-            />
-          )}
-        </div>
-        {seesCost && amount > 0 && <p className="text-right text-xs tabular-nums text-gray-500">{inr(amount)}</p>}
-
-        <button
-          type="button"
-          disabled={!name.trim() || saving}
-          onClick={async () => {
-            setSaving(true);
-            setError("");
-            try {
-              await onSave({
-                name: name.trim(),
-                unit: unit.trim() || null,
-                quantity: Number(quantity) || 0,
-                // No rate field shown → send none, rather than a 0 the role never typed.
-                rate: seesCost ? Number(rate) || 0 : undefined,
-                note: null,
-              });
-            } catch (e) {
-              setError(e instanceof Error ? e.message : "That was refused.");
-              setSaving(false);
-            }
-          }}
-          className="w-full rounded-lg bg-brand-accent py-2.5 text-sm font-semibold text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-40"
-        >
-          {saving ? "Adding…" : "Add"}
-        </button>
-      </div>
-    </Modal>
   );
 }
 

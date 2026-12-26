@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
 import { BankAccountDialog, CashBankEntryDialog } from "@/components/vyapar/CashBankDialogs";
@@ -272,7 +273,7 @@ export default function BankAccountsPage() {
                       className={`flex w-full items-center justify-between gap-2 border-b border-gray-50 px-3 py-2.5 text-left transition-colors duration-150 last:border-b-0 ${active ? "bg-cyan-50" : "hover:bg-gray-50"}`}
                     >
                       <span className="min-w-0">
-                        <span className={`block truncate text-sm ${active ? "font-medium text-brand-accent" : "text-gray-700"}`}>{a.name}</span>
+                        <span className={`block truncate text-sm ${active ? "font-medium text-brand-accent" : "text-gray-700"}`}>{a.name} <BookTag of={a} quiet /></span>
                         {a.bankName && <span className="block truncate text-[11px] text-gray-400">{a.bankName}</span>}
                       </span>
                       <span className={`shrink-0 text-sm ${a.balance < 0 ? "text-rose-600" : a.balance > 0 ? "text-emerald-600" : "text-gray-400"}`}>
@@ -292,7 +293,8 @@ export default function BankAccountsPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <h3 className="truncate text-lg font-semibold text-gray-800">{selected.name}</h3>
-                      <button onClick={() => setEditing(selected)} title="Edit account" className="rounded-md p-1 text-gray-400 transition-colors duration-150 hover:bg-cyan-50 hover:text-brand-accent">
+                      <BookTag of={selected} />
+                      <button hidden={isNormalHere(selected)} onClick={() => setEditing(selected)} title="Edit account" className="rounded-md p-1 text-gray-400 transition-colors duration-150 hover:bg-cyan-50 hover:text-brand-accent">
                         <Pencil size={14} />
                       </button>
                     </div>
@@ -341,7 +343,7 @@ export default function BankAccountsPage() {
                     <RowMenu align="right" buttonLabel={`Actions for ${selected.name}`}>
                       {(close) => (
                         <>
-                          <RowMenuItem icon={Pencil} label="Edit account" onClick={() => { close(); setEditing(selected); }} />
+                          {!isNormalHere(selected) && <RowMenuItem icon={Pencil} label="Edit account" onClick={() => { close(); setEditing(selected); }} />}
                           <RowMenuItem icon={FileSpreadsheet} label="Export statement" onClick={() => { close(); exportRowsToCsv(`${selected.name}-statement`, head, data); }} />
                           <RowMenuItem
                             icon={FileText}
@@ -349,8 +351,8 @@ export default function BankAccountsPage() {
                             label="Download PDF"
                             onClick={() => { close(); statementPdf(); }}
                           />
-                          <RowMenuDivider />
-                          <RowMenuItem icon={Trash2} label="Delete account" tone="danger" onClick={() => { close(); remove(selected); }} />
+                          {!isNormalHere(selected) && <><RowMenuDivider />
+                          <RowMenuItem icon={Trash2} label="Delete account" tone="danger" onClick={() => { close(); remove(selected); }} /></>}
                         </>
                       )}
                     </RowMenu>
@@ -504,7 +506,7 @@ export function TxnTable({
                   title={`Open ${t.type}`}
                   className="border-b border-gray-50 transition-colors duration-150 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/40"
                 >
-                  <td className="px-4 py-2.5 font-medium text-gray-700">{t.type}</td>
+                  <td className="px-4 py-2.5 font-medium text-gray-700">{t.type} <BookTag of={t} /></td>
                   <td className="px-4 py-2.5 text-gray-600">{t.name ?? "—"}</td>
                   <td className="px-4 py-2.5 text-gray-600">{t.date ?? "—"}</td>
                   <td className={`px-4 py-2.5 text-right font-medium ${t.direction === "in" ? "text-emerald-600" : "text-rose-600"}`}>
@@ -512,7 +514,7 @@ export function TxnTable({
                   </td>
                   {showActions && (
                     <td className="px-3 py-1.5 text-right whitespace-nowrap">
-                      {canEdit && (
+                      {canEdit && !isNormalHere(t) && (
                         <button
                           type="button"
                           title="Edit"
@@ -523,7 +525,7 @@ export function TxnTable({
                           <Pencil size={14} />
                         </button>
                       )}
-                      {onDelete && t.source !== "DOC" && (
+                      {onDelete && !isNormalHere(t) && t.source !== "DOC" && (
                         <button
                           type="button"
                           title="Delete"

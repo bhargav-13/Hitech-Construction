@@ -1,4 +1,5 @@
 import * as api from "./projectTargetApi";
+import type { ResourceUse } from "./resourceLibraryApi";
 import { costRateOf, expenseAmount, groupedBoq } from "./tenderAnalysisCalc";
 import type { TenderAnalysis } from "./tenderAnalysisTypes";
 import type { HandoffOptions } from "./projectBoqStore";
@@ -38,6 +39,15 @@ export async function handoffToServer(
   const items = [];
   for (const g of groups) {
     for (const { line } of g.lines) {
+      const planned = (kind: api.ResourceKind, r: ResourceUse) => ({
+        kind,
+        refId: r.refId,
+        name: r.name,
+        unit: r.unit,
+        quantity: Math.round(r.qty * line.qty * 1000) / 1000,
+        rate: opts.carryCost ? r.rate : 0,
+        note: null,
+      });
       items.push({
         srNo: line.srNo,
         groupKey: g.key,
@@ -50,6 +60,11 @@ export async function handoffToServer(
         costRate: opts.carryCost ? (costRateOf(line) ?? 0) + line.rate * overheadShare : 0,
         overheadRate: opts.carryCost ? line.rate * overheadShare : 0,
         sourceLineId: null,
+        // What was picked at bid time becomes the target's plan: per-unit quantities × the line's.
+        resources: [
+          ...(line.materials ?? []).map((r) => planned("MATERIAL", r)),
+          ...(line.labour ?? []).map((r) => planned("WORKFORCE", r)),
+        ],
       });
     }
   }

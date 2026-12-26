@@ -282,8 +282,15 @@ export function absorbIntoLibrary(library: RateLibraryItem[], a: TenderAnalysis,
     const k = libraryKey(l.description, l.unit);
     const existing = byKey.get(k);
     if (existing) {
-      if (l.materialRate != null) existing.materialRate = l.materialRate;
-      if (l.labourRate != null) existing.labourRate = l.labourRate;
+      // The list behind a rate goes with it; a rate with no list drops the old list.
+      if (l.materialRate != null) {
+        existing.materialRate = l.materialRate;
+        existing.materials = l.materials;
+      }
+      if (l.labourRate != null) {
+        existing.labourRate = l.labourRate;
+        existing.labour = l.labour;
+      }
       if (l.otherRate != null) existing.otherRate = l.otherRate;
       existing.lastUsedAt = now;
       if (!existing.sourceSheets.includes(a.tenderId)) {
@@ -298,6 +305,8 @@ export function absorbIntoLibrary(library: RateLibraryItem[], a: TenderAnalysis,
         materialRate: l.materialRate,
         labourRate: l.labourRate,
         otherRate: l.otherRate,
+        materials: l.materials,
+        labour: l.labour,
         usageCount: 1,
         sourceSheets: [a.tenderId],
         lastUsedAt: now,

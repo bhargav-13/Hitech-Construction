@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { TenderShell, TenderEmpty } from "@/components/tender/TenderShell";
 import { StepEditor } from "@/components/tender/StepEditor";
 import { TrackerDetail } from "@/components/tender/TrackerDetail";
@@ -18,6 +19,16 @@ import { Download, ListChecks, Plus, Search, SlidersHorizontal, Upload } from "l
 type Filter = "ALL" | "OPEN" | "DONE";
 
 export default function TenderTrackerPage() {
+  return (
+    // useSearchParams (?open=<tender id>) needs a Suspense boundary above it.
+    <Suspense fallback={null}>
+      <TenderTracker />
+    </Suspense>
+  );
+}
+
+function TenderTracker() {
+  const openTender = useSearchParams().get("open");
   const milestones = useTenderStore((s) => s.milestones);
   const tenders = useTenderStore((s) => s.tenders);
   const steps = useTenderStore((s) => s.milestoneSteps);
@@ -64,7 +75,7 @@ export default function TenderTrackerPage() {
   // Selection is a preference resolved against the current filter, so it never points at a hidden
   // or removed row and always falls back to the first match. A newly added record lands at the top,
   // so it is the one shown even after the server swaps its temporary id.
-  const selected = filtered.find((m) => m.id === selectedId) ?? filtered[0] ?? null;
+  const selected = filtered.find((m) => m.id === selectedId) ?? (selectedId ? undefined : filtered.find((m) => m.tenderId === openTender)) ?? filtered[0] ?? null;
 
   return (
     <TenderShell>

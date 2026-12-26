@@ -6,6 +6,7 @@ import { Modal } from "@/components/Modal";
 import { Select } from "@/components/Select";
 import { readBoq, type BoqRow } from "@/lib/boqPdf";
 import { readBoqExcel } from "@/lib/boqExcel";
+import { BoqRateAdjust, adjusted, percentOf } from "@/components/BoqRateAdjust";
 import { inr } from "@/lib/format";
 import * as api from "@/lib/projectTargetApi";
 import type { ApiBoqFamily } from "@/lib/projectTargetApi";
@@ -44,7 +45,7 @@ export function ProjectBoqImport({
 }) {
   const isExcel = /\.(xlsx|xls|csv)$/i.test(file.name);
   const [progress, setProgress] = useState(isExcel ? "Reading sheet…" : "Opening file…");
-  const [rows, setRows] = useState<BoqRow[] | null>(null);
+  const [fileRows, setRows] = useState<BoqRow[] | null>(null);
   const [method, setMethod] = useState<string>("");
   const [error, setError] = useState("");
   const [target, setTarget] = useState("__new");
@@ -77,6 +78,23 @@ export function ProjectBoqImport({
       live = false;
     };
   }, [file, isExcel]);
+
+  // The rise or cut goes on the rates, so what is previewed is exactly what is saved.
+  const [pct, setPct] = useState<{ size: string; direction: "UP" | "DOWN" | null }>({ size: "", direction: null });
+  const percent = percentOf(pct.size, pct.direction);
+  const amountOf = (r: BoqRow) => r.amount ?? r.qty * r.rate;
+  const rows = useMemo(
+    () =>
+      percent === 0
+        ? fileRows
+        : (fileRows?.map((r) => {
+            if (r.heading) return r;
+            const rate = adjusted(r.rate || (r.amount && r.qty ? r.amount / r.qty : 0), percent);
+            return { ...r, rate, amount: r.qty ? Math.round(r.qty * rate * 100) / 100 : r.amount == null ? r.amount : adjusted(r.amount, percent) };
+          }) ?? null),
+    [fileRows, percent],
+  );
+  const fileTotal = (fileRows ?? []).reduce((s, r) => s + (r.heading ? 0 : amountOf(r)), 0);
 
   const items = useMemo(() => rows?.filter((r) => !r.heading) ?? [], [rows]);
   const headings = useMemo(() => rows?.filter((r) => r.heading) ?? [], [rows]);
@@ -193,7 +211,8 @@ export function ProjectBoqImport({
                 </label>
               )}
             </div>
-            <label className="block sm:max-w-xs">
+            <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
               <span className="mb-1 block text-[11px] font-medium tracking-wide text-gray-400 uppercase">GST % on every item</span>
               <input
                 value={gst}
@@ -208,6 +227,10 @@ export function ProjectBoqImport({
                   : "Type the rate the BOQ charges, e.g. 18. 0 imports without GST."}
               </span>
             </label>
+            {seesSale && (
+              <BoqRateAdjust size={pct.size} direction={pct.direction} onChange={(size, direction) => setPct({ size, direction })} before={fileTotal} after={total} />
+            )}
+            </div>
             {headings.length > 0 && (
               <label className="flex items-center gap-2 text-sm text-gray-700">
                 <input type="checkbox" checked={headingsAsTitles} onChange={(e) => setHeadingsAsTitles(e.target.checked)} className="h-4 w-4 accent-cyan-600" />

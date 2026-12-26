@@ -69,6 +69,7 @@ export default function ProcurementPurchaseOrdersPage() {
         loading={loading}
         error={error}
         noun="purchase order"
+        defaultSource="all"
         emptyHint="Orders appear here once one is created here, raised from a comparison or from material requests."
         onChanged={refresh}
         vyaparHref="/vyapar/purchase-order"

@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { VyaparEmpty } from "@/components/vyapar/VyaparShell";
@@ -413,6 +414,7 @@ export function ExpenseWorkspace() {
                       <td className="px-4 py-2.5 text-gray-600">
                         <span className="flex items-center gap-2">
                           {e.invoiceNo || "—"}
+                          <BookTag of={e} />
                           <ApprovalBadge state={approvals[e.id]} />
                         </span>
                       </td>
@@ -429,6 +431,7 @@ export function ExpenseWorkspace() {
                             though it is the document a site spends against most often. */}
                         <TxnRowActions
                           docType="EXPENSE"
+                          viewOnly={isNormalHere(e)}
                           cancelled={e.cancelled}
                           hasBalance={e.balance > 0}
                           label={e.invoiceNo || catOf(e)}
@@ -523,7 +526,7 @@ export function ExpenseWorkspace() {
                 : null
           }
           approval={
-            approvals[viewing.id] && approvals[viewing.id].status !== "CANCELLED" ? (
+            !isNormalHere(viewing) && approvals[viewing.id] && approvals[viewing.id].status !== "CANCELLED" ? (
               <ApprovalPanel
                 entityType={DOC_APPROVAL_TYPE.EXPENSE}
                 entityId={viewing.id}
@@ -537,9 +540,10 @@ export function ExpenseWorkspace() {
             ) : undefined
           }
           onClose={() => setViewing(null)}
-          onEdit={() => { setEditing(viewing); setViewing(null); }}
+          tag={<BookTag of={viewing} />}
+          onEdit={isNormalHere(viewing) ? undefined : () => { setEditing(viewing); setViewing(null); }}
           onDownload={() => downloadInvoicePdf(viewing, parties.find((p) => p.id === viewing.partyId), items)}
-          onDelete={async () => {
+          onDelete={isNormalHere(viewing) ? undefined : async () => {
             const target = viewing;
             setViewing(null);
             await remove(target);

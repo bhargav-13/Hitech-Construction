@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, type InBook } from "@/components/vyapar/BookTag";
 import { createContext, useContext, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, FileSpreadsheet, FileText, Printer, Search, Settings2, X } from "lucide-react";
@@ -255,7 +256,7 @@ export function ReportTable<T>({
                     href ? "cursor-pointer transition-colors hover:bg-cyan-50/60" : ""
                   }`}
                 >
-                  {columns.map((c) => (
+                  {columns.map((c, ci) => (
                     <td
                       key={c.key}
                       className={`px-4 py-2.5 ${
@@ -263,6 +264,7 @@ export function ReportTable<T>({
                       }`}
                     >
                       {c.value(r)}
+                      {ci === 0 && <> <BookTag of={r as InBook} /></>}
                     </td>
                   ))}
                 </tr>

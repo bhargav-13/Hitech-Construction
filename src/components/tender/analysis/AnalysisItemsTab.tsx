@@ -19,7 +19,9 @@ import { Select } from "@/components/Select";
 import { RowMenu, RowMenuDivider, RowMenuItem } from "@/components/RowMenu";
 import { LibraryItemPicker } from "@/components/tender/analysis/LibraryItemPicker";
 import { BoqPdfImport } from "@/components/tender/analysis/BoqPdfImport";
+import { ResourceDrawer } from "@/components/resources/ResourceDrawer";
 import { inr } from "@/lib/format";
+import type { LibraryKind } from "@/lib/resourceLibraryApi";
 import { expenseAmount, findLibraryRate, groupedBoq, isSubSr } from "@/lib/tenderAnalysisCalc";
 import { useAnalysisStore } from "@/lib/tenderAnalysisStore";
 import { COST_COMPONENTS } from "@/lib/tenderAnalysisTypes";
@@ -79,6 +81,10 @@ export function AnalysisItemsTab({
   /** Which family the picker is filling. Null when closed, so nothing is ever added unfiled. */
   const [picking, setPicking] = useState<{ key: string; label: string } | null>(null);
   const [added, setAdded] = useState(0);
+  /** Whose materials / labour drawer is open. */
+  const [resourcing, setResourcing] = useState<{ lineId: string; kind: LibraryKind } | null>(null);
+  const setLineResources = useAnalysisStore((s) => s.setLineResources);
+  const resourceLine = resourcing && analysis.boqLines.find((l) => l.id === resourcing.lineId);
   const [newFamily, setNewFamily] = useState(false);
   const [renaming, setRenaming] = useState<{ key: string; label: string } | null>(null);
   const [deleting, setDeleting] = useState<{ key: string; label: string; count: number } | null>(null);
@@ -268,6 +274,7 @@ export function AnalysisItemsTab({
                   })
                 }
                 onEdit={(lineId, patch) => updateBoqLine(analysis.id, lineId, patch)}
+                onResources={(lineId, kind) => setResourcing({ lineId, kind })}
                 onRemove={(lineId) => removeBoqLine(analysis.id, lineId)}
                 onLibrary={(lineId) => applyLibraryRates(analysis.id, lineId)}
                 hasLibraryRate={(l) => !!findLibraryRate(library, l.description, l.unit)}
@@ -328,6 +335,28 @@ export function AnalysisItemsTab({
           <ExpensesCard analysis={analysis} totals={totals} />
           <SummaryCard totals={totals} />
         </div>
+      )}
+
+      {resourcing && resourceLine && (
+        <ResourceDrawer
+          key={`${resourcing.lineId}-${resourcing.kind}`}
+          kind={resourcing.kind}
+          workName={resourceLine.description}
+          workQty={resourceLine.qty}
+          workUnit={resourceLine.unit}
+          initial={(resourcing.kind === "MATERIAL" ? resourceLine.materials : resourceLine.labour) ?? []}
+          note={
+            !(resourcing.kind === "MATERIAL" ? resourceLine.materials : resourceLine.labour)?.length &&
+            (resourcing.kind === "MATERIAL" ? resourceLine.materialRate : resourceLine.labourRate) != null ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                This item has a rate of {inr((resourcing.kind === "MATERIAL" ? resourceLine.materialRate : resourceLine.labourRate) ?? 0)} entered
+                directly. What you add here replaces it.
+              </p>
+            ) : undefined
+          }
+          onClose={() => setResourcing(null)}
+          onSave={(rows) => setLineResources(analysis.id, resourcing.lineId, resourcing.kind, rows)}
+        />
       )}
 
       {picking && (
@@ -431,6 +460,7 @@ function GroupRows({
   collapsed,
   onToggle,
   onEdit,
+  onResources,
   onRemove,
   onLibrary,
   hasLibraryRate,
@@ -447,6 +477,8 @@ function GroupRows({
   collapsed: boolean;
   onToggle: () => void;
   onEdit: (lineId: string, patch: Partial<BoqLine>) => void;
+  /** Open the Materials / Labour drawer of a line. */
+  onResources: (lineId: string, kind: LibraryKind) => void;
   onRemove: (lineId: string) => void;
   onLibrary: (lineId: string) => boolean;
   hasLibraryRate: (l: BoqLine) => boolean;
@@ -623,11 +655,17 @@ function GroupRows({
                 <>
               {COST_COMPONENTS.map(({ key }, i) => (
                 <td key={key} className={`px-3 py-1.5 text-right ${i === 0 ? "border-l border-gray-100" : ""}`}>
-                  <NumCell
-                    value={l[key as CostComponent]}
-                    placeholder="—"
-                    onCommit={(v) => onEdit(l.id, { [key]: v } as Partial<BoqLine>)}
-                  />
+                  {key === "otherRate" ? (
+                    <NumCell value={l[key as CostComponent]} placeholder="—" onCommit={(v) => onEdit(l.id, { [key]: v } as Partial<BoqLine>)} />
+                  ) : (
+                    <ResourceCell
+                      kind={key === "materialRate" ? "MATERIAL" : "LABOUR"}
+                      value={l[key as CostComponent]}
+                      count={(key === "materialRate" ? l.materials : l.labour)?.length ?? 0}
+                      item={l.description}
+                      onOpen={(kind) => onResources(l.id, kind)}
+                    />
+                  )}
                 </td>
               ))}
               <td className="px-3 py-1.5 text-right tabular-nums text-gray-500">
@@ -833,6 +871,41 @@ function SummaryCard({ totals }: { totals: AnalysisTotals }) {
 }
 
 /* ---------------- cells ---------------- */
+
+/** Material and labour are picked, not typed: the cell shows the rate and opens the drawer. */
+function ResourceCell({
+  kind,
+  value,
+  count,
+  item,
+  onOpen,
+}: {
+  kind: LibraryKind;
+  value: number | null;
+  count: number;
+  item: string;
+  onOpen: (kind: LibraryKind) => void;
+}) {
+  const what = kind === "MATERIAL" ? "materials" : "labour";
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(kind)}
+      aria-label={`${value == null ? "Add" : "Open"} ${what} for ${item || "this item"}`}
+      title={count > 0 ? `${count} picked. Click to change.` : value == null ? `Add ${what}` : `Entered as a rate. Click to build it from ${what}.`}
+      className="w-[86px] rounded border border-transparent px-1 py-0.5 text-right text-sm tabular-nums transition-colors duration-150 hover:border-brand-accent hover:bg-cyan-50/60"
+    >
+      {value == null ? (
+        <span className="text-xs font-medium text-brand-accent">+ Add</span>
+      ) : (
+        <>
+          {round(value).toLocaleString("en-IN")}
+          {count > 0 && <span className="block text-[10px] leading-tight text-gray-400">{count} item{count === 1 ? "" : "s"}</span>}
+        </>
+      )}
+    </button>
+  );
+}
 
 function TextCell({ value, onCommit, className = "" }: { value: string; onCommit: (v: string) => void; className?: string }) {
   const [draft, setDraft] = useState<string | null>(null);

@@ -12,6 +12,8 @@ export interface TenderLetter {
   notes: string | null;
   /** Optional tender number this letter is about. */
   tenderRef: string | null;
+  /** The project this letter is about; null when none was chosen. */
+  projectId: number | null;
   createdAt: string | null;
   /** KAN-138: RECEIVED (came in) or SENT (we sent it). `receivedThrough` holds "Send By" for SENT. */
   direction: "RECEIVED" | "SENT";

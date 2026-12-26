@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Drawer, DrawerField } from "@/components/Drawer";
 import { DatePicker } from "@/components/DatePicker";
 import { useTenderStore } from "@/lib/tenderStore";
+import { noteText } from "@/lib/tenderHelpers";
 import type { TenderMilestones } from "@/lib/tenderTypes";
 
 /** Add or edit a status-tracker record (identity + work-start). Step completion is toggled elsewhere. */
@@ -15,7 +16,7 @@ export function MilestoneForm({ milestone, onClose }: { milestone?: TenderMilest
   const [tenderId, setTenderId] = useState(milestone?.tenderId ?? "");
   const [nameOfWork, setNameOfWork] = useState(milestone?.nameOfWork ?? "");
   const [workStartDate, setWorkStartDate] = useState(milestone?.workStartDate ?? "");
-  const [progress, setProgress] = useState(milestone?.progress ?? "");
+  const [progress, setProgress] = useState(noteText(milestone?.progress));
 
   function save() {
     if (isEdit && milestone) {
@@ -44,8 +45,8 @@ export function MilestoneForm({ milestone, onClose }: { milestone?: TenderMilest
         <DrawerField label="Name of Work" className="col-span-2">
           <textarea className="input min-h-[60px]" value={nameOfWork} onChange={(e) => setNameOfWork(e.target.value)} placeholder="Scope / title of the work" />
         </DrawerField>
-        <DrawerField label="Progress note" className="col-span-2">
-          <input className="input" value={progress} onChange={(e) => setProgress(e.target.value)} placeholder="e.g. 31% & Work Order Issued" />
+        <DrawerField label="Note" className="col-span-2">
+          <input className="input" value={progress} onChange={(e) => setProgress(e.target.value)} placeholder="e.g. Waiting for the LOA" />
         </DrawerField>
       </div>
     </Drawer>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useTenderStore } from "@/lib/tenderStore";
 import type { Tender, TenderMilestones } from "@/lib/tenderTypes";
-import { milestoneStatus, tdate, tval } from "@/lib/tenderHelpers";
+import { milestoneStatus, noteText, tdate, tval } from "@/lib/tenderHelpers";
 import { ProgressRing } from "@/components/tender/ProgressRing";
 import { StepEditor } from "@/components/tender/StepEditor";
 import { FitText } from "@/components/FitText";
@@ -105,16 +105,16 @@ export function TrackerDetail({
         )}
       </div>
 
-      {(m.workStartDate || m.progress) && (
+      {(m.workStartDate || noteText(m.progress)) && (
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500">
           {m.workStartDate && (
             <span className="flex items-center gap-1.5">
               <CalendarDays size={13} /> Work start at {tdate(m.workStartDate)}
             </span>
           )}
-          {m.progress && (
+          {noteText(m.progress) && (
             <span className="flex items-center gap-1.5">
-              <NotebookPen size={13} /> {m.progress}
+              <NotebookPen size={13} /> {noteText(m.progress)}
             </span>
           )}
         </div>

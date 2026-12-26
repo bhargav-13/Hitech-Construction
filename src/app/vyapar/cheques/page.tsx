@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
 import { Spinner } from "@/components/Spinner";
@@ -177,7 +178,7 @@ export default function ChequesPage() {
               <tbody>
                 {sorted.map((c) => (
                   <tr key={c.id} className="border-b border-gray-50 transition-colors duration-150 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/40">
-                    <td className="px-4 py-2.5 font-mono text-xs text-gray-700">{c.chequeNo}</td>
+                    <td className="px-4 py-2.5 font-mono text-xs text-gray-700">{c.chequeNo} <BookTag of={c} /></td>
                     <td className="px-4 py-2.5 text-gray-700">{c.partyName ?? "—"}</td>
                     <td className="px-4 py-2.5 font-mono text-xs text-gray-500">{c.invoiceNo ?? "—"}</td>
                     <td className="px-4 py-2.5 text-gray-600">{c.chequeDate ?? "—"}</td>
@@ -186,7 +187,7 @@ export default function ChequesPage() {
                       <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[c.status] ?? "bg-gray-100 text-gray-600"}`}>{c.status}</span>
                     </td>
                     <td className="px-4 py-2.5">
-                      <RowMenu align="right" buttonLabel={`Actions for ${c.chequeNo}`}>
+                      {!isNormalHere(c) && <RowMenu align="right" buttonLabel={`Actions for ${c.chequeNo}`}>
                         {(close) =>
                           c.status === "OPEN" || c.status === "REOPENED" ? (
                             <RowMenuItem
@@ -198,7 +199,7 @@ export default function ChequesPage() {
                             <RowMenuItem icon={RotateCcw} label="Reopen cheque" onClick={() => { close(); setStatus(c, "REOPENED"); }} />
                           )
                         }
-                      </RowMenu>
+                      </RowMenu>}
                     </td>
                   </tr>
                 ))}

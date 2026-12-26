@@ -1,5 +1,6 @@
 "use client";
 
+import { buildUpRate, type LibraryKind, type ResourceUse } from "./resourceLibraryApi";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type {
@@ -134,6 +135,10 @@ export interface AnalysisState {
 
   addBoqLine: (id: string, line?: Partial<BoqLine>) => void;
   updateBoqLine: (id: string, lineId: string, patch: Partial<BoqLine>) => void;
+  /** Save the picked materials or labour of a line and set the rate they come to. */
+  setLineResources: (id: string, lineId: string, kind: LibraryKind, rows: ResourceUse[]) => void;
+  /** Re-price every picked row of this kind from the library's rates today. Returns rows changed. */
+  refreshResourceRates: (id: string, kind: LibraryKind, rates: Map<number, number>) => number;
   removeBoqLine: (id: string, lineId: string) => void;
   /** Replace the whole schedule — what an import means here. */
   importBoqLines: (id: string, lines: BoqLine[], groups: BoqGroup[]) => void;
@@ -207,6 +212,16 @@ function reconcileGroups(lines: BoqLine[], existing: BoqGroup[]): BoqGroup[] {
     out.push({ key, label: descs.length > 1 ? familyLabel(descs) : descs[0] || "New title" });
   }
   return out;
+}
+
+/** A line with these materials / labour, priced from them. Clearing a list clears the rate it made. */
+function withResources(l: BoqLine, kind: LibraryKind, rows: ResourceUse[]): BoqLine {
+  const rate = rows.length > 0 ? buildUpRate(rows) : null;
+  if (kind === "MATERIAL") {
+    // Nothing picked and nothing removed: a rate typed before there was a list stays as it was.
+    return rows.length === 0 && !l.materials?.length ? l : { ...l, materials: rows, materialRate: rate };
+  }
+  return rows.length === 0 && !l.labour?.length ? l : { ...l, labour: rows, labourRate: rate };
 }
 
 /** Apply `fn` to one analysis and stamp `updatedAt`. Every mutation goes through here. */
@@ -327,6 +342,32 @@ export const useAnalysisStore = create<AnalysisState>()(
           return { ...a, boqLines, groups: reconcileGroups(boqLines, a.groups) };
         }),
 
+      setLineResources: (id, lineId, kind, rows) =>
+        edit(set, id, (a) => ({
+          ...a,
+          boqLines: a.boqLines.map((l) => (l.id === lineId ? withResources(l, kind, rows) : l)),
+        })),
+
+      refreshResourceRates: (id, kind, rates) => {
+        let changed = 0;
+        const field = kind === "MATERIAL" ? "materials" : "labour";
+        edit(set, id, (a) => ({
+          ...a,
+          boqLines: a.boqLines.map((l) => {
+            let touched = false;
+            const rows = (l[field] ?? []).map((r) => {
+              const now = r.refId == null ? undefined : rates.get(r.refId);
+              if (now === undefined || now === r.rate) return r;
+              touched = true;
+              changed += 1;
+              return { ...r, rate: now };
+            });
+            return touched ? withResources(l, kind, rows) : l;
+          }),
+        }));
+        return changed;
+      },
+
       removeBoqLine: (id, lineId) =>
         edit(set, id, (a) => {
           const boqLines = a.boqLines.filter((l) => l.id !== lineId);
@@ -414,8 +455,8 @@ export const useAnalysisStore = create<AnalysisState>()(
         if (!hit) return false;
         // Only fill what the library actually knows — a null there must not wipe a rate the user typed.
         get().updateBoqLine(id, lineId, {
-          materialRate: hit.materialRate ?? line.materialRate,
-          labourRate: hit.labourRate ?? line.labourRate,
+          ...(hit.materialRate != null && { materialRate: hit.materialRate, materials: hit.materials }),
+          ...(hit.labourRate != null && { labourRate: hit.labourRate, labour: hit.labour }),
           otherRate: hit.otherRate ?? line.otherRate,
           libraryItemId: hit.id,
         });
@@ -450,7 +491,19 @@ export const useAnalysisStore = create<AnalysisState>()(
       },
 
       updateLibraryItem: (libraryItemId, patch) =>
-        set((s) => ({ library: s.library.map((x) => (x.id === libraryItemId ? { ...x, ...patch } : x)) })),
+        set((s) => ({
+          library: s.library.map((x) =>
+            x.id === libraryItemId
+              ? {
+                  ...x,
+                  // A rate typed here no longer comes from the list behind it.
+                  ...(patch.materialRate !== undefined && { materials: undefined }),
+                  ...(patch.labourRate !== undefined && { labour: undefined }),
+                  ...patch,
+                }
+              : x,
+          ),
+        })),
 
       removeLibraryItem: (libraryItemId) =>
         set((s) => ({ library: s.library.filter((x) => x.id !== libraryItemId) })),

@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, ArrowRightLeft, Pencil, Plus, Trash2 } from "lucide-react";
 import { VyaparShell } from "@/components/vyapar/VyaparShell";
@@ -141,13 +142,13 @@ export default function PartyTransferPage() {
                 sorted.map((r) => (
                   <tr
                     key={r.id}
-                    onClick={() => setEditing(r)}
+                    onClick={() => !isNormalHere(r) && setEditing(r)}
                     className={`cursor-pointer border-b border-gray-50 last:border-b-0 hover:bg-cyan-50/30 ${
                       r.cancelled ? "opacity-50" : ""
                     }`}
                   >
                     <td className="px-3 py-2.5 text-gray-600">{r.invoiceDate ?? "—"}</td>
-                    <td className="px-3 py-2.5 font-medium text-gray-800">{fullInvoiceNo(r)}</td>
+                    <td className="px-3 py-2.5 font-medium text-gray-800">{fullInvoiceNo(r)} <BookTag of={r} /></td>
                     <td className="px-3 py-2.5 text-gray-700">{r.partyName ?? "—"}</td>
                     <td className="px-3 py-2.5">
                       <span className="flex items-center gap-1.5 text-gray-700">
@@ -164,7 +165,7 @@ export default function PartyTransferPage() {
                     </td>
                     <td className="px-3 py-2.5 text-right font-medium text-gray-800 tabular-nums">{inr(r.total)}</td>
                     <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                      <RowMenu align="right" buttonLabel={`Actions for ${fullInvoiceNo(r)}`}>
+                      {!isNormalHere(r) && <RowMenu align="right" buttonLabel={`Actions for ${fullInvoiceNo(r)}`}>
                         {(close) => (
                           <>
                             <RowMenuItem icon={Pencil} label="Edit" onClick={() => { close(); setEditing(r); }} />
@@ -177,7 +178,7 @@ export default function PartyTransferPage() {
                             />
                           </>
                         )}
-                      </RowMenu>
+                      </RowMenu>}
                     </td>
                   </tr>
                 ))

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { TenderShell, TenderEmpty } from "@/components/tender/TenderShell";
 import { StepEditor } from "@/components/tender/StepEditor";
 import { DocumentForm } from "@/components/tender/DocumentForm";
@@ -12,10 +13,25 @@ import { ModuleAttachments } from "@/components/files/ModuleAttachments";
 import { ProgressRing } from "@/components/tender/ProgressRing";
 import { raLabel } from "@/lib/tenderTypes";
 import type { DocPair, TenderDocuments, TrackerStep } from "@/lib/tenderTypes";
-import { tval } from "@/lib/tenderHelpers";
+import { documentStatus, noteText, tval } from "@/lib/tenderHelpers";
 import { Check, Download, FileText, FolderOpen, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 
 export default function TenderDocumentsPage() {
+  return (
+    // useSearchParams (?open=<tender id>) needs a Suspense boundary above it.
+    <Suspense fallback={null}>
+      <TenderDocumentsTracker />
+    </Suspense>
+  );
+}
+
+function TenderDocumentsTracker() {
+  // A link from the dashboard lists opens straight on that tender's documents.
+  const params = useSearchParams();
+  const openTender = params.get("open");
+  // ?add=<tender row id>: start the record for a tender that has none yet.
+  const addFor = params.get("add");
+  const [addDismissed, setAddDismissed] = useState(false);
   const documents = useTenderStore((s) => s.documents);
   // Tender documents carry no project of their own; the handoff created when a tender is won is
   // what links them to one.
@@ -43,9 +59,11 @@ export default function TenderDocumentsPage() {
     return documents.filter((d) => (d.nameOfWork ?? "").toLowerCase().includes(q) || (d.tenderId ?? "").toLowerCase().includes(q));
   }, [documents, search]);
 
+  const addTender = addFor && !addDismissed ? (tenders.find((t) => t.id === addFor) ?? null) : null;
+
   // Selection is a preference resolved against the current filter, so it never points at a hidden
   // row and always has a sensible default (the first match) without a setState-in-effect.
-  const selected = filtered.find((d) => d.id === selectedId) ?? filtered[0] ?? null;
+  const selected = filtered.find((d) => d.id === selectedId) ?? (selectedId ? undefined : filtered.find((d) => d.tenderId === openTender)) ?? filtered[0] ?? null;
 
   function addType() {
     const label = window.prompt("New document type name");
@@ -71,8 +89,11 @@ export default function TenderDocumentsPage() {
               onClick={() =>
                 exportRowsToCsv(
                   "tender-documentation",
-                  ["Name of Work", "Tender ID", "Progress note", "View Documents"],
-                  filtered.map((d) => [d.nameOfWork, d.tenderId, d.progress, d.viewDocuments]),
+                  ["Name of Work", "Tender ID", "Progress %", "Latest document", "Pending documents", "Note", "View Documents"],
+                  filtered.map((d) => {
+                    const st = documentStatus(d, steps);
+                    return [d.nameOfWork, d.tenderId, st.pct, st.latest, st.pending.map((p) => p.label).join(", "), noteText(d.progress), d.viewDocuments];
+                  }),
                 )
               }
               className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 transition-colors hover:bg-gray-50"
@@ -123,7 +144,7 @@ export default function TenderDocumentsPage() {
         {filtered.length === 0 ? (
           <TenderEmpty icon={FileText} title="No documentation records" hint="Try a different search." />
         ) : (
-          <div className="grid gap-4 lg:grid-cols-[340px_1fr] lg:items-start">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start">
             {/* Left: the list of tender boxes */}
             <div className="space-y-2 lg:max-h-[calc(100vh-230px)] lg:overflow-y-auto lg:pr-1">
               {filtered.map((d) => (
@@ -167,31 +188,21 @@ export default function TenderDocumentsPage() {
       </div>
 
       {formOpen && <DocumentForm document={editingRecord ?? undefined} onClose={() => setFormOpen(false)} />}
+      {addTender && (
+        <DocumentForm
+          key={addTender.id}
+          prefill={{ tenderId: addTender.tenderId, nameOfWork: addTender.nameOfWork ?? "" }}
+          onClose={() => setAddDismissed(true)}
+        />
+      )}
       {importing && <ImportDialog config={importConfig} onClose={() => setImporting(false)} onImported={() => setImporting(false)} />}
     </TenderShell>
   );
 }
 
-/** Pull "31" and "Work Order Issued" out of a progress blob like "🟠 31% & Work Order Issued". */
-function parseProgress(s?: string | null): { pct: number | null; label: string } {
-  if (!s) return { pct: null, label: "" };
-  const m = /(\d+)\s*%/.exec(s);
-  const pct = m ? Math.min(100, Number(m[1])) : null;
-  const label = s
-    .replace(/[^\x00-\x7F]/g, "") // strip status emoji
-    .replace(/\d+\s*%/, "")
-    .replace(/^[\s|&·:-]+/, "")
-    .trim();
-  return { pct, label };
-}
-
 /** A compact, selectable box in the left list. */
 function DocBox({ doc, steps, active, onSelect }: { doc: TenderDocuments; steps: TrackerStep[]; active: boolean; onSelect: () => void }) {
-  const { pct, label } = parseProgress(doc.progress);
-  const done = steps.filter((st) => {
-    const p = doc[st.key] as DocPair | undefined;
-    return p?.soft && p?.hard;
-  }).length;
+  const st = documentStatus(doc, steps);
 
   return (
     <button
@@ -200,16 +211,18 @@ function DocBox({ doc, steps, active, onSelect }: { doc: TenderDocuments; steps:
         active ? "border-brand-accent bg-cyan-50/50 ring-1 ring-inset ring-brand-accent/30" : "border-gray-200 bg-white hover:border-cyan-300 hover:bg-gray-50"
       }`}
     >
-      {pct != null && <ProgressRing pct={pct} size={38} />}
+      <ProgressRing pct={st.pct} size={38} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-gray-800" title={doc.nameOfWork ?? ""}>
           {tval(doc.nameOfWork)}
         </div>
         <div className="truncate text-[11px] text-gray-400">
           Tender ID {tval(doc.tenderId)}
-          {label ? ` · ${label}` : ""}
+          {st.latest ? ` · ${st.latest}` : ""}
         </div>
-        <div className="mt-0.5 text-[11px] text-gray-400">{done}/{steps.length} complete</div>
+        <div className="mt-0.5 text-[11px] text-gray-400">
+          {st.done}/{st.total} complete{st.bills > 0 && ` · ${st.billsDone}/${st.bills} RA bills`}
+        </div>
       </div>
     </button>
   );
@@ -236,7 +249,8 @@ function DocumentDetail({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const { pct, label } = parseProgress(doc.progress);
+  const st = documentStatus(doc, steps);
+  const note = noteText(doc.progress);
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-4">
       <div className="mb-3 flex items-start justify-between gap-3">
@@ -245,6 +259,8 @@ function DocumentDetail({
             {tval(doc.nameOfWork)}
           </h3>
           <p className="text-[11px] text-gray-400">Tender ID {tval(doc.tenderId)}</p>
+          {st.latest && <p className="text-[11px] text-gray-500">Latest: {st.latest}</p>}
+          {note && <p className="text-[11px] text-gray-500">Note: {note}</p>}
           <div className="mt-1.5 flex items-center gap-2">
             <button onClick={onEdit} className="inline-flex items-center gap-1 rounded-full border border-gray-200 px-2 py-0.5 text-[11px] text-gray-600 hover:bg-gray-50">
               <Pencil size={11} /> Edit
@@ -254,12 +270,7 @@ function DocumentDetail({
             </button>
           </div>
         </div>
-        {pct != null && (
-          <div className="flex shrink-0 items-center gap-2">
-            <ProgressRing pct={pct} size={44} />
-            {label && <span className="max-w-[120px] text-[11px] leading-tight text-gray-500">{label}</span>}
-          </div>
-        )}
+        <ProgressRing pct={st.pct} size={44} />
       </div>
 
       {/* Soft / Hard column headers */}

@@ -37,6 +37,7 @@ import { projectInitials } from "@/lib/projectHelpers";
 import { useCan, type Need } from "@/lib/permissions";
 import { useProjectAccess } from "@/lib/projectAccess";
 import { inr, pct } from "@/lib/format";
+import { ProjectEquipment } from "@/components/project/ProjectEquipment";
 import { FitText } from "@/components/FitText";
 
 // Deliberately NOT `runtime = "edge"`. This page is a client component, so edge bought nothing —
@@ -51,9 +52,9 @@ import { FitText } from "@/components/FitText";
  * doesn't store transactions, staff or materials, it's a lens onto the modules that do. Tabs fetch
  * on activation rather than on mount, so opening a project is one request, not fourteen.
  *
- * <p>Tabs that had nothing behind them ("Subcon", "Equipment", "MOM", "Inspection") have been
+ * <p>Tabs that had nothing behind them ("Subcon", "MOM", "Inspection") have been
  * removed rather than left as "coming soon" panels: seven placeholders were the main reason the
- * module read as unfinished. They come back when they have data — as "Files" now has.
+ * module read as unfinished. They come back when they have data — as "Files" and "Equipment" now have.
  */
 const TABS = [
   "Dashboard",
@@ -63,6 +64,7 @@ const TABS = [
   "Transaction",
   "Party",
   "Material",
+  "Equipment",
   "Staff",
   "Attendance",
   "Members",
@@ -99,6 +101,7 @@ const TAB_RULES: Partial<Record<Tab, (can: (need?: Need) => boolean) => boolean>
   // whatever that module's first request checks.
   Transaction: (can) => can("PROJECT_TAB_TXN") && can(TRANSACTION_NEED),
   Party: (can) => can("PROJECT_TAB_PARTY") && can("VYAPAR:VIEW"),
+  Equipment: (can) => can("PROJECT_TAB_EQUIPMENT") && can("EQUIPMENT:VIEW"),
   Attendance: (can) => can("PROJECT_TAB_ATTENDANCE") && can("PAYROLL_ATTENDANCE"),
   Tender: (can) => can("PROJECT_TAB_TENDER") && can("TENDER:VIEW"),
   Activity: (can) => can("PROJECT_TAB_ACTIVITY") && can("AUDIT:VIEW"),
@@ -255,6 +258,7 @@ export default function ProjectDetailPage() {
       {tab === "Transaction" && <ProjectTransactions projectId={projectId} />}
       {tab === "Party" && <ProjectParties projectId={projectId} projectName={project.name} />}
       {tab === "Material" && <ProjectMaterials projectId={projectId} />}
+      {tab === "Equipment" && <ProjectEquipment projectId={projectId} />}
       {tab === "Target" && <ProjectTargets projectId={projectId} />}
       {tab === "Staff" && <ProjectStaff projectId={projectId} />}
       {tab === "Attendance" && <ProjectAttendance projectId={params.id} />}

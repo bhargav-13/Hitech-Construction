@@ -1,5 +1,6 @@
 "use client";
 
+import { BookTag, isNormalHere } from "@/components/vyapar/BookTag";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -36,6 +37,7 @@ import { FitText } from "@/components/FitText";
 
 type Status = "PENDING" | "APPROVED" | "REJECTED" | "PAID" | "CANCELLED";
 interface PaymentRequestApi {
+  privateBook?: boolean | null;
   id: number;
   requestNo: string;
   projectId: number | null;
@@ -261,7 +263,7 @@ function PaymentRequests() {
               {shown.map((r) => (
                 <tr key={r.id} className={`border-b border-gray-50 last:border-b-0 ${highlight === r.id ? "bg-cyan-50/60" : "even:bg-gray-50/40"}`}>
                   <td className="px-3 py-2.5">
-                    <div className="font-medium text-gray-800">{r.requestNo}</div>
+                    <div className="font-medium text-gray-800">{r.requestNo} <BookTag of={r} /></div>
                     <div className="text-[11px] text-gray-400">{r.requestedByName ?? "—"} · {formatDateTimeIST(r.createdAt)}</div>
                     {r.note && <div className="mt-0.5 max-w-[260px] truncate text-[11px] text-gray-500" title={r.note}>{r.note}</div>}
                   </td>
@@ -295,19 +297,19 @@ function PaymentRequests() {
                       >
                         <Paperclip size={12} /> Files
                       </button>
-                      {canDecide(r) && (
+                      {canDecide(r) && !isNormalHere(r) && (
                         <>
                           <button onClick={() => setDeciding({ row: r, approve: true })} className="flex items-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-xs font-medium text-white hover:bg-emerald-700"><Check size={12} /> Approve</button>
                           <button onClick={() => setDeciding({ row: r, approve: false })} className="flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-50"><X size={12} /> Reject</button>
                         </>
                       )}
-                      {r.status === "APPROVED" && can("VYAPAR_PAYMENT:CREATE") && (
+                      {r.status === "APPROVED" && !isNormalHere(r) && can("VYAPAR_PAYMENT:CREATE") && (
                         <button onClick={() => setPaying(r)} className="flex items-center gap-1 rounded-md bg-brand-accent px-2 py-1 text-xs font-medium text-white hover:opacity-90"><Wallet size={12} /> Pay</button>
                       )}
                       {r.status === "PAID" && r.paymentId && (
                         <Link href={`/vyapar/payment-out?open=${r.paymentId}`} className="flex items-center gap-1 text-xs text-brand-accent hover:underline">Payment <ExternalLink size={11} /></Link>
                       )}
-                      {r.status === "PENDING" && r.requestedBy === myId && (
+                      {r.status === "PENDING" && !isNormalHere(r) && r.requestedBy === myId && (
                         <button onClick={() => void withdraw(r)} className="text-xs text-gray-500 hover:text-rose-600 hover:underline">Withdraw</button>
                       )}
                     </div>
@@ -337,7 +339,7 @@ function PaymentRequests() {
               <h3 className="text-base font-semibold text-gray-800">{filesFor.requestNo} · attachments</h3>
               <button onClick={() => setFilesFor(null)} className="rounded-md p-1 text-gray-400 hover:bg-gray-100"><X size={16} /></button>
             </div>
-            <RequestFiles row={filesFor} canEdit={filesFor.requestedBy === myId || can("VYAPAR_PAYMENT_REQUEST:CREATE")} />
+            <RequestFiles row={filesFor} canEdit={!isNormalHere(filesFor) && (filesFor.requestedBy === myId || can("VYAPAR_PAYMENT_REQUEST:CREATE"))} />
           </div>
         </div>
       )}

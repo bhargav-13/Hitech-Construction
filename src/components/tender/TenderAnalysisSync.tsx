@@ -34,7 +34,7 @@ function keepDropped(dropped: TenderAnalysis[]) {
 function withoutCosts(a: TenderAnalysis): TenderAnalysis {
   return {
     ...a,
-    boqLines: a.boqLines.map((l) => ({ ...l, materialRate: null, labourRate: null, otherRate: null })),
+    boqLines: a.boqLines.map((l) => ({ ...l, materialRate: null, labourRate: null, otherRate: null, materials: undefined, labour: undefined })),
     expenseLines: [],
     scenarios: [],
     bidPct: 0,
@@ -90,7 +90,7 @@ export function TenderAnalysisSync() {
       apply(() =>
         store.setState((s) => ({
           analyses: s.analyses.map(withoutCosts),
-          library: s.library.map((x) => ({ ...x, materialRate: null, labourRate: null, otherRate: null })),
+          library: s.library.map((x) => ({ ...x, materialRate: null, labourRate: null, otherRate: null, materials: undefined, labour: undefined })),
         })),
       );
     }

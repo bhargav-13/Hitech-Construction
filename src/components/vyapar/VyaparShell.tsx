@@ -4,7 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
-import { VYAPAR_NAV, DOC_CONFIGS, docFeature } from "@/lib/vyaparConfig";
+import { VYAPAR_NAV, PRIVATE_NAV, DOC_CONFIGS, docFeature } from "@/lib/vyaparConfig";
 import { filterNav, useCan } from "@/lib/permissions";
 import type { NavNode } from "@/lib/vyaparConfig";
 import { useUiStore } from "@/lib/uiStore";
@@ -22,6 +22,7 @@ import {
   ChevronDown,
   ChevronRight,
   FileText,
+  Hammer,
   Home,
   Keyboard,
   Lock,
@@ -32,6 +33,7 @@ import {
   Search,
   Settings,
   ShoppingCart,
+  Truck,
   Users,
   Wrench,
 } from "lucide-react";
@@ -84,6 +86,8 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; className?: str
   tool: Wrench,
   settings: Settings,
   approval: BadgeCheck,
+  workorder: Hammer,
+  equipment: Truck,
 };
 
 /**
@@ -108,13 +112,13 @@ export function VyaparShell({ children }: { children: React.ReactNode }) {
     });
   // Screens and quick-create entries the role's Roles & Access features don't cover are left out.
   const can = useCan();
-  const nav = filterNav(VYAPAR_NAV, can);
   const canCreate = (type: string) => can(`${docFeature(type)}:CREATE`);
   const creatable = DOC_CONFIGS.filter((d) => canCreate(d.type));
   const [calcOpen, setCalcOpen] = useState(false);
   // Read after mount: the server render knows nothing about this tab's private-books key.
   const [privateBooks, setPrivateBooks] = useState(false);
   useEffect(() => setPrivateBooks(isPrivateBooks()), []);
+  const nav = filterNav(privateBooks ? [...VYAPAR_NAV, ...PRIVATE_NAV] : VYAPAR_NAV, can);
   const quickAdd = useQuickAdd();
   // In pin order, so the newest pin lands at the end of the row.
   const quickButtons = quickAdd.pinned

@@ -104,6 +104,7 @@ export function TxnRowActions({
   label,
   handlers,
   locks,
+  viewOnly = false,
 }: {
   docType?: string | null;
   kind?: TxnKind;
@@ -112,8 +113,11 @@ export function TxnRowActions({
   label: string;
   handlers: TxnActionHandlers;
   locks?: TxnRowLocks;
+  /** A normal entry seen from the private books: look, print and share, nothing that changes it. "PAY" still takes a payment. */
+  viewOnly?: boolean | "PAY";
 }) {
-  const can = actionsFor(docType, kind);
+  const all = actionsFor(docType, kind);
+  const can = viewOnly ? { ...all, cancel: false, duplicate: false, convertToReturn: false, receivePayment: viewOnly === "PAY" && all.receivePayment, link: false } : all;
   const outLock = locks?.output ?? null;
   const editLock = locks?.edit ?? null;
   const shareMenu = !!(handlers.onShareWhatsApp && handlers.onShareEmail);
@@ -161,22 +165,22 @@ export function TxnRowActions({
       <RowMenu align="right" buttonLabel={`Actions for ${label}`}>
         {(close) => (
           <>
-            <RowMenuItem
+            {!viewOnly && <RowMenuItem
               icon={can.link ? Link2 : editLock ? Eye : FileText}
               label={can.link ? "Link Payment" : editLock ? "View" : "View/Edit"}
               onClick={() => { close(); (can.link ? handlers.onLink ?? handlers.onEdit : handlers.onEdit)(); }}
-            />
+            />}
             {can.cancel &&
               (cancelled ? (
                 <RowMenuItem icon={RotateCcw} label="Reopen Invoice" onClick={() => { close(); handlers.onReopen?.(); }} />
               ) : (
                 <RowMenuItem icon={Ban} label="Cancel Invoice" tone="warning" onClick={() => { close(); handlers.onCancel?.(); }} />
               ))}
-            <RowMenuItem icon={Trash2} label="Delete" tone="danger" onClick={() => { close(); handlers.onDelete(); }} />
+            {!viewOnly && <RowMenuItem icon={Trash2} label="Delete" tone="danger" onClick={() => { close(); handlers.onDelete(); }} />}
             {can.duplicate && (
               <RowMenuItem icon={Copy} label="Duplicate" onClick={() => { close(); handlers.onDuplicate?.(); }} />
             )}
-            <RowMenuDivider />
+            {!viewOnly && <RowMenuDivider />}
             {!outLock && (
               <RowMenuItem icon={FileText} iconClassName="text-rose-600" label="Open PDF" onClick={() => { close(); (handlers.onOpenPdf ?? handlers.onShare)(); }} />
             )}

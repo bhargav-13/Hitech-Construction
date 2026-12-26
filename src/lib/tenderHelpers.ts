@@ -1,6 +1,6 @@
 import { inr } from "./format";
-import type { AdditionalSecurity, EmdMode, EmdState, SecurityType, Tender, TenderMilestones, TenderPriority, TrackerStep } from "./tenderTypes";
-import { SECURITY_TYPE_META } from "./tenderTypes";
+import type { AdditionalSecurity, DocPair, EmdMode, EmdState, SecurityType, Tender, TenderDocuments, TenderMilestones, TenderPriority, TrackerStep } from "./tenderTypes";
+import { SECURITY_TYPE_META, raLabel } from "./tenderTypes";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -381,4 +381,57 @@ export function milestoneStatus(m: TenderMilestones, steps: TrackerStep[]): Mile
     currentIndex,
     current: currentIndex >= 0 ? steps[currentIndex] : null,
   };
+}
+
+export interface DocumentStatus {
+  /** Document types with both copies in, out of all of them. */
+  done: number;
+  total: number;
+  billsDone: number;
+  bills: number;
+  /** Share of soft and hard copies ticked, running-account bills included. */
+  pct: number;
+  /** The furthest item with both copies in: "Work Order", "2nd RA Bill". */
+  latest: string | null;
+  /** Document types still missing a copy, with which one. */
+  pending: { label: string; missing: string }[];
+}
+
+/**
+ * How far a tender's documents are, worked out from its ticks. The workbook had this as text typed
+ * into the progress cell ("31% & Work Order Issued"), which never moved when a box was ticked. The
+ * sum is the workbook's own: every document type plus every running-account bill counts as one.
+ */
+export function documentStatus(d: TenderDocuments, steps: TrackerStep[]): DocumentStatus {
+  const pairs = steps.map((s) => ({ step: s, pair: d[s.key] as DocPair | undefined }));
+  const bills = d.raBills ?? [];
+  const copies = (p?: DocPair) => (p?.soft ? 1 : 0) + (p?.hard ? 1 : 0);
+  const both = (p?: DocPair) => copies(p) === 2;
+  const total = steps.length + bills.length;
+  const ticked = pairs.reduce((n, x) => n + copies(x.pair), 0) + bills.reduce((n, p) => n + copies(p), 0);
+
+  // Running-account bills come before the final bill, as in the workbook's columns.
+  const order: { label: string; done: boolean }[] = pairs.map((x) => ({ label: x.step.label, done: both(x.pair) }));
+  const at = steps.findIndex((s) => s.key === "finalBill");
+  order.splice(at < 0 ? order.length : at, 0, ...bills.map((p, i) => ({ label: `${raLabel(i)} RA Bill`, done: both(p) })));
+
+  return {
+    done: pairs.filter((x) => both(x.pair)).length,
+    total: steps.length,
+    billsDone: bills.filter(both).length,
+    bills: bills.length,
+    pct: total ? Math.round((ticked / (total * 2)) * 100) : 0,
+    latest: order.filter((x) => x.done).pop()?.label ?? null,
+    pending: pairs
+      .filter((x) => !both(x.pair))
+      .map((x) => ({ label: x.step.label, missing: x.pair?.soft ? "hard copy" : x.pair?.hard ? "soft copy" : "both copies" })),
+  };
+}
+
+/** A progress note without the percentage the workbook froze into it: "🟠 31% & Work Order Issued" → "Work Order Issued". */
+export function noteText(s?: string | null): string {
+  return (s ?? "")
+    .replace(/\d+(\.\d+)?\s*%/, "")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .trim();
 }
