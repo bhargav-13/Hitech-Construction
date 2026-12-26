@@ -43,6 +43,12 @@ export function brandInitials(name: string = BRAND_NAME): string {
   return (words[0][0] + words[1][0]).toUpperCase();
 }
 
+/**
+ * The demo server is older than these: unbilled deliveries, closing a PO and saving a PO as a draft.
+ * White-label builds hide them until that server is updated, then this can go.
+ */
+export const HAS_PO_EXTRAS = !WHITE_LABEL;
+
 // ---- Trial ----
 
 /**

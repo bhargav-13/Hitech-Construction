@@ -9,6 +9,7 @@ import { Select } from "@/components/Select";
 import { Spinner } from "@/components/Spinner";
 import { DatePicker } from "@/components/DatePicker";
 import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
+import { InvoiceDetailPanel } from "@/components/vyapar/InvoiceDetailPanel";
 import { UploadBillDialog, type BillAttachment } from "@/components/vyapar/UploadBillDialog";
 import { ImportDialog } from "@/components/vyapar/ImportDialog";
 import { documentImportConfig } from "@/lib/vyaparImportConfigs";
@@ -46,12 +47,18 @@ export function InvoiceWorkspace({
   title,
   accent = "brand",
   projectId: projectOverride,
+  sidePanel = false,
 }: {
   docType: DocType;
   title: string;
   accent?: "brand" | "rose";
   /** Pin to one project — set by the Project workspace, which embeds this surface. */
   projectId?: number;
+  /**
+   * A row click opens the read-only side panel (the whole document plus the party's ledger) rather
+   * than the editor. The project's Transaction tab asks for this; the editor is a click further in.
+   */
+  sidePanel?: boolean;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -185,6 +192,10 @@ export function InvoiceWorkspace({
     }
   }
   const [editing, setEditing] = useState<Invoice | null>(null);
+  // Held by id so the panel follows the list — a payment or an approval refreshes it in place.
+  const [viewingId, setViewingId] = useState<number | null>(null);
+  const viewing = viewingId == null ? null : (invoices.find((i) => i.id === viewingId) ?? null);
+  const openRow = (i: Invoice) => (sidePanel ? setViewingId(i.id) : setEditing(i));
   const [creating, setCreating] = useState(false);
   /** A purchase order carried over from an awarded RFQ, waiting for the builder to open. */
   const [prefill, setPrefill] = useState<PoDraft | null>(null);
@@ -670,17 +681,25 @@ export function InvoiceWorkspace({
               {sorted.map((i) => (
                 <tr
                   key={i.id}
-                  onClick={() => setEditing(i)}
+                  onClick={() => openRow(i)}
                   className="cursor-pointer border-b border-gray-50 transition-colors duration-150 last:border-b-0 even:bg-gray-50/40 hover:bg-cyan-50/40"
                 >
                   <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">{bookDate(i.invoiceDate)}</td>
                   <td className={`px-4 py-2.5 font-medium text-gray-800 ${i.cancelled ? "line-through decoration-rose-400" : ""}`}>
                     <span className="flex items-center gap-2">
-                      {fullInvoiceNo(i)}
+                      {/* Real buttons, so the row can be opened from the keyboard; the click itself
+                          is the row's. */}
+                      <button type="button" className="text-left hover:text-brand-accent hover:underline">
+                        {fullInvoiceNo(i)}
+                      </button>
                       {!isPoList && <ApprovalBadge state={approvals[i.id]} />}
                     </span>
                   </td>
-                  <td className="px-4 py-2.5 text-gray-700">{i.partyName ?? "—"}</td>
+                  <td className="px-4 py-2.5 text-gray-700">
+                    <button type="button" className="text-left hover:text-brand-accent hover:underline">
+                      {i.partyName ?? "—"}
+                    </button>
+                  </td>
                   {!isPoList && <td className="px-4 py-2.5 text-gray-600">{noun}</td>}
                   {!NON_PAYMENT && <td className="px-4 py-2.5 text-gray-600">{i.paymentType}</td>}
                   {docType === "PURCHASE" && (
@@ -763,7 +782,7 @@ export function InvoiceWorkspace({
                       handlers={{
                         onEdit: () => setEditing(i),
                         onDelete: () => remove(i),
-                        onPreview: () => setEditing(i),
+                        onPreview: () => openRow(i),
                         // Purchase orders download the formatted PDF; other lists print as before.
                         onPrint: () => (isPoList ? void downloadInvoicePdf(i, partyOf(i), items) : printOne(i)),
                         onShare: () => downloadInvoicePdf(i, partyOf(i), items),
@@ -794,6 +813,31 @@ export function InvoiceWorkspace({
           channel={sharing.channel}
           noun={noun}
           onClose={() => setSharing(null)}
+        />
+      )}
+
+      {viewing && (
+        <InvoiceDetailPanel
+          invoice={viewing}
+          projectId={projectOverride}
+          projectName={projects.find((p) => p.id === String(viewing.projectId))?.name ?? null}
+          approvalType={approvalType}
+          approval={approvals[viewing.id]}
+          onApprovalChanged={() => {
+            void reloadApprovals();
+            load();
+          }}
+          onClose={() => setViewingId(null)}
+          onEdit={() => {
+            setEditing(viewing);
+            setViewingId(null);
+          }}
+          // A purchase order that isn't approved yet can't be issued — same lock as its row.
+          onDownload={poLocks(viewing)?.output ? undefined : () => void downloadInvoicePdf(viewing, partyOf(viewing), items)}
+          onDelete={() => {
+            setViewingId(null);
+            void remove(viewing);
+          }}
         />
       )}
 

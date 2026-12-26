@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Search, Truck } from "lucide-react";
+import { HAS_PO_EXTRAS } from "@/lib/brand";
 import { Drawer } from "@/components/Drawer";
 import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
 import { getVendors } from "@/lib/purchaseApi";
@@ -21,6 +22,7 @@ const dateLabel = (iso: string) => {
 
 /** How many deliveries on this project still have no bill — the badge on the Unbilled button. */
 export async function countUnbilled(projectId: number | null): Promise<number> {
+  if (!HAS_PO_EXTRAS) return 0;
   if (projectId == null) return (await wh.getUnbilledAll().catch(() => [] as ApiUnbilledReceipt[])).length;
   return (await wh.getUnbilled(projectId).catch(() => [] as ApiUnbilledReceipt[])).length;
 }

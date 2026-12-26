@@ -2,10 +2,12 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Truck } from "lucide-react";
+import { HAS_PO_EXTRAS } from "@/lib/brand";
 import { BadgeButton } from "@/components/procurement/PoTrackingPanels";
 import { UnbilledMaterialDrawer, countUnbilled } from "@/components/material/UnbilledMaterialDrawer";
 import { InvoiceWorkspace } from "@/components/vyapar/InvoiceWorkspace";
 import { PaymentWorkspace } from "@/components/vyapar/PaymentWorkspace";
+import { ProjectLedger } from "@/components/project/ProjectLedger";
 import type { DocType } from "@/lib/vyaparApi";
 
 /**
@@ -20,9 +22,14 @@ import type { DocType } from "@/lib/vyaparApi";
  * connection to the backend at all.
  */
 
-type Section = { key: string; label: string; kind: "doc"; docType: DocType } | { key: string; label: string; kind: "pay"; direction: "IN" | "OUT" };
+type Section =
+  | { key: string; label: string; kind: "ledger" }
+  | { key: string; label: string; kind: "doc"; docType: DocType }
+  | { key: string; label: string; kind: "pay"; direction: "IN" | "OUT" };
 
 const SECTIONS: Section[] = [
+  // First, and the one the tab opens on: the whole project's books in one list.
+  { key: "ledger", label: "Ledger", kind: "ledger" },
   { key: "sale", label: "Sales", kind: "doc", docType: "SALE" },
   { key: "purchase", label: "Purchases", kind: "doc", docType: "PURCHASE" },
   { key: "in", label: "Payment In", kind: "pay", direction: "IN" },
@@ -62,7 +69,7 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
           </button>
         ))}
         <div className="ml-auto">
-          <BadgeButton icon={<Truck size={15} />} label="Unbilled material" count={unbilled} onClick={() => setUnbilledOpen(true)} />
+          {HAS_PO_EXTRAS && <BadgeButton icon={<Truck size={15} />} label="Unbilled material" count={unbilled} onClick={() => setUnbilledOpen(true)} />}
         </div>
       </div>
       {unbilledOpen && (
@@ -81,13 +88,16 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
 
       {/* Both workspaces read query params, which needs a boundary for the production build. */}
       <Suspense fallback={<div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />}>
-        {section.kind === "doc" ? (
+        {section.kind === "ledger" ? (
+          <ProjectLedger key={`ledger-${reloadKey}`} projectId={projectId} />
+        ) : section.kind === "doc" ? (
           <InvoiceWorkspace
             key={`${section.key}-${reloadKey}`}
             docType={section.docType}
             title={section.label}
             accent={section.docType === "PURCHASE" ? "rose" : "brand"}
             projectId={projectId}
+            sidePanel
           />
         ) : (
           <PaymentWorkspace
@@ -95,6 +105,7 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
             direction={section.direction}
             title={section.label}
             projectId={projectId}
+            sidePanel
           />
         )}
       </Suspense>

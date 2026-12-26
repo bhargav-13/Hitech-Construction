@@ -10,6 +10,7 @@ import { useAuthStore } from "@/lib/authStore";
 import { usePayrollAccess } from "@/lib/payrollApi";
 import { PAYROLL_NAV, PAYROLL_SELF_NAV } from "@/lib/payrollConfig";
 import { filterNav, useCan } from "@/lib/permissions";
+import { renameNav } from "@/lib/naming";
 import type { PayrollNavNode } from "@/lib/payrollConfig";
 import {
   Megaphone,
@@ -98,7 +99,7 @@ export function PayrollShell({
   // Each team screen shows only if the role holds its Roles & Access feature — Leave's queue
   // included, which needs the Team Leave feature.
   const can = useCan();
-  const nav = isAdmin ? filterNav(PAYROLL_NAV, can) : PAYROLL_SELF_NAV;
+  const nav = isAdmin ? renameNav(filterNav(PAYROLL_NAV, can)) : PAYROLL_SELF_NAV;
   // The feature this route belongs to: the longest nav href that prefixes the path (Staff covers
   // /payroll/staff/12/edit, Setup covers /payroll/setup/leave …). Before, every team page only
   // asked "any Payroll feature?", so a leave approver could open Staff, Payroll or Payments and got
@@ -140,7 +141,7 @@ export function PayrollShell({
     <AppShell title="Payroll">
       <div className="animate-fade-in flex min-h-[calc(100vh-140px)] gap-4">
         <aside
-          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 transition-[width] duration-200 lg:block ${
+          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 no-scrollbar transition-[width] duration-300 ease-out lg:block ${
             railCollapsed ? "w-14" : "w-56"
           }`}
         >

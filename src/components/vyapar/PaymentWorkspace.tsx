@@ -15,6 +15,7 @@ import { DateRangeFilter, defaultRange, inRange, type DateRange } from "@/compon
 import { LinkPaymentDialog } from "@/components/vyapar/LinkPaymentDialog";
 import { TxnRowActions } from "@/components/vyapar/TxnRowActions";
 import { TransactionDetailDrawer } from "@/components/vyapar/TransactionDetailDrawer";
+import { PartyStatement, usePartyBooks } from "@/components/vyapar/PartyStatement";
 import { docTypeHref } from "@/lib/vyaparLinks";
 import { ApprovalBadge, ApprovalPanel } from "@/components/approval/ApprovalBadge";
 import { PAYMENT_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
@@ -46,11 +47,14 @@ export function PaymentWorkspace({
   direction,
   title,
   projectId: projectOverride,
+  sidePanel = false,
 }: {
   direction: "IN" | "OUT";
   title: string;
   /** Pin to one project — set by the Project workspace, which embeds this surface. */
   projectId?: number;
+  /** The receipt drawer also carries the party's ledger — asked for by the project's Transaction tab. */
+  sidePanel?: boolean;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -323,7 +327,10 @@ export function PaymentWorkspace({
                   <td className="px-4 py-2.5 whitespace-nowrap text-gray-600">{formatDate(p.paymentDate)}</td>
                   <td className="px-4 py-2.5 font-medium text-gray-800">
                     <span className="flex items-center gap-2">
-                      {p.partyName ?? "—"}
+                      {/* A real button, so the row can be opened from the keyboard. */}
+                      <button type="button" className="text-left hover:text-brand-accent hover:underline">
+                        {p.partyName ?? "—"}
+                      </button>
                       <ApprovalBadge state={approvals[p.id]} />
                     </span>
                   </td>
@@ -359,6 +366,8 @@ export function PaymentWorkspace({
       {viewing && (
         <PaymentDetail
           payment={viewing}
+          ledgerProjectId={sidePanel ? projectOverride : undefined}
+          withLedger={sidePanel}
           approval={approvals[viewing.id]}
           onApprovalChanged={() => void reloadApprovals()}
           projectName={projects.find((x) => x.id === String(viewing.projectId))?.name ?? null}
@@ -770,9 +779,11 @@ function PaymentForm({
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** The receipt view of one payment — who paid whom, what it settled, and what is still unapplied. */
-function PaymentDetail({
+export function PaymentDetail({
   payment: p,
   projectName,
+  withLedger = false,
+  ledgerProjectId,
   approval,
   onApprovalChanged,
   onClose,
@@ -782,14 +793,21 @@ function PaymentDetail({
 }: {
   payment: Payment;
   projectName: string | null;
+  /** Add the party's running ledger as a second tab, scoped to `ledgerProjectId`. */
+  withLedger?: boolean;
+  ledgerProjectId?: number;
   approval?: ApprovalState;
   onApprovalChanged: () => void;
   onClose: () => void;
   onEdit?: () => void;
-  onDownload: () => void;
-  onDelete: () => void;
+  onDownload?: () => void;
+  onDelete?: () => void;
 }) {
   const isIn = p.direction === "IN";
+  // Not asked for → no party id → the hook fetches nothing.
+  const books = usePartyBooks(withLedger ? p.partyId : null, ledgerProjectId);
+  // The list row doesn't say which bills a payment settled; the ledger's read does.
+  const links = books.payments.find((x) => x.id === p.id)?.links ?? p.links;
   const account = { caption: isIn ? "Received in" : "Paid by", name: p.mode || "—", kind: "account" as const };
   const party = { caption: isIn ? "Received from" : "Paid to", name: p.partyName ?? "—", kind: "party" as const };
   const status =
@@ -819,12 +837,13 @@ function PaymentDetail({
         // Older payments kept this in Reference No. before Description replaced it.
         { label: "Description", value: p.notes || p.reference || "—" },
       ]}
-      linked={p.links.map((l) => ({
+      linked={links.map((l) => ({
         key: `${l.invoiceId}`,
         label: l.invoiceNo || `Document ${l.invoiceId}`,
         sub: l.docType ? l.docType.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : undefined,
         amount: l.amount,
-        href: docTypeHref(l.docType, l.invoiceId),
+        // The project's panel stays on the project page — no jump out to /vyapar.
+        href: withLedger ? null : docTypeHref(l.docType, l.invoiceId),
       }))}
       approval={
         approval && approval.status !== "CANCELLED" ? (
@@ -847,6 +866,18 @@ function PaymentDetail({
           party={p.partyName ?? undefined}
           compact
         />
+      }
+      width={withLedger ? "max-w-3xl" : undefined}
+      ledger={
+        withLedger ? (
+          <PartyStatement
+            partyId={p.partyId}
+            partyName={p.partyName}
+            books={books}
+            current={{ kind: "PAYMENT", id: p.id }}
+            projectScoped={ledgerProjectId != null}
+          />
+        ) : undefined
       }
       onClose={onClose}
       onEdit={onEdit}

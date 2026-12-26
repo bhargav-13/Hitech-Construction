@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, PackageCheck, Search, Truck } from "lucide-react";
+import { HAS_PO_EXTRAS } from "@/lib/brand";
 import { Drawer, DrawerField } from "@/components/Drawer";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
@@ -344,6 +345,7 @@ function GrnDrawer({ rows, onClose, onDone }: { rows: ApiPendingPoItem[]; onClos
       const ids = new Map<string, number>();
       for (const { r } of lines) {
         if (r.itemId != null) continue;
+        if (!HAS_PO_EXTRAS) throw new Error(`${r.itemName}: edit the PO and pick this item from the list first.`);
         const { itemId } = await wh.linkPoLine(r.poId, r.itemName ?? "");
         ids.set(keyOf(r), itemId);
       }

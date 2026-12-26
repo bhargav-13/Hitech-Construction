@@ -235,7 +235,7 @@ function DesignerForm({
               {!isReport && <Text label={isLetter ? "Letter heading" : "Document title"} value={t.title} onChange={(v) => set({ title: v })} />}
               <Text label="Company name" value={t.companyName} onChange={(v) => set({ companyName: v })} placeholder="From the firm profile" />
               <Text label="Address" value={t.companyAddress} onChange={(v) => set({ companyAddress: v })} placeholder="From the firm profile" multiline />
-              {!isReport && <Text label="Line under the header" value={t.headerNote} onChange={(v) => set({ headerNote: v })} placeholder="e.g. Subject to Rajkot jurisdiction" />}
+              {!isReport && <Text label="Line under the header" value={t.headerNote} onChange={(v) => set({ headerNote: v })} placeholder="e.g. Subject to local jurisdiction" />}
               <div className="grid grid-cols-2 gap-3">
                 {!isReport && (
                   <label className="block">

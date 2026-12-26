@@ -162,11 +162,11 @@ export function GlobalSearch() {
       {/* Trigger — a prominent, consistent search bar shown in the header of every page */}
       <button
         onClick={() => setOpen(true)}
-        className="flex w-44 items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-400 transition-colors duration-150 hover:border-gray-300 hover:bg-white sm:w-64 lg:w-80"
+        className="mr-auto flex h-9 w-9 items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-sm text-gray-400 transition-colors duration-150 hover:border-gray-300 hover:bg-white sm:h-auto sm:w-56 sm:px-3 xl:w-80"
         title="Search everything (⌘K)"
       >
         <Search size={15} className="shrink-0" />
-        <span className="flex-1 truncate text-left">Search everything…</span>
+        <span className="hidden flex-1 truncate text-left sm:inline">Search everything…</span>
         <kbd className="hidden shrink-0 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-400 sm:inline">
           ⌘K
         </kbd>

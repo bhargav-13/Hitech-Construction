@@ -408,7 +408,7 @@ export function TenderForm({
             Sorting / Research tables): S.No. is the row number, then Department … Remarks. */}
         <Section title="Tender Details">
           <DrawerField label="Department">
-            <input className="input" value={f.department ?? ""} onChange={(e) => set({ department: e.target.value })} placeholder="e.g. Rajkot Municipal Corporation" />
+            <input className="input" value={f.department ?? ""} onChange={(e) => set({ department: e.target.value })} placeholder="e.g. Municipal Corporation" />
           </DrawerField>
           <DrawerField label="Tender ID">
             <input className="input" value={f.tenderId ?? ""} onChange={(e) => set({ tenderId: e.target.value })} placeholder="Portal / GeM ID" />

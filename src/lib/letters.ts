@@ -286,7 +286,7 @@ export const SAMPLE_LETTER_VALUES: Record<string, string> = {
   department: "Civil",
   staffId: WHITE_LABEL ? "EMP-0142" : "HT-0142",
   joiningDate: "1 June 2024",
-  address: "12, Shanti Nagar, Rajkot, Gujarat 360005",
+  address: WHITE_LABEL ? "12, Shanti Nagar, Ahmedabad, Gujarat 380015" : "12, Shanti Nagar, Rajkot, Gujarat 360005",
   fatherName: "Ramesh Rami",
   monthlyCtc: "Rs. 45,000",
   annualCtc: "Rs. 5,40,000",

@@ -8,6 +8,7 @@ import { Select } from "@/components/Select";
 import { useUiStore } from "@/lib/uiStore";
 import { WAREHOUSE_NAV, type WarehouseNavNode } from "@/lib/warehouseConfig";
 import { filterNav, useCan } from "@/lib/permissions";
+import { renameNav } from "@/lib/naming";
 import { useWarehouseStore, checkoutsOf, stockByItem } from "@/lib/warehouseStore";
 import { useWarehouseScope } from "@/lib/warehouseScope";
 import {
@@ -49,7 +50,7 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; className?: str
 export function WarehouseShell({ children }: { children: React.ReactNode }) {
   // Screens the role's Roles & Access features don't cover are left out of the rail.
   const can = useCan();
-  const nav = filterNav(WAREHOUSE_NAV, can);
+  const nav = renameNav(filterNav(WAREHOUSE_NAV, can));
   const pathname = usePathname();
   const railCollapsed = useUiStore((s) => s.procurementRailCollapsed);
   const toggleRail = useUiStore((s) => s.toggleProcurementRail);
@@ -108,7 +109,7 @@ export function WarehouseShell({ children }: { children: React.ReactNode }) {
     <AppShell title="Warehouse">
       <div className="animate-fade-in flex min-h-[calc(100vh-140px)] gap-4">
         <aside
-          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 transition-[width] duration-200 lg:block ${
+          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 no-scrollbar transition-[width] duration-300 ease-out lg:block ${
             railCollapsed ? "w-14" : "w-56"
           }`}
         >

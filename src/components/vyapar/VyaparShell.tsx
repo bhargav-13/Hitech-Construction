@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { VYAPAR_NAV, DOC_CONFIGS, docFeature } from "@/lib/vyaparConfig";
 import { filterNav, useCan } from "@/lib/permissions";
+import { renameNav } from "@/lib/naming";
 import type { NavNode } from "@/lib/vyaparConfig";
 import { useUiStore } from "@/lib/uiStore";
 import { useVyaparSettings } from "@/lib/useVyaparSettings";
@@ -106,7 +107,7 @@ export function VyaparShell({ children }: { children: React.ReactNode }) {
     });
   // Screens and quick-create entries the role's Roles & Access features don't cover are left out.
   const can = useCan();
-  const nav = filterNav(VYAPAR_NAV, can);
+  const nav = renameNav(filterNav(VYAPAR_NAV, can));
   const canCreate = (type: string) => can(`${docFeature(type)}:CREATE`);
   const creatable = DOC_CONFIGS.filter((d) => canCreate(d.type));
   const [calcOpen, setCalcOpen] = useState(false);
@@ -173,7 +174,7 @@ export function VyaparShell({ children }: { children: React.ReactNode }) {
             (sticky inside AppShell's scrolling <main>) — stretched to the page's height it became an
             empty white column below the menu on every long ledger or list. */}
         <aside
-          className={`hidden shrink-0 self-start rounded-xl border border-gray-200 bg-white p-2 transition-[width] duration-200 lg:sticky lg:top-0 lg:block lg:max-h-[calc(100dvh-7.5rem)] lg:overflow-y-auto ${
+          className={`hidden shrink-0 self-start rounded-xl border border-gray-200 bg-white p-2 no-scrollbar transition-[width] duration-300 ease-out lg:sticky lg:top-0 lg:block lg:max-h-[calc(100dvh-7.5rem)] lg:overflow-y-auto ${
             railCollapsed ? "w-14" : "w-56"
           }`}
         >
@@ -224,7 +225,7 @@ export function VyaparShell({ children }: { children: React.ReactNode }) {
                   QUICK_ADD_TONE[d.type] ?? "bg-gray-50 text-gray-700 ring-1 ring-gray-200 hover:bg-gray-100"
                 }`}
               >
-                <Plus size={14} /> Add {QUICK_ADD_LABEL[d.type] ?? d.label}
+                <Plus size={14} /> {`Add ${QUICK_ADD_LABEL[d.type] ?? d.label}`}
                 {shortcuts[d.type] && <kbd className="ml-1 hidden rounded bg-white/70 px-1 text-[10px] font-medium text-gray-400 xl:inline">{shortcuts[d.type]}</kbd>}
               </Link>
             ))}

@@ -31,7 +31,7 @@ const STAGES = [
 ];
 const CATEGORIES = [
   "Road and Building Division",
-  "Rajkot Municipal Corporation",
+  WHITE_LABEL ? "Municipal Corporation" : "Rajkot Municipal Corporation",
   "Directorate Urban Administration and Development",
   "Gujarat State Electricity Corporation Limited",
 ];

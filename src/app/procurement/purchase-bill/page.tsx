@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Truck } from "lucide-react";
+import { HAS_PO_EXTRAS } from "@/lib/brand";
 import { ProcurementShell, ProcurementHeader } from "@/components/procurement/ProcurementShell";
 import { PurchaseDocumentList } from "@/components/procurement/PurchaseDocumentList";
 import { BadgeButton } from "@/components/procurement/PoTrackingPanels";
@@ -31,7 +32,7 @@ export default function ProcurementPurchaseBillsPage() {
       <ProcurementHeader
         title="Purchase Bills"
         subtitle="What was invoiced against your orders, and how much of it is still outstanding."
-        right={<BadgeButton icon={<Truck size={15} />} label="Unbilled material" count={count} onClick={() => setOpen(true)} />}
+        right={HAS_PO_EXTRAS && <BadgeButton icon={<Truck size={15} />} label="Unbilled material" count={count} onClick={() => setOpen(true)} />}
       />
       <PurchaseDocumentList
         rows={rows}

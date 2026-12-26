@@ -70,6 +70,9 @@ export function TransactionDetailDrawer({
   attachment,
   approval,
   extra,
+  sections,
+  ledger,
+  width = "max-w-lg",
   onClose,
   onEdit,
   editLabel = "Edit",
@@ -83,8 +86,9 @@ export function TransactionDetailDrawer({
   amountLabel: string;
   amount: number;
   status?: { label: string; tone: "good" | "warn" | "muted" | "bad" } | null;
-  from: TxnParty;
-  to: TxnParty;
+  /** Who paid whom. Left off for a document (a bill, an order), where no money moves by itself. */
+  from?: TxnParty;
+  to?: TxnParty;
   rows: TxnDetailRow[];
   linked?: TxnLinkedDoc[];
   linkedTitle?: string;
@@ -93,6 +97,12 @@ export function TransactionDetailDrawer({
   approval?: React.ReactNode;
   /** Anything else under the facts — attachments, notes. */
   extra?: React.ReactNode;
+  /** Larger blocks under the facts, each bringing its own frame — line items, totals. */
+  sections?: React.ReactNode;
+  /** The party's ledger, shown under the details on the same scroll — nothing further to click. */
+  ledger?: React.ReactNode;
+  /** Tailwind max-width of the panel when not maximized. */
+  width?: string;
   onClose: () => void;
   onEdit?: () => void;
   editLabel?: string;
@@ -100,7 +110,7 @@ export function TransactionDetailDrawer({
   onDelete?: () => void;
 }) {
   const { maximized, toggleMaximized, minimized, setMinimized } =
-    useDrawerSize("max-w-lg");
+    useDrawerSize(width);
   const { closing, requestClose } = useDrawerDismiss(
     onClose,
     undefined,
@@ -131,7 +141,7 @@ export function TransactionDetailDrawer({
         onClick={requestClose}
       >
         <div
-          className={`flex h-full w-full ${maximized ? "max-w-none" : "max-w-lg"} flex-col bg-white shadow-2xl ${
+          className={`flex h-full w-full ${maximized ? "max-w-none" : width} flex-col bg-white shadow-2xl ${
             closing ? "animate-slide-out-right" : "animate-slide-in-right"
           }`}
           onClick={(e) => e.stopPropagation()}
@@ -217,6 +227,7 @@ export function TransactionDetailDrawer({
               </div>
 
               {/* Who paid whom */}
+              {from && to && (
               <div className="mt-5 flex items-center gap-2">
                 <PartyBox party={from} />
                 <div className="flex shrink-0 items-center" aria-hidden>
@@ -227,6 +238,7 @@ export function TransactionDetailDrawer({
                 </div>
                 <PartyBox party={to} />
               </div>
+              )}
             </div>
 
             {approval && <div className="mt-4">{approval}</div>}
@@ -247,6 +259,8 @@ export function TransactionDetailDrawer({
                 </div>
               ))}
             </dl>
+
+            {sections && <div className="mt-4 space-y-4">{sections}</div>}
 
             {extra && <div className="mt-4 rounded-xl border border-gray-200 p-3">{extra}</div>}
 
@@ -301,6 +315,8 @@ export function TransactionDetailDrawer({
                 </ul>
               </div>
             )}
+
+            {ledger && <div className="mt-6 border-t border-gray-200 pt-5">{ledger}</div>}
           </div>
         </div>
       </div>

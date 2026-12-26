@@ -10,6 +10,7 @@ import { getAccessToken } from "@/lib/api";
 import { dueSoonCount, exposure } from "@/lib/tenderMetrics";
 import { TENDER_NAV } from "@/lib/tenderConfig";
 import { filterNav, useCan } from "@/lib/permissions";
+import { renameNav } from "@/lib/naming";
 import type { TenderNavNode } from "@/lib/tenderConfig";
 import {
   BadgeCheck,
@@ -56,7 +57,7 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; className?: str
 export function TenderShell({ children }: { children: React.ReactNode }) {
   // Screens the role's Roles & Access features don't cover are left out of the rail.
   const can = useCan();
-  const nav = filterNav(TENDER_NAV, can);
+  const nav = renameNav(filterNav(TENDER_NAV, can));
   const pathname = usePathname();
   const railCollapsed = useUiStore((s) => s.tenderRailCollapsed);
   const toggleRail = useUiStore((s) => s.toggleTenderRail);
@@ -90,7 +91,7 @@ export function TenderShell({ children }: { children: React.ReactNode }) {
     <AppShell title="Tender">
       <div className="animate-fade-in flex min-h-[calc(100vh-140px)] gap-4">
         <aside
-          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 transition-[width] duration-200 lg:block ${
+          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 no-scrollbar transition-[width] duration-300 ease-out lg:block ${
             railCollapsed ? "w-14" : "w-56"
           }`}
         >

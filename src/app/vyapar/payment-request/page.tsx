@@ -10,6 +10,7 @@ import { ModuleAttachments, PendingAttachmentList, usePendingAttachments } from 
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 import { Spinner } from "@/components/Spinner";
+import { BankPaySoon } from "@/components/BankPaySoon";
 import { ApprovalBadge } from "@/components/approval/ApprovalBadge";
 import { apiRequest, type ApprovalState } from "@/lib/api";
 import * as vyapar from "@/lib/vyaparApi";
@@ -190,6 +191,8 @@ function PaymentRequests() {
           </button>
         )}
       </div>
+
+      <BankPaySoon />
 
       <div className="flex gap-1 border-b border-gray-200">
         {(["PAYABLES", "REQUESTS"] as const).map((t) => (

@@ -52,7 +52,7 @@ export function WarehouseModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="input"
-              placeholder="e.g. Site Store - Junagadh"
+              placeholder="e.g. Site Store - Tower A"
             />
           </label>
           <label className="block">

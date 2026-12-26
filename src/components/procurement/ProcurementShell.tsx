@@ -8,6 +8,7 @@ import { useUiStore } from "@/lib/uiStore";
 import { useRfqs } from "@/lib/useRfqs";
 import { PROCUREMENT_NAV } from "@/lib/procurementConfig";
 import { filterNav, useCan } from "@/lib/permissions";
+import { renameNav } from "@/lib/naming";
 import type { ProcNavNode } from "@/lib/procurementConfig";
 import {
   ClipboardList,
@@ -46,7 +47,7 @@ const ICONS: Record<string, React.ComponentType<{ size?: number; className?: str
 export function ProcurementShell({ children }: { children: React.ReactNode }) {
   // Screens the role's Roles & Access features don't cover are left out of the rail.
   const can = useCan();
-  const nav = filterNav(PROCUREMENT_NAV, can);
+  const nav = renameNav(filterNav(PROCUREMENT_NAV, can));
   const pathname = usePathname();
   const railCollapsed = useUiStore((s) => s.procurementRailCollapsed);
   const toggleRail = useUiStore((s) => s.toggleProcurementRail);
@@ -66,7 +67,7 @@ export function ProcurementShell({ children }: { children: React.ReactNode }) {
     <AppShell title="Procurement">
       <div className="animate-fade-in flex min-h-[calc(100vh-140px)] gap-4">
         <aside
-          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 transition-[width] duration-200 lg:block ${
+          className={`hidden shrink-0 rounded-xl border border-gray-200 bg-white p-2 no-scrollbar transition-[width] duration-300 ease-out lg:block ${
             railCollapsed ? "w-14" : "w-56"
           }`}
         >

@@ -8,7 +8,7 @@ import type { Project } from "@/lib/types";
 import { WHITE_LABEL } from "@/lib/brand";
 
 const STAGES = ["Received LOA", "Pending For Land Clearance", "Sample Testing At GERI", "Final Bill In Progress", "Completed"];
-const CATEGORIES = ["Road and Building Division", "Rajkot Municipal Corporation", "Directorate Urban Administration and Development"];
+const CATEGORIES = ["Road and Building Division", WHITE_LABEL ? "Municipal Corporation" : "Rajkot Municipal Corporation", "Directorate Urban Administration and Development"];
 
 export function EditProjectModal({
   project,

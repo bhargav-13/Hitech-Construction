@@ -1,4 +1,5 @@
 "use client";
+import { WHITE_LABEL } from "@/lib/brand";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -491,7 +492,7 @@ export default function DashboardPage() {
                         className="h-3 w-3 rounded-sm"
                         style={{ background: HEALTH_COLORS[d.name] }}
                       />
-                      <span className="text-gray-600">{d.name === "Healthy" ? "-" : d.name}</span>
+                      <span className="text-gray-600">{d.name === "Healthy" && !WHITE_LABEL ? "-" : d.name}</span>
                       <span className="font-medium text-gray-800">{d.value}</span>
                     </div>
                   ))}

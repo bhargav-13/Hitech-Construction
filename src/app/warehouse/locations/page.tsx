@@ -271,7 +271,7 @@ function WarehouseDialog({
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Central Store — Rajkot"
+              placeholder="e.g. Central Store — Head Office"
               className="input"
             />
           </DrawerField>

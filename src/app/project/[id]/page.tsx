@@ -1,5 +1,6 @@
 "use client";
 
+import { projectTabLabel } from "@/lib/naming";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
@@ -201,7 +202,7 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      <div className="mb-5 flex gap-6 overflow-x-auto border-b border-slate-200">
+      <div className="mb-5 no-scrollbar flex gap-6 overflow-x-auto border-b border-slate-200">
         {tabs.map((t) => (
           <button
             key={t}
@@ -210,7 +211,7 @@ export default function ProjectDetailPage() {
               tab === t ? "border-brand-accent text-brand-accent" : "border-transparent text-slate-500 hover:text-slate-800"
             }`}
           >
-            {t}
+            {projectTabLabel(t)}
           </button>
         ))}
       </div>

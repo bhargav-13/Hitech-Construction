@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ClipboardList, Download, Minus, PackageOpen, PackageSearch, Plus, Search, Truck } from "lucide-react";
+import { HAS_PO_EXTRAS } from "@/lib/brand";
 import { Spinner } from "@/components/Spinner";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
@@ -270,7 +271,7 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
         )}
         <BadgeButton icon={<PackageOpen size={15} />} label="Pending to receive" count={badges.pending} onClick={() => setPanel("pending")} />
         <BadgeButton icon={<ClipboardList size={15} />} label="Requests" count={badges.requests} onClick={() => setPanel("requests")} />
-        <BadgeButton icon={<Truck size={15} />} label="Unbilled" count={badges.unbilled} onClick={() => setPanel("unbilled")} />
+        {HAS_PO_EXTRAS && <BadgeButton icon={<Truck size={15} />} label="Unbilled" count={badges.unbilled} onClick={() => setPanel("unbilled")} />}
         {createMenu.some((c) => c.show) && (
           <RowMenu
             align="right"

@@ -48,6 +48,7 @@ import {
 } from "./vyaparApi";
 import { createRfq, deleteRfq, saveQuote } from "./procurementApi";
 import { createTenderApi, deleteTenderApi } from "./tenderApi";
+import { loadExtraSampleData } from "./demoSeedExtra";
 
 // ---- Manifest ----
 
@@ -67,6 +68,28 @@ export interface DemoManifest {
   tenders: string[];
   tasks: number[];
   payrollMonth: string | null;
+  /**
+   * Data for screens that still keep their state in the browser (BOQ milestones and invoices),
+   * keyed by localStorage key. Kept here so it reaches whichever browser opens the demo.
+   */
+  local?: Record<string, unknown[]>;
+}
+
+/**
+ * Copies the manifest's browser-local data into this browser, once. Only fills keys that have
+ * never been written, so anything the prospect edits stays theirs.
+ */
+export async function applyLocalDemoData(manifest?: DemoManifest | null): Promise<void> {
+  if (typeof window === "undefined") return;
+  const m = manifest ?? (await getDemoManifest());
+  if (!m?.local) return;
+  for (const [key, rows] of Object.entries(m.local)) {
+    try {
+      if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, JSON.stringify(rows));
+    } catch {
+      /* private mode — nothing to do */
+    }
+  }
 }
 
 /** The three role logins the seed creates — shown to the presenter after loading. */
@@ -213,7 +236,7 @@ export async function loadSampleData(onStep: Progress = () => {}): Promise<DemoM
     onStep("Creating projects");
     const projectSpecs: (Partial<ProjectResponse> & { name: string })[] = [
       { name: "Sunrise Residency (G+7)", category: "Residential", customerName: "Sunrise Developers", city: "Ahmedabad", address: "SG Highway, Ahmedabad", status: "ONGOING", health: "HEALTHY", stage: "Structure", progress: 46, projectValue: 48500000, startDate: daysFromToday(-150), endDate: daysFromToday(240) },
-      { name: "Ring Road Drainage Line – Phase 2", category: "Water & Drainage", customerName: "Municipal Corporation", city: "Rajkot", address: "150 ft Ring Road, Rajkot", status: "ONGOING", health: "AT_RISK", stage: "Execution", progress: 68, projectValue: 32000000, startDate: daysFromToday(-220), endDate: daysFromToday(40) },
+      { name: "Ring Road Drainage Line – Phase 2", category: "Water & Drainage", customerName: "Municipal Corporation", city: "Surat", address: "Dumas Road, Surat", status: "ONGOING", health: "AT_RISK", stage: "Execution", progress: 68, projectValue: 32000000, startDate: daysFromToday(-220), endDate: daysFromToday(40) },
       { name: "Shreeji Commercial Complex", category: "Commercial", customerName: "Shreeji Infra LLP", city: "Vadodara", address: "Alkapuri, Vadodara", status: "ONGOING", health: "HEALTHY", stage: "Foundation", progress: 18, projectValue: 61000000, startDate: daysFromToday(-60), endDate: daysFromToday(420) },
       { name: "Factory Shed – GIDC Sanand", category: "Industrial", customerName: "Apex Polymers Pvt Ltd", city: "Sanand", address: "GIDC Phase 2, Sanand", status: "COMPLETED", health: "HEALTHY", stage: "Handover", progress: 100, projectValue: 14500000, startDate: daysFromToday(-330), endDate: daysFromToday(-35) },
     ];
@@ -248,10 +271,12 @@ export async function loadSampleData(onStep: Progress = () => {}): Promise<DemoM
         designation: p.designation,
         joiningDate: daysFromToday(-400 + i * 25),
         salary: { monthlyCtc: p.ctc, basic, hra, otherAllowances: p.ctc - basic - hra, workType: null, workRate: 0, salaryBasis: "SHIFT", pf: p.ctc >= 20000, esic: p.ctc < 21000, pt: true },
-        bankAccount: null,
-        ifsc: null,
-        bankName: null,
-        pan: null,
+        // Filled in so a payslip prints complete rather than with dashes.
+        bankAccount: String(50100200300000 + (i + 1) * 7919),
+        ifsc: i % 2 ? "HDFC0001234" : "SBIN0004321",
+        bankName: i % 2 ? "HDFC Bank" : "State Bank of India",
+        pan: `A${String.fromCharCode(66 + (i % 24))}XP${String.fromCharCode(65 + ((i * 3) % 26))}${1237 + i * 37}${String.fromCharCode(70 + ((i * 5) % 20))}`,
+        ...({ staffCode: `EMP-${String(101 + i).padStart(4, "0")}` } as object),
         documents: null,
         components: null,
         shiftId: shifts[0]?.id ?? null,
@@ -290,7 +315,7 @@ export async function loadSampleData(onStep: Progress = () => {}): Promise<DemoM
     onStep("Adding customers, suppliers and items");
     const partySpecs: Partial<Party>[] = [
       { name: "Sunrise Developers", partyType: "CUSTOMER", phone: "9824012345", gstin: "24AAKCS1234F1Z5", gstType: "Registered Business - Regular", state: "Gujarat", billingAddress: "SG Highway, Ahmedabad" },
-      { name: "Municipal Corporation", partyType: "CUSTOMER", phone: "2812450000", state: "Gujarat", billingAddress: "Dhebar Road, Rajkot" },
+      { name: "Municipal Corporation", partyType: "CUSTOMER", phone: "2812450000", state: "Gujarat", billingAddress: "Muglisara Main Road, Surat" },
       { name: "Shreeji Infra LLP", partyType: "CUSTOMER", phone: "9824098765", gstin: "24AAJFS5678K1Z2", gstType: "Registered Business - Regular", state: "Gujarat", billingAddress: "Alkapuri, Vadodara" },
       { name: "Ambuja Cement Distributors", partyType: "SUPPLIER", phone: "9898011122", gstin: "24AABCA4321M1Z9", gstType: "Registered Business - Regular", state: "Gujarat" },
       { name: "Shree Steel Traders", partyType: "SUPPLIER", phone: "9898033344", gstin: "24AAECS8765N1Z1", gstType: "Registered Business - Regular", state: "Gujarat" },
@@ -341,8 +366,8 @@ export async function loadSampleData(onStep: Progress = () => {}): Promise<DemoM
     const sale1 = await doc({ docType: "SALE", partyId: cSunrise.id, projectId: pSunrise.id, invoiceDate: daysFromToday(-40), stateOfSupply: "Gujarat", lines: [{ ...line(raBill, 1, 4250000), description: "RA Bill 3 – slab casting up to 5th floor" }] });
     const sale2 = await doc({ docType: "SALE", partyId: cMunicipal.id, projectId: pDrain.id, invoiceDate: daysFromToday(-22), stateOfSupply: "Gujarat", lines: [{ ...line(raBill, 1, 3180000), description: "RA Bill 5 – 1.2 km pipeline laid & tested" }] });
     await doc({ docType: "SALE", partyId: cShreeji.id, projectId: pShreeji.id, invoiceDate: daysFromToday(-6), stateOfSupply: "Gujarat", lines: [{ ...line(raBill, 1, 1650000), description: "RA Bill 1 – excavation & PCC" }] });
-    const pur1 = await doc({ docType: "PURCHASE", partyId: sCement.id, projectId: pSunrise.id, invoiceDate: daysFromToday(-30), invoiceNo: "AC/2611/0412", stateOfSupply: "Gujarat", lines: [line(cement, 800, 365)] });
-    await doc({ docType: "PURCHASE", partyId: sSteel.id, projectId: pSunrise.id, invoiceDate: daysFromToday(-18), invoiceNo: "SST/1187", stateOfSupply: "Gujarat", lines: [line(steel, 12500, 58)] });
+    const pur1 = await doc({ docType: "PURCHASE", sourceModule: "PROCUREMENT", partyId: sCement.id, projectId: pSunrise.id, invoiceDate: daysFromToday(-30), invoiceNo: "AC/2611/0412", stateOfSupply: "Gujarat", lines: [line(cement, 800, 365)] });
+    await doc({ docType: "PURCHASE", sourceModule: "PROCUREMENT", partyId: sSteel.id, projectId: pSunrise.id, invoiceDate: daysFromToday(-18), invoiceNo: "SST/1187", stateOfSupply: "Gujarat", lines: [line(steel, 12500, 58)] });
     await doc({ docType: "PURCHASE", partyId: sSand.id, projectId: pShreeji.id, invoiceDate: daysFromToday(-9), invoiceNo: "PSA-221", stateOfSupply: "Gujarat", lines: [line(sand, 14, 5200), line(aggregate, 10, 4300), line(bricks, 18000, 6)] });
     const pay = async (body: Parameters<typeof createPayment>[0]) => {
       const p = await createPayment({ bankAccountId: bank?.id ?? null, mode: "Bank", ...body });
@@ -390,13 +415,20 @@ export async function loadSampleData(onStep: Progress = () => {}): Promise<DemoM
     // 8. Tenders
     onStep("Adding tenders");
     const tenderSpecs = [
-      { stage: "SORTING", tenderId: "2026_RMC_48211_1", department: "Municipal Corporation", nameOfWork: "Construction of community hall at Ward 12", location: "Rajkot", estimatedCost: 18500000, dueDate: daysFromToday(9) },
-      { stage: "RESEARCH", tenderId: "2026_RB_51902_1", department: "Roads & Buildings Dept.", nameOfWork: "Widening of SH-17 (km 12/0 to 18/4)", location: "Morbi", estimatedCost: 92000000, dueDate: daysFromToday(16) },
-      { stage: "APPLIED", status: "TECH_OPENED", tenderId: "2026_GWSSB_39870_2", department: "Water Supply Board", nameOfWork: "Rising main and ESR at Gondal", location: "Gondal", estimatedCost: 54000000, submissionDate: daysFromToday(-12) },
-      { stage: "WON", status: "WON", tenderId: "2026_AUDA_31420_1", department: "Urban Development Authority", nameOfWork: "Storm water drainage – Zone 4", location: "Ahmedabad", estimatedCost: 38000000, contractValue: 36400000 },
-    ] as const;
+      { stage: "SORTING", tenderId: "2026_SMC_48211_1", department: "Municipal Corporation", nameOfWork: "Construction of community hall at Ward 12", location: "Surat", estimatedCost: 18500000, dueDate: daysFromToday(9), deadline: daysFromToday(9), preBidDate: daysFromToday(3), emd: 185000, emdMode: "ONLINE", emdState: "PENDING" },
+      { stage: "SORTING", tenderId: "2026_GUDA_50077_1", department: "Urban Development Authority", nameOfWork: "Development of garden and jogging track, Sector 21", location: "Gandhinagar", estimatedCost: 12400000, dueDate: daysFromToday(12), deadline: daysFromToday(12), emd: 124000, emdMode: "ONLINE", emdState: "PENDING" },
+      { stage: "SORTING", tenderId: "2026_PGVCL_44190_3", department: "Power Distribution Co.", nameOfWork: "Construction of 66 kV substation control room building", location: "Morbi", estimatedCost: 27800000, dueDate: daysFromToday(6), deadline: daysFromToday(6) },
+      { stage: "RESEARCH", tenderId: "2026_RB_51902_1", department: "Roads & Buildings Dept.", nameOfWork: "Widening of SH-17 (km 12/0 to 18/4)", location: "Morbi", estimatedCost: 92000000, dueDate: daysFromToday(16), deadline: daysFromToday(16), preBidDate: daysFromToday(5), hardcopyDue: daysFromToday(18), emd: 920000, emdMode: "BG", emdState: "PENDING" },
+      { stage: "RESEARCH", tenderId: "2026_AMC_52318_1", department: "Municipal Corporation", nameOfWork: "Construction of primary school building, 24 classrooms", location: "Ahmedabad", estimatedCost: 41500000, dueDate: daysFromToday(11), deadline: daysFromToday(11), preBidDate: daysFromToday(2), emd: 415000, emdMode: "FDR", emdState: "PENDING" },
+      { stage: "APPLIED", status: "TECH_OPENED", tenderId: "2026_GWSSB_39870_2", department: "Water Supply Board", nameOfWork: "Rising main and ESR at Gondal", location: "Gondal", estimatedCost: 54000000, submissionDate: daysFromToday(-12), techOpen: daysFromToday(-4), priceOpen: daysFromToday(4), emd: 540000, emdMode: "BG", emdState: "PAID", emdPaidOn: daysFromToday(-14), emdInstrumentNo: "BG/HDFC/2026/00412", emdExpiry: daysFromToday(166) },
+      { stage: "APPLIED", tenderId: "2026_VMC_47731_1", department: "Municipal Corporation", nameOfWork: "RCC storm water box drain along 30 m road", location: "Vadodara", estimatedCost: 33600000, submissionDate: daysFromToday(-5), techOpen: daysFromToday(2), priceOpen: daysFromToday(9), emd: 336000, emdMode: "FDR", emdState: "PAID", emdPaidOn: daysFromToday(-7), emdInstrumentNo: "FDR 0098123", emdExpiry: daysFromToday(358) },
+      { stage: "APPLIED", tenderId: "2026_GIDC_45502_2", department: "Industrial Development Corp.", nameOfWork: "Internal roads and drainage, Estate Phase 3", location: "Sanand", estimatedCost: 22900000, submissionDate: daysFromToday(-20), techOpen: daysFromToday(-9), priceOpen: daysFromToday(1), emd: 229000, emdMode: "ONLINE", emdState: "PAID", emdPaidOn: daysFromToday(-21) },
+      { stage: "WON", status: "WON", tenderId: "2026_AUDA_31420_1", department: "Urban Development Authority", nameOfWork: "Storm water drainage – Zone 4", location: "Ahmedabad", estimatedCost: 38000000, contractValue: 36400000, l1Bidder: "Self", l1Value: 36400000, ourRank: 1, emd: 380000, emdMode: "BG", emdState: "PAID", emdPaidOn: daysFromToday(-70), emdInstrumentNo: "BG/SBI/2026/00187", emdExpiry: daysFromToday(110) },
+      { stage: "LOST", status: "LOST", tenderId: "2026_RB_40115_1", department: "Roads & Buildings Dept.", nameOfWork: "Resurfacing of MDR-22, 9.4 km", location: "Anand", estimatedCost: 29500000, l1Bidder: "Shivam Infrastructure", l1Value: 26845000, ourRank: 2, lossReasonLabel: "Price", emd: 295000, emdMode: "ONLINE", emdState: "RELEASED", emdPaidOn: daysFromToday(-80), emdReleasedOn: daysFromToday(-18) },
+      { stage: "LOST", status: "LOST", tenderId: "2026_GWSSB_36644_1", department: "Water Supply Board", nameOfWork: "Pumping station at Dholka", location: "Dholka", estimatedCost: 47200000, l1Bidder: "Kalthia Engineering", l1Value: 42010000, ourRank: 3, lossReasonLabel: "Price", emd: 472000, emdMode: "FDR", emdState: "RELEASED", emdPaidOn: daysFromToday(-95), emdReleasedOn: daysFromToday(-30) },
+    ];
     for (const t of tenderSpecs) {
-      const created = await createTenderApi({ source: "PORTAL", ...t }).catch(() => null);
+      const created = await createTenderApi({ source: "PORTAL", ...t } as Parameters<typeof createTenderApi>[0]).catch(() => null);
       if (created) m.tenders.push(created.id);
     }
     await checkpoint();
@@ -418,6 +450,12 @@ export async function loadSampleData(onStep: Progress = () => {}): Promise<DemoM
       if (t) m.tasks.push(t.id);
     }
     await checkpoint();
+
+    // 10. Depth: every project page filled in, plus the company-wide screens.
+    m.local = {};
+    await loadExtraSampleData({ local: m.local, track: m, projects, parties, items, bankId: bank?.id ?? null, pm, site, acc, crewIds, onStep, checkpoint });
+    await checkpoint();
+    await applyLocalDemoData(m);
     onStep("Done");
     return m;
   } catch (e) {
@@ -469,6 +507,13 @@ export async function clearSampleData(onStep: Progress = () => {}): Promise<{ fa
   }
   await each("projects", m.projects, deleteProject);
   await each("roles", m.roles, (id) => deleteRole(id));
+  for (const key of Object.keys(m.local ?? {})) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      /* ignore */
+    }
+  }
   await saveManifest(null);
   onStep("Done");
   return { failed };

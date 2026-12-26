@@ -32,7 +32,7 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans), "Nirmala UI", "Noto Sans Devanagari", "Kohinoor Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   letter-spacing: -0.011em;
@@ -311,4 +311,173 @@ body {
   min-height: 26px;
   font-size: 12px;
   border-top: 1px dashed #e5e9f0;
+}
+
+/* Scrolls as usual without drawing a scrollbar: the sidebar and other narrow strips. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Everywhere else: a thin, rounded bar in place of the operating system's. */
+@media (hover: hover) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+  }
+}
+
+/* The mark beside the current menu item grows from its middle. */
+@keyframes nav-mark {
+  from {
+    transform: scaleY(0);
+  }
+}
+.animate-nav-mark {
+  animation: nav-mark 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes nudge {
+  50% {
+    transform: translateY(2px);
+  }
+}
+.animate-nudge {
+  animation: nudge 1.4s ease-in-out infinite;
+}
+
+/* The Guide button asks to be noticed until it has been opened once. */
+@keyframes guide-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(245 158 11 / 0.45);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 9px rgb(245 158 11 / 0);
+  }
+}
+.animate-guide-ring {
+  animation: guide-ring 2s ease-out infinite;
+}
+
+/* The thin bar across the top while the next page is on its way. */
+@keyframes route-bar {
+  0% {
+    transform: scaleX(0);
+  }
+  30% {
+    transform: scaleX(0.55);
+  }
+  100% {
+    transform: scaleX(0.92);
+  }
+}
+.animate-route-bar {
+  transform-origin: left;
+  animation: route-bar 6s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+
+.ht-bar::after {
+  content: "";
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #0891b2, #22d3ee);
+  animation: ht-bar 1.3s ease-in-out infinite;
+}
+@keyframes ht-bar {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-nudge,
+  .animate-guide-ring,
+  .animate-nav-mark {
+    animation: none;
+  }
+}
+
+/* Guide flow: a dot runs along the line to the next person. */
+@keyframes guide-dot {
+  0%,
+  10% {
+    left: 0;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+  }
+  70%,
+  100% {
+    left: calc(100% - 8px);
+    opacity: 0;
+  }
+}
+.guide-dot {
+  animation: guide-dot 3.5s ease-in-out infinite both;
+}
+
+/* Coming soon: the sample payment gets its approvals, then goes through. */
+@keyframes pay-tick {
+  0%,
+  8% {
+    opacity: 0.2;
+    transform: scale(0.7);
+  }
+  16%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0.2;
+    transform: scale(0.7);
+  }
+}
+.pay-tick {
+  animation: pay-tick 6s ease-out infinite both;
+}
+@keyframes pay-bar {
+  0% {
+    width: 0;
+  }
+  55%,
+  92% {
+    width: 100%;
+  }
+  100% {
+    width: 0;
+  }
+}
+.pay-bar {
+  animation: pay-bar 6s ease-in-out infinite both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-dot {
+    display: none;
+  }
+  .pay-tick,
+  .pay-bar {
+    animation: none;
+    width: revert-layer;
+  }
+}
+
+/* Devanagari joins its letters along the top line, so spaced-out capitals styling breaks it. */
+html[lang="hi"] .uppercase,
+html[lang="hi"] h1,
+html[lang="hi"] h2,
+html[lang="hi"] h3 {
+  letter-spacing: 0;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { WHITE_LABEL } from "@/lib/brand";
 import { useEffect, useRef, useState } from "react";
 import { Clock, Lock, Mail, MessageCircle, Phone, X } from "lucide-react";
 import { PRODUCT_NAME, TRIAL_CONTACT, TRIAL_EMAIL, TRIAL_ENDS_AT, TRIAL_WHATSAPP } from "@/lib/brand";
@@ -65,6 +66,24 @@ function ContactButtons({ message, compact = false }: { message: string; compact
  * for a demo, and the backend can be stopped as a backstop.
  */
 export function TrialGate() {
+  // Demo installs: screens that keep state in the browser get their sample rows on first visit.
+  useEffect(() => {
+    if (!WHITE_LABEL) return;
+    const run = () => {
+      try {
+        if (!window.localStorage.getItem("hitech_access_token")) return;
+        if (window.sessionStorage.getItem("demo.local.applied")) return;
+        window.sessionStorage.setItem("demo.local.applied", "1");
+      } catch {
+        return;
+      }
+      import("@/lib/demoSeed").then((m) => m.applyLocalDemoData()).catch(() => undefined);
+    };
+    run();
+    const t = window.setInterval(run, 5000);
+    return () => window.clearInterval(t);
+  }, []);
+
   // Rendered only after mount: the server's clock and the browser's would otherwise disagree and
   // trip a hydration mismatch.
   const [now, setNow] = useState<number | null>(null);
@@ -120,7 +139,7 @@ export function TrialGate() {
   const dayWord = t.days === 1 ? "day" : "days";
 
   return (
-    <div ref={boxRef} className="fixed bottom-4 right-4 z-[9000] flex flex-col items-end gap-2">
+    <div ref={boxRef} data-trial-pill className="fixed bottom-4 right-4 z-[9000] flex flex-col items-end gap-2">
       {open && (
         <div className="w-72 rounded-xl border border-gray-200 bg-white p-4 shadow-xl">
           <div className="flex items-start justify-between">

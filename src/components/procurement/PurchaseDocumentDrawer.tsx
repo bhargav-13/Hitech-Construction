@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Download, ExternalLink, Pencil } from "lucide-react";
+import { HAS_PO_EXTRAS } from "@/lib/brand";
 import { InvoiceBuilder } from "@/components/vyapar/InvoiceBuilder";
 import { useCan } from "@/lib/permissions";
 import { getItems } from "@/lib/vyaparApi";
@@ -200,7 +201,7 @@ export function PurchaseDocumentDrawer({
               {doc.docType === "PURCHASE_RETURN" ? "Debit notes are edited in Vyapar." : "Your role can view this but not edit it."}
             </span>
           )}
-          {isPo && editable && !doc.cancelled && (
+          {HAS_PO_EXTRAS && isPo && editable && !doc.cancelled && (
             <button
               onClick={() => void toggleClosed()}
               disabled={closing || loading}

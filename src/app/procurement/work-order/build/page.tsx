@@ -673,7 +673,7 @@ function Builder() {
                 />
               </Field>
               <Field label="Bank name">
-                <input value={bankBankName} onChange={(e) => setBankBankName(e.target.value)} placeholder="e.g. HDFC Bank, Junagadh" className="input" />
+                <input value={bankBankName} onChange={(e) => setBankBankName(e.target.value)} placeholder="e.g. HDFC Bank, Main Branch" className="input" />
               </Field>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">

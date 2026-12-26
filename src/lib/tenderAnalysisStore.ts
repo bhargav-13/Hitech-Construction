@@ -1,5 +1,6 @@
 "use client";
 
+import { WHITE_LABEL } from "./brand";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type {
@@ -45,7 +46,7 @@ const SEED_ANALYSIS: TenderAnalysis = {
   id: "tan-001",
   tenderRef: SEED_TENDER_REF,
   tenderId: SEED_TENDER_ID,
-  title: "DI Pipe Lines & Road Restoration — Ward 8, Rajkot",
+  title: WHITE_LABEL ? "DI Pipe Lines & Road Restoration — Ward 8" : "DI Pipe Lines & Road Restoration — Ward 8, Rajkot",
   // What the client actually quoted on this job — the tender's own recorded variance.
   bidPct: 11.47,
   status: "DRAFT",

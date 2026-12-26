@@ -310,7 +310,7 @@ function TermsFormatSection({ draft, set }: { draft: VyaparSettings; set: Setter
               value={byTitle[t] ?? ""}
               onChange={(e) => write(t, e.target.value)}
               rows={3}
-              placeholder={"1. Goods once sold will not be taken back.\n2. Subject to Rajkot jurisdiction."}
+              placeholder={"1. Goods once sold will not be taken back.\n2. Subject to local jurisdiction."}
               className="input resize-y text-sm"
             />
           </label>

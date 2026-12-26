@@ -137,7 +137,7 @@ export default function ProjectsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Projects</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {loading ? "Loading portfolio…" : `${stats.total} projects across sites, live from the backend.`}
+            {loading ? "Loading portfolio…" : `${stats.total} projects across your sites.`}
           </p>
         </div>
         <div className="flex items-center gap-2">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { HAS_PO_EXTRAS } from "@/lib/brand";
 import { useAuthStore } from "@/lib/authStore";
 import { Drawer } from "@/components/Drawer";
 import { Select } from "@/components/Select";
@@ -1305,7 +1306,7 @@ export function InvoiceBuilder({
               <span className="rounded bg-white/25 px-1.5 text-xs">{paymentLinks.length}</span>
             )}
           </button>
-          {docType === "PURCHASE_ORDER" && !existing && (
+          {HAS_PO_EXTRAS && docType === "PURCHASE_ORDER" && !existing && (
             <button
               type="button"
               disabled={saving}
