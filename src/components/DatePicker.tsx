@@ -2,8 +2,9 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Repeat } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Repeat } from "lucide-react";
 import { notifyFormTouched } from "@/lib/formDirty";
+import { maskTyped, parseTypedDate, toTypedDate } from "@/lib/typedDate";
 
 export type RecurrenceRule = "NONE" | "CUSTOM" | "WEEKLY" | "MONTHLY" | "QUARTERLY" | "HALF_YEARLY" | "YEARLY";
 
@@ -84,6 +85,8 @@ const MONTHS = [
   "July", "August", "September", "October", "November", "December",
 ];
 const MONTHS_SHORT = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+const NAV = "rounded-lg p-1.5 text-gray-400 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-700";
+const PICK = "cursor-pointer rounded-lg border border-gray-200 bg-white px-2 py-1 text-sm font-medium text-gray-700 outline-none hover:border-cyan-300 focus:border-cyan-500";
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"];
 
 function toIso(d: Date): string {
@@ -113,6 +116,8 @@ export function DatePicker({
   min,
   max,
   placeholder = "Select date",
+  title = "Date",
+  defaultMonth,
   disabled,
   className = "",
   recurrence,
@@ -131,6 +136,10 @@ export function DatePicker({
   min?: string;
   max?: string;
   placeholder?: string;
+  /** What the date is, for screen readers. */
+  title?: string;
+  /** Where an empty field opens (yyyy-MM-dd) — a birth date is nowhere near today. */
+  defaultMonth?: string;
   disabled?: boolean;
   className?: string;
   recurrence?: RecurrenceRule;
@@ -154,7 +163,8 @@ export function DatePicker({
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
   const [mounted, setMounted] = useState(false);
   const [showRules, setShowRules] = useState(false);
-  const [showMonthPick, setShowMonthPick] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [badTyped, setBadTyped] = useState(false);
 
   const selected = fromIso(value);
   const [cursor, setCursor] = useState<Date>(() => selected ?? new Date());
@@ -165,8 +175,11 @@ export function DatePicker({
 
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    if (open) setCursor(fromIso(value) ?? new Date());
-  }, [open, value]);
+    if (!open) return;
+    setCursor(fromIso(value) ?? fromIso(defaultMonth ?? "") ?? new Date());
+    setTyped(toTypedDate(value));
+    setBadTyped(false);
+  }, [open, value, defaultMonth]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -178,7 +191,7 @@ export function DatePicker({
     const top = openUp ? b.top - h - 6 : b.bottom + 6;
     const left = Math.min(Math.max(8, b.left), Math.max(8, window.innerWidth - WIDTH - 8));
     setPos({ top: Math.max(8, top), left });
-  }, [open, showRules, showMonthPick]);
+  }, [open, showRules]);
 
   useEffect(() => {
     if (!open) return;
@@ -203,7 +216,6 @@ export function DatePicker({
   function close() {
     setOpen(false);
     setShowRules(false);
-    setShowMonthPick(false);
   }
 
   // Calendar grid: leading blanks then each day of the month.
@@ -219,6 +231,13 @@ export function DatePicker({
   const minDate = fromIso(min ?? "");
   const maxDate = fromIso(max ?? "");
   const today = new Date();
+  const years = useMemo(() => {
+    const now = new Date().getFullYear();
+    const from = Math.min(minDate?.getFullYear() ?? now - 100, cursor.getFullYear());
+    const to = Math.max(maxDate?.getFullYear() ?? now + 20, cursor.getFullYear());
+    return Array.from({ length: to - from + 1 }, (_, i) => to - i);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [min, max, cursor]);
 
   function pick(d: Date) {
     onChange(toIso(d));
@@ -382,76 +401,51 @@ export function DatePicker({
                     <span className="font-medium">Edit</span>
                   </button>
                 )}
-                <div className="mb-3 text-sm font-semibold text-gray-800">Select Due Date</div>
-
-                {/* Month header */}
-                <div className="mb-2 flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => setShowMonthPick((s) => !s)}
-                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-gray-700 transition-colors duration-150 hover:bg-gray-100"
-                  >
-                    {MONTHS_SHORT[cursor.getMonth()]} {cursor.getFullYear()}
-                    <ChevronDown size={14} className="text-gray-400" />
-                  </button>
-                  <div className="flex gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
-                      className="rounded-lg p-1.5 text-gray-400 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-700"
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
-                      className="rounded-lg p-1.5 text-gray-400 transition-colors duration-150 hover:bg-gray-100 hover:text-gray-700"
-                    >
-                      <ChevronRight size={16} />
-                    </button>
-                  </div>
+                <div className="mb-3">
+                  <input
+                    autoFocus
+                    value={typed}
+                    onChange={(e) => {
+                      const next = maskTyped(e.target.value, typed);
+                      setTyped(next);
+                      const d = fromIso(parseTypedDate(next) ?? "");
+                      setBadTyped(false);
+                      if (d) setCursor(d);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault();
+                      const d = fromIso(parseTypedDate(typed) ?? "");
+                      if (d && !(minDate && d < minDate) && !(maxDate && d > maxDate)) pick(d);
+                      else setBadTyped(true);
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    inputMode="numeric"
+                    placeholder="Type DD/MM/YYYY, then Enter"
+                    aria-label={title}
+                    className={`w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-cyan-500 ${badTyped ? "border-rose-400" : "border-gray-200"}`}
+                  />
+                  {badTyped && <p className="mt-1 text-[11px] text-rose-600">{parseTypedDate(typed) ? "That date isn't allowed here." : "Type it as DD/MM/YYYY."}</p>}
                 </div>
 
-                {showMonthPick ? (
-                  <div className="animate-fade-in">
-                    <div className="mb-2 flex items-center justify-between">
-                      <button
-                        type="button"
-                        onClick={() => setCursor(new Date(cursor.getFullYear() - 1, cursor.getMonth(), 1))}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                      >
-                        <ChevronLeft size={15} />
-                      </button>
-                      <span className="text-sm font-medium text-gray-700">{cursor.getFullYear()}</span>
-                      <button
-                        type="button"
-                        onClick={() => setCursor(new Date(cursor.getFullYear() + 1, cursor.getMonth(), 1))}
-                        className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                      >
-                        <ChevronRight size={15} />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1">
-                      {MONTHS.map((m, i) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => {
-                            setCursor(new Date(cursor.getFullYear(), i, 1));
-                            setShowMonthPick(false);
-                          }}
-                          className={`rounded-lg py-2 text-xs font-medium transition-colors duration-150 ${
-                            i === cursor.getMonth()
-                              ? "bg-brand-accent text-white"
-                              : "text-gray-600 hover:bg-gray-100"
-                          }`}
-                        >
-                          {MONTHS_SHORT[i]}
-                        </button>
-                      ))}
-                    </div>
+                {/* Month and year pick directly — a birth date is decades away from today's month. */}
+                <div className="mb-2 flex items-center justify-between gap-1">
+                  <button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className={NAV}>
+                    <ChevronLeft size={16} />
+                  </button>
+                  <div className="flex gap-1.5">
+                    <select aria-label="Month" value={cursor.getMonth()} onChange={(e) => setCursor(new Date(cursor.getFullYear(), Number(e.target.value), 1))} className={PICK}>
+                      {MONTHS.map((m, i) => <option key={m} value={i}>{m}</option>)}
+                    </select>
+                    <select aria-label="Year" value={cursor.getFullYear()} onChange={(e) => setCursor(new Date(Number(e.target.value), cursor.getMonth(), 1))} className={PICK}>
+                      {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                    </select>
                   </div>
-                ) : (
+                  <button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className={NAV}>
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+
                   <>
                     <div className="grid grid-cols-7 text-center text-[11px] font-medium text-gray-400">
                       {WEEKDAYS.map((d, i) => (
@@ -521,7 +515,6 @@ export function DatePicker({
                       )}
                     </div>
                   </>
-                )}
               </div>
             )}
           </div>,

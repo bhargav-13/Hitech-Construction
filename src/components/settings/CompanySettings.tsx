@@ -5,6 +5,7 @@ import { Spinner } from "@/components/Spinner";
 import { Modal } from "@/components/Modal";
 import { apiRequest } from "@/lib/api";
 import { useAuthStore } from "@/lib/authStore";
+import { useCan } from "@/lib/permissions";
 import { useCompanies, companyAccent, companyInitials, type Company } from "@/lib/companyScope";
 import { Check, ImageUp, Lock, Plus, RotateCcw, Save, Search, Trash2, TriangleAlert, Users } from "lucide-react";
 
@@ -23,7 +24,9 @@ export function CompanySettings() {
   const { companies, loading } = useCompanies();
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
-  const canEdit = (useAuthStore((s) => s.user?.permissions) ?? []).includes("SETTINGS:EDIT");
+  const can = useCan();
+  const canCreate = can("SETTINGS_COMPANY:CREATE");
+  const canEdit = can("SETTINGS_COMPANY:EDIT");
   // Deleting and restoring a firm is Super Admin only — the server checks it too.
   const isSuperAdmin = (useAuthStore((s) => s.user?.role.name) ?? "").toLowerCase() === "super admin";
   const [deleting, setDeleting] = useState<Company | null>(null);
@@ -39,7 +42,7 @@ export function CompanySettings() {
     );
   }
 
-  if (companies.length === 0 && !canEdit) {
+  if (companies.length === 0 && !canCreate) {
     return (
       <div className="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">
         No companies are set up for your account.
@@ -105,7 +108,7 @@ export function CompanySettings() {
           );
         })}
 
-        {canEdit && (
+        {canCreate && (
           <button
             onClick={() => setAdding(true)}
             className="flex w-full items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-gray-300 p-3 text-sm font-medium text-gray-600 transition-colors duration-150 hover:border-brand-accent hover:text-brand-accent"
@@ -122,6 +125,7 @@ export function CompanySettings() {
           <CompanyForm
             key={selected.id}
             company={selected}
+            canEdit={canEdit}
             onDelete={isSuperAdmin && canEdit && selected.code !== "HITECH" && companies.length > 1 ? () => setDeleting(selected) : undefined}
           />
         ) : (
@@ -239,7 +243,7 @@ function resizeLogo(file: File): Promise<string> {
   });
 }
 
-function CompanyForm({ company, onDelete }: { company: Company; onDelete?: () => void }) {
+function CompanyForm({ company, canEdit, onDelete }: { company: Company; canEdit: boolean; onDelete?: () => void }) {
   const [draft, setDraft] = useState<Company>(company);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -301,6 +305,7 @@ function CompanyForm({ company, onDelete }: { company: Company; onDelete?: () =>
           <button
             onClick={save}
             disabled={saving}
+            hidden={!canEdit}
             className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-4 py-2 text-sm font-medium text-white transition-all duration-150 hover:opacity-90 active:scale-95 disabled:opacity-50"
           >
             {saving ? <Spinner size={14} /> : <Save size={14} />} {saving ? "Saving…" : "Save"}

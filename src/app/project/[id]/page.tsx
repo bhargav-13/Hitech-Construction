@@ -99,7 +99,7 @@ const TAB_RULES: Partial<Record<Tab, (can: (need?: Need) => boolean) => boolean>
   Material: (can) => can("WAREHOUSE:VIEW") && can(["PROJECT_MATERIAL", "WAREHOUSE_STOCK"]),
   // A tab that shows another module's records needs the project's own switch for the tab AND
   // whatever that module's first request checks.
-  Transaction: (can) => can("PROJECT_TAB_TXN") && can(TRANSACTION_NEED),
+  Transaction: (can) => can("PROJECT_UNBILLED") || (can("PROJECT_TAB_TXN") && can(TRANSACTION_NEED)),
   Party: (can) => can("PROJECT_TAB_PARTY") && can("VYAPAR:VIEW"),
   Equipment: (can) => can("PROJECT_TAB_EQUIPMENT") && can("EQUIPMENT:VIEW"),
   Attendance: (can) => can("PROJECT_TAB_ATTENDANCE") && can("PAYROLL_ATTENDANCE"),

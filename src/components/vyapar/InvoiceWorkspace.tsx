@@ -278,13 +278,16 @@ export function InvoiceWorkspace({
     });
   }, [ofBook, search, statusFilter, range, isPoList, approvalFilter, approvals, approvalBucket]);
 
+  const projectNames = useMemo(() => new Map(projects.map((p) => [String(p.id), p.name])), [projects]);
+
   // Vyapar-style per-column funnels stack on top of the search/status filter.
   const columns = useMemo(
     () => ({
       // Match what the table shows (02/08/2026) as well as the stored ISO date (2026-08-02).
-      date: { get: (i: Invoice) => `${bookDate(i.invoiceDate)} ${i.invoiceDate ?? ""}`, type: "text" as const },
+      date: { get: (i: Invoice) => i.invoiceDate, type: "date" as const },
       number: { get: (i: Invoice) => fullInvoiceNo(i), type: "text" as const },
       party: { get: (i: Invoice) => i.partyName ?? "", type: "text" as const },
+      project: { get: (i: Invoice) => projectNames.get(String(i.projectId)) ?? "", type: "select" as const },
       // `options` here is only a floor — the real list is whatever the rows contain, since a
       // payment type is a bank/cash account name rather than a fixed vocabulary. See useColumnFilters.
       paymentType: { get: (i: Invoice) => i.paymentType, type: "select" as const, options: PAYMENT_TYPES },
@@ -294,7 +297,7 @@ export function InvoiceWorkspace({
       balance: { get: (i: Invoice) => i.balance, type: "number" as const },
       status: { get: (i: Invoice) => i.status, type: "select" as const, options: ["Paid", "Partial", "Unpaid", "Cancelled"] },
     }),
-    []
+    [projectNames]
   );
   const { filtered, filters, setFilter, clearAll, options: filterOptions } = useColumnFilters(rows, columns);
 
@@ -305,6 +308,7 @@ export function InvoiceWorkspace({
       date: (i) => i.invoiceDate,
       number: (i) => fullInvoiceNo(i),
       party: (i) => i.partyName,
+      project: (i) => projectNames.get(String(i.projectId)) ?? "",
       paymentType: (i) => i.paymentType,
       paymentCategory: (i) => i.paymentCategory || PAYMENT_CATEGORIES[0],
       amount: (i) => i.total,
@@ -642,9 +646,10 @@ export function InvoiceWorkspace({
           <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
-                <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="text" filter={filters.date} onApply={setFilter} />
+                <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="date" filter={filters.date} onApply={setFilter} />
                 <FilterTh label={numberColLabel} sortKey="number" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="number" type="text" filter={filters.number} onApply={setFilter} />
                 <FilterTh label="Party Name" sortKey="party" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="party" type="text" filter={filters.party} onApply={setFilter} />
+                {isPoList && <FilterTh label="Project" sortKey="project" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="project" type="select" options={filterOptions.project} filter={filters.project} onApply={setFilter} />}
                 {/* Vyapar carries a Transaction column naming the document type on every list. */}
                 {!isPoList && <th className="px-4 py-2 text-left font-medium">Transaction</th>}
                 {!NON_PAYMENT && <FilterTh label="Payment Type" sortKey="paymentType" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="paymentType" type="select" options={filterOptions.paymentType} filter={filters.paymentType} onApply={setFilter} />}
@@ -692,6 +697,7 @@ export function InvoiceWorkspace({
                     </span>
                   </td>
                   <td className="px-4 py-2.5 text-gray-700">{i.partyName ?? "—"}</td>
+                  {isPoList && <td className="px-4 py-2.5 text-gray-600">{projectNames.get(String(i.projectId)) ?? "—"}</td>}
                   {!isPoList && <td className="px-4 py-2.5 text-gray-600">{noun}</td>}
                   {!NON_PAYMENT && <td className="px-4 py-2.5 text-gray-600">{i.paymentType}</td>}
                   {docType === "PURCHASE" && (

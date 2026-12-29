@@ -5,6 +5,7 @@ import Link from "next/link";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
 import { Spinner } from "@/components/Spinner";
 import { ApprovalBadge, ApprovalPanel } from "@/components/approval/ApprovalBadge";
+import { ApprovalDetails } from "@/components/approval/ApprovalDetails";
 import { decideApproval, getApprovalInbox, type ApprovalInboxItem } from "@/lib/api";
 import { useApprovalInboxCount, useVyaparApprovalCount } from "@/lib/approvals";
 import { useCan } from "@/lib/permissions";
@@ -260,6 +261,7 @@ export default function VyaparApprovalsPage() {
                           Open document <ArrowUpRight size={12} />
                         </Link>
                       )}
+                      <ApprovalDetails item={r} />
                       <ApprovalPanel
                         entityType={r.entityType}
                         entityId={r.entityId}

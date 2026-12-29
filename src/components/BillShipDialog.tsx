@@ -5,6 +5,7 @@ import { getInvoices, STATES_OF_SUPPLY } from "@/lib/vyaparApi";
 import { stateOfGstin, validGstin } from "@/lib/docScan";
 import { Trash2, X } from "lucide-react";
 import { useAuthStore } from "@/lib/authStore";
+import { useCompanyScope } from "@/lib/companyScope";
 import { Drawer, DrawerField } from "@/components/Drawer";
 import { Select } from "@/components/Select";
 import type { ProjectOption } from "@/lib/useProjects";
@@ -66,9 +67,10 @@ export function BillShipDialog({
     });
 
   /**
-   * KAN-108: every Bill To / Ship To already used on a purchase order, so a buyer picks an address
-   * instead of typing or copying it each time. Read from the saved orders themselves — nothing
-   * extra to keep in step, and it is the same list on every device.
+   * KAN-108: every Bill To / Ship To already used on an order, bill or sale, so a buyer picks an
+   * address instead of typing or copying it each time. Read from the saved documents themselves, so
+   * it is the same list on every device. KAN-213: one typed here is also kept in this browser the
+   * moment the panel is saved, before (or without) the document itself being saved.
    */
   const [all, setAll] = useState<SavedAddress[]>([]);
   // KAN-108: each user can remove addresses they don't use from their own list. Only hidden for
@@ -83,6 +85,24 @@ export function BillShipDialog({
     }
   });
   const [manage, setManage] = useState(false);
+  const companyId = useCompanyScope((s) => s.companyId);
+  const typedKey = `hitech.typedAddresses.${myId ?? "anon"}.${companyId ?? 0}`;
+  function save() {
+    const typed = [
+      { name: v.billToName, address: v.billToAddress, gstin: v.billToGstin },
+      { name: v.shipToName, address: v.shipToAddress, gstin: v.shipToGstin },
+    ].filter((a) => a.address.trim());
+    const next = new Map([...readTyped(typedKey), ...typed].map((a) => [keyOf(a), a]));
+    try {
+      localStorage.setItem(typedKey, JSON.stringify([...next.values()].slice(-100)));
+      // Typed again after being removed from the list: they want it back.
+      const back = new Set(typed.map(keyOf));
+      if (hidden.some((h) => back.has(h))) localStorage.setItem(hiddenKey, JSON.stringify(hidden.filter((h) => !back.has(h))));
+    } catch {
+      /* private window — the document still carries the address */
+    }
+    onSave(v);
+  }
   const hide = (a: SavedAddress) => {
     const next = [...new Set([...hidden, keyOf(a)])];
     setHidden(next);
@@ -95,10 +115,11 @@ export function BillShipDialog({
   const book = useMemo(() => all.filter((a) => !hidden.includes(keyOf(a))), [all, hidden]);
   useEffect(() => {
     let off = false;
-    getInvoices("PURCHASE_ORDER")
-      .then((rows) => {
+    Promise.all((["PURCHASE_ORDER", "PURCHASE", "SALE"] as const).map((t) => getInvoices(t).catch(() => [])))
+      .then((lists) => {
+        const rows = lists.flat();
         if (off) return;
-        const seen = new Map<string, SavedAddress>();
+        const seen = new Map<string, SavedAddress>(readTyped(typedKey).map((a) => [keyOf(a), a]));
         for (const r of rows) {
           for (const a of [
             { name: r.billToName, address: r.billToAddress, gstin: r.billToGstin },
@@ -117,7 +138,7 @@ export function BillShipDialog({
     return () => {
       off = true;
     };
-  }, []);
+  }, [typedKey]);
   const bookOptions = useMemo(
     () => [
       { value: "", label: "Type it below instead" },
@@ -158,7 +179,7 @@ export function BillShipDialog({
   }
 
   return (
-    <Drawer title="Additional Details" onClose={onClose} onSave={() => onSave(v)} dirty width="max-w-2xl">
+    <Drawer title="Additional Details" onClose={onClose} onSave={save} dirty width="max-w-2xl">
       <div className="space-y-6">
         {/* ---- Bill To ---- */}
         <section>
@@ -175,7 +196,7 @@ export function BillShipDialog({
           </div>
           <div className="space-y-3">
             {book.length > 0 && (
-              <DrawerField label="Saved address" hint="Any address already used on a purchase order.">
+              <DrawerField label="Saved address" hint="Any address already used on an order, bill or sale, or typed here before.">
                 <Select
                   value={indexOf(v.billToName, v.billToAddress) === "-1" ? "" : indexOf(v.billToName, v.billToAddress)}
                   onChange={pickBill}
@@ -282,7 +303,7 @@ export function BillShipDialog({
                 </DrawerField>
               )}
               {book.length > 0 && (
-                <DrawerField label="Saved address" hint="Any address already used on a purchase order.">
+                <DrawerField label="Saved address" hint="Any address already used on an order, bill or sale, or typed here before.">
                   <Select
                     value={indexOf(v.shipToName, v.shipToAddress) === "-1" ? "" : indexOf(v.shipToName, v.shipToAddress)}
                     onChange={pickShip}
@@ -325,6 +346,15 @@ export function BillShipDialog({
       </div>
     </Drawer>
   );
+}
+
+function readTyped(key: string): SavedAddress[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
 }
 
 const keyOf = (a: SavedAddress) => `${a.name.trim().toLowerCase()}|${a.address.trim().toLowerCase()}`;

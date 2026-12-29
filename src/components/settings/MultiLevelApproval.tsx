@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Building2, ChevronDown, FlaskConical, Layers, Plus, Trash2, X } from "lucide-react";
 import { Spinner } from "@/components/Spinner";
+import { useCompanyScope } from "@/lib/companyScope";
 import { useProjectScope } from "@/lib/projectScope";
 import {
   ApiError,
@@ -71,7 +72,7 @@ const toInput = (d: Draft): ApprovalChainInput => ({
   levels: d.mode === "EXPLICIT" ? d.levels.map((l) => ({ roleIds: l.roleIds, scope: l.scope })) : [],
 });
 
-export function MultiLevelApproval() {
+export function MultiLevelApproval({ readOnly = false }: { readOnly?: boolean }) {
   const [chains, setChains] = useState<ApprovalChain[]>([]);
   const [roles, setRoles] = useState<RoleResponse[]>([]);
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
@@ -104,6 +105,8 @@ export function MultiLevelApproval() {
     void load();
   }, [load]);
 
+  const { companies, companyId } = useCompanyScope();
+  const company = companies.find((c) => c.id === companyId) ?? null;
   const current = useMemo(() => chains.find((c) => c.entityType === selected) ?? null, [chains, selected]);
 
   /**
@@ -136,6 +139,11 @@ export function MultiLevelApproval() {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+      {companies.length > 1 && company && (
+        <p className="rounded-lg border border-cyan-200 bg-cyan-50/60 px-3 py-2 text-sm text-slate-700 lg:col-span-2">
+          Approval steps for <span className="font-semibold">{company.name}</span>. Each company has its own — switch company at the top to set up another.
+        </p>
+      )}
       {/* Record types — kept in view while a long chain editor scrolls. */}
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white lg:sticky lg:top-0 lg:max-h-[calc(100dvh-7.5rem)] lg:self-start lg:overflow-y-auto">
         <ul className="divide-y divide-slate-100">
@@ -194,6 +202,8 @@ export function MultiLevelApproval() {
                 <span className="text-cyan-700">Switch the picker to All Projects for the company default.</span>
               </div>
             )}
+            {readOnly && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500">Your role can view the approval chains but not change them.</p>}
+            <fieldset disabled={readOnly} className="min-w-0">
             {tab === "default" && scopedProject && (
               <ProjectChain
                 key={`${current.entityType}-${scopedProject.id}`}
@@ -213,6 +223,7 @@ export function MultiLevelApproval() {
               />
             )}
             {tab === "rules" && <RulesTab key={current.entityType} chain={current} roles={roles} projects={projects} />}
+            </fieldset>
             {tab === "test" && <TestTab key={current.entityType} chain={current} projects={projects} />}
           </>
         )}

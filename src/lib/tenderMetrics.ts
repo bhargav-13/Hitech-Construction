@@ -351,6 +351,17 @@ export function upcomingDeadlines(tenders: Tender[], days = 14): DeadlineItem[] 
   return deadlineItems(tenders).filter((i) => i.days <= days && i.days >= 0);
 }
 
+/** The same items with each tender once — its nearest date first, the others with it (KAN-214). */
+export function byTender(items: DeadlineItem[]): { tender: Tender; items: DeadlineItem[] }[] {
+  const map = new Map<string, { tender: Tender; items: DeadlineItem[] }>();
+  for (const i of items) {
+    const row = map.get(i.tender.id);
+    if (row) row.items.push(i);
+    else map.set(i.tender.id, { tender: i.tender, items: [i] });
+  }
+  return [...map.values()];
+}
+
 /** Count of live tenders closing within `days` — drives the nav badge. */
 export function dueSoonCount(tenders: Tender[], stage: Tender["stage"], days = 7): number {
   return tenders.filter((t) => {

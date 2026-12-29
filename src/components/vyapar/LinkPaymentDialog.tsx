@@ -69,7 +69,7 @@ export function LinkPaymentDialog({
       if (typeFilter !== "All" && r.type !== typeFilter) return false;
       if (!q) return true;
       return [r.number, r.type, r.date].some((f) => f?.toLowerCase().includes(q));
-    });
+    }).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.id - a.id); // latest first
   }, [rows, search, typeFilter]);
 
   const types = useMemo(() => [...new Set(rows.map((r) => r.type))], [rows]);

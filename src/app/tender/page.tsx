@@ -29,6 +29,7 @@ import {
   lossBreakdown,
   monthlySubmissions,
   successRate,
+  byTender,
   upcomingDeadlines,
 } from "@/lib/tenderMetrics";
 import { DEADLINE_TONE_CLASS, SECURITY_DUE_TONE_CLASS, deadlineLabel, deadlineTone, dueHint, securityDueTone, tdate, tmoney } from "@/lib/tenderHelpers";
@@ -100,7 +101,7 @@ export default function TenderDashboard() {
   const rate = useMemo(() => successRate(tenders), [tenders]);
   const money = useMemo(() => exposure(tenders), [tenders]);
   const months = useMemo(() => monthlySubmissions(tenders), [tenders]);
-  const upcoming = useMemo(() => upcomingDeadlines(tenders, 14), [tenders]);
+  const upcoming = useMemo(() => byTender(upcomingDeadlines(tenders, 14)), [tenders]);
   const losses = useMemo(() => lossBreakdown(tenders), [tenders]);
   const competitors = useMemo(() => competitorRows(tenders), [tenders]);
   const departments = useMemo(() => departmentRows(tenders), [tenders]);
@@ -144,7 +145,7 @@ export default function TenderDashboard() {
   const completedValue = contractOf("COMPLETED");
   const awardedValue = WON_BUCKETS.reduce((n, b) => n + contractOf(b), 0) + completedValue;
 
-  const dueToday = upcoming.filter((u) => u.days === 0).length;
+  const dueToday = upcoming.filter((u) => u.items[0].days === 0).length;
 
   /** KAN-165: every figure opens the tenders behind it. */
   const [drill, setDrill] = useState<Drill | null>(null);
@@ -194,7 +195,7 @@ export default function TenderDashboard() {
             onClick={() =>
               show({
                 title: "Due in the next 14 days",
-                rows: upcoming.map((u) => ({ tender: u.tender, note: `${DEADLINE_KIND_LABEL[u.kind]} · ${tdate(u.date)}` })),
+                rows: upcoming.map((u) => ({ tender: u.tender, note: u.items.map((i) => `${DEADLINE_KIND_LABEL[i.kind]} ${tdate(i.date)}`).join(" · ") })),
               })
             }
           />
@@ -421,20 +422,20 @@ export default function TenderDashboard() {
           ) : (
             <ul className="max-h-[460px] divide-y divide-gray-50 overflow-y-auto">
               {upcoming.slice(0, 25).map((item) => (
-                <li key={`${item.tender.id}-${item.kind}`} className="flex items-center gap-3 py-2">
+                <li key={item.tender.id} className="flex items-center gap-3 py-2">
                   <span
                     className={`w-24 shrink-0 rounded-full px-2 py-0.5 text-center text-[11px] font-medium ring-1 ring-inset ${
-                      DEADLINE_TONE_CLASS[deadlineTone(item.date)]
+                      DEADLINE_TONE_CLASS[deadlineTone(item.items[0].date)]
                     }`}
                   >
-                    {deadlineLabel(item.date)}
+                    {deadlineLabel(item.items[0].date)}
                   </span>
                   <Link href={`/tender/${routeForStage(item.tender)}?open=${item.tender.id}`} className="min-w-0 flex-1 hover:text-brand-accent">
                     <div className="truncate text-sm text-gray-700" title={item.tender.nameOfWork ?? ""}>
                       {item.tender.nameOfWork ?? "Untitled tender"}
                     </div>
                     <div className="text-[11px] text-gray-400">
-                      {DEADLINE_KIND_LABEL[item.kind]} · {tdate(item.date)}
+                      {item.items.map((i) => `${DEADLINE_KIND_LABEL[i.kind]} ${tdate(i.date)}`).join(" · ")}
                     </div>
                   </Link>
                 </li>

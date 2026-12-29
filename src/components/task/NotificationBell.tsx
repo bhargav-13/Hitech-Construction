@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   CheckCheck,
 } from "lucide-react";
+import { sendTestPush, pushActive } from "@/lib/push";
 import { useNotifications } from "@/lib/notifications";
 import { relativeTime } from "@/lib/taskNotifications";
 import { OPEN_EVENT, requestBrowserNotify, setBrowserNotifyOn, useBrowserNotify } from "@/lib/browserNotify";
@@ -39,6 +40,7 @@ export function NotificationBell() {
   const router = useRouter();
   const { items, unread, markRead, markAllRead } = useNotifications();
   const [open, setOpen] = useState(false);
+  const [test, setTest] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
   // Close on outside click / Escape.
@@ -116,7 +118,18 @@ export function NotificationBell() {
               ) : desktop.on ? (
                 <>
                   <span className="flex items-center gap-1.5"><BellRing size={12} className="text-emerald-600" /> Desktop alerts are on</span>
-                  <button onClick={() => setBrowserNotifyOn(false)} className="font-medium hover:text-gray-700">Turn off</button>
+                  <span className="flex shrink-0 gap-3">
+                    <button
+                      onClick={() => {
+                        if (!pushActive()) { setTest("This browser couldn't be registered. Alerts will show only while the ERP is open."); return; }
+                        sendTestPush().then(() => setTest("Sent. If nothing pops up in a few seconds, notifications for Chrome are switched off in Windows Settings → System → Notifications."), () => setTest("Couldn't send the test."));
+                      }}
+                      className="font-medium text-brand-accent hover:underline"
+                    >
+                      Send test
+                    </button>
+                    <button onClick={() => setBrowserNotifyOn(false)} className="font-medium hover:text-gray-700">Turn off</button>
+                  </span>
                 </>
               ) : (
                 <>
@@ -131,6 +144,8 @@ export function NotificationBell() {
               )}
             </div>
           )}
+
+          {test && <p className="border-b border-gray-100 px-4 py-2 text-[11px] text-gray-600">{test}</p>}
 
           <div className="max-h-[28rem] overflow-y-auto">
             {items.length === 0 ? (

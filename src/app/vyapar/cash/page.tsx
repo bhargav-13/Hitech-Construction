@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { VyaparShell } from "@/components/vyapar/VyaparShell";
-import { TxnTable } from "@/app/vyapar/bank/page";
+import { TxnTable, deleteStatementRow } from "@/app/vyapar/bank/page";
 import { CashBankEntryDialog } from "@/components/vyapar/CashBankDialogs";
 import { useCan } from "@/lib/permissions";
 import { Spinner } from "@/components/Spinner";
@@ -45,13 +45,9 @@ export default function CashInHandPage() {
   }, [load]);
 
   async function removeTxn(t: CashBankTxn) {
-    const transfer = /transfer|withdrawal|deposit/i.test(t.type);
-    if (!confirm(`Delete this ${t.type} of ${inr(t.amount)}?${transfer ? " Both sides of the transfer are removed." : ""}
-
-This can't be undone.`)) return;
     setError("");
     try {
-      await vyapar.deleteCashBankEntry(t.id);
+      if (!(await deleteStatementRow(t))) return;
       void load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't delete this entry.");

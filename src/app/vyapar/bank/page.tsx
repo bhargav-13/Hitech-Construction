@@ -5,11 +5,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { VyaparShell, VyaparEmpty } from "@/components/vyapar/VyaparShell";
 import { BankAccountDialog, CashBankEntryDialog } from "@/components/vyapar/CashBankDialogs";
 import { RowMenu, RowMenuDivider, RowMenuItem } from "@/components/RowMenu";
-import { SortTh } from "@/components/vyapar/SortTh";
+import { type FilterColumn, FilterTh, useColumnFilters } from "@/components/vyapar/ColumnFilter";
 import { Spinner } from "@/components/Spinner";
 import { useTableSort } from "@/lib/useTableSort";
 import { txnHref } from "@/lib/vyaparLinks";
 import { useCan } from "@/lib/permissions";
+import { docFeature } from "@/lib/vyaparConfig";
 import { LinkedRow } from "@/components/vyapar/LinkedRow";
 import { inr } from "@/lib/format";
 import { exportRowsToCsv, printRows, downloadPdf, bankStatementSheet } from "@/lib/vyaparExport";
@@ -114,17 +115,9 @@ export default function BankAccountsPage() {
   }, [load]);
 
   async function removeTxn(t: CashBankTxn) {
-    const what =
-      t.source === "PAYMENT"
-        ? `Delete this ${t.type}${t.name ? ` (${t.name})` : ""} of ${inr(t.amount)}? The payment itself is deleted and the party's balance changes.`
-        : /transfer|withdrawal|deposit/i.test(t.type)
-          ? `Delete this ${t.type} of ${inr(t.amount)}? Both sides of the transfer are removed.`
-          : `Delete this ${t.type} of ${inr(t.amount)}?`;
-    if (!confirm(`${what}\n\nThis can't be undone.`)) return;
     setError("");
     try {
-      if (t.source === "PAYMENT") await vyapar.deletePayment(t.id);
-      else await vyapar.deleteCashBankEntry(t.id);
+      if (!(await deleteStatementRow(t))) return;
       refreshAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't delete this entry.");
@@ -416,6 +409,39 @@ export default function BankAccountsPage() {
   );
 }
 
+/** The document type behind a statement row's label. */
+const ROW_DOC: Record<string, string> = {
+  Sale: "SALE", Purchase: "PURCHASE", "Credit Note": "SALE_RETURN", "Debit Note": "PURCHASE_RETURN", Expense: "EXPENSE",
+};
+
+const TXN_FILTERS: Record<string, FilterColumn<CashBankTxn>> = {
+  type: { get: (t) => t.type, type: "select" },
+  name: { get: (t) => t.name },
+  date: { get: (t) => t.date, type: "date" },
+  amount: { get: (t) => t.amount, type: "number" },
+};
+
+/**
+ * Deletes the record behind a statement row — a transfer, a payment, or the bill / invoice / expense
+ * itself — after saying plainly what else goes with it. False when the person backs out.
+ */
+export async function deleteStatementRow(t: CashBankTxn): Promise<boolean> {
+  const label = `${t.type}${t.name ? ` (${t.name})` : ""} of ${inr(t.amount)}`;
+  const what =
+    t.source === "DOC"
+      ? `Delete this ${label}?\n\nThis removes the whole ${t.type} document, not only its line here: it leaves the party's balance, stock and reports too.`
+      : t.source === "PAYMENT"
+        ? `Delete this ${label}? The payment itself is deleted and the party's balance changes.`
+        : /transfer|withdrawal|deposit/i.test(t.type)
+          ? `Delete this ${label}? Both sides of the transfer are removed.`
+          : `Delete this ${label}?`;
+  if (!confirm(`${what}\n\nThis can't be undone.`)) return false;
+  if (t.source === "DOC") await vyapar.deleteInvoice(t.id);
+  else if (t.source === "PAYMENT") await vyapar.deletePayment(t.id);
+  else await vyapar.deleteCashBankEntry(t.id);
+  return true;
+}
+
 /** Shared statement table for bank and cash screens. */
 export function TxnTable({
   rows,
@@ -441,14 +467,16 @@ export function TxnTable({
   canEdit?: boolean;
   /** Called after a row's edit is saved, so balances and the statement reload. */
   onSaved?: () => void;
-  /** Delete a transfer / adjustment or a payment. Bills and invoices are deleted on their own screen. */
+  /** Delete the record behind a row; see {@link deleteStatementRow}. */
   onDelete?: (t: CashBankTxn) => void;
 }) {
+  const can = useCan();
   const showActions = !!(canEdit || onDelete);
   /** The row open in the edit drawer. */
   const [editing, setEditing] = useState<CashBankTxn | null>(null);
+  const { filtered, filters, setFilter, options, clearAll } = useColumnFilters(rows, TXN_FILTERS);
   const { sorted, sortKey, sortDir, toggle } = useTableSort<CashBankTxn>(
-    rows,
+    filtered,
     {
       type: (t) => t.type,
       name: (t) => t.name,
@@ -486,14 +514,21 @@ export function TxnTable({
           <table className="w-full min-w-[480px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
-                <SortTh label="Type" sortKey="type" activeKey={sortKey} dir={sortDir} onSort={toggle} />
-                <SortTh label="Name" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={toggle} />
-                <SortTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} />
-                <SortTh label="Amount" sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" />
+                <FilterTh label="Type" sortKey="type" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="type" type="select" options={options.type} filter={filters.type} onApply={setFilter} />
+                <FilterTh label="Name" sortKey="name" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="name" type="text" filter={filters.name} onApply={setFilter} />
+                <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="date" filter={filters.date} onApply={setFilter} />
+                <FilterTh label="Amount" sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" filterKey="amount" type="number" filter={filters.amount} onApply={setFilter} />
                 {showActions && <th className="w-20 px-3 py-2 text-right font-medium">Actions</th>}
               </tr>
             </thead>
             <tbody>
+              {sorted.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-10 text-center text-sm text-gray-400">
+                    Nothing matches the filter. <button type="button" onClick={clearAll} className="font-medium text-brand-accent hover:underline">Clear filters</button>
+                  </td>
+                </tr>
+              )}
               {sorted.map((t) => (
                 <LinkedRow
                   // The ledger merges three tables — manual entries, payments and documents — and
@@ -511,6 +546,12 @@ export function TxnTable({
                   <td className="px-4 py-2.5 text-gray-600">{t.date ?? "—"}</td>
                   <td className={`px-4 py-2.5 text-right font-medium ${t.direction === "in" ? "text-emerald-600" : "text-rose-600"}`}>
                     {inr(t.amount)}
+                    {/* The bill can be for more than went through this account (KAN-197). */}
+                    {t.docTotal != null && Math.abs(t.docTotal - t.amount) >= 0.01 && (
+                      <span className="block text-[11px] font-normal text-gray-500">
+                        {t.direction === "in" ? "received" : "paid"} of {inr(t.docTotal)} {t.type.toLowerCase()} · {inr(t.docTotal - t.amount)} left
+                      </span>
+                    )}
                   </td>
                   {showActions && (
                     <td className="px-3 py-1.5 text-right whitespace-nowrap">
@@ -525,7 +566,7 @@ export function TxnTable({
                           <Pencil size={14} />
                         </button>
                       )}
-                      {onDelete && !isNormalHere(t) && t.source !== "DOC" && (
+                      {onDelete && !isNormalHere(t) && (t.source !== "DOC" || can(`${docFeature(ROW_DOC[t.type] ?? "SALE")}:DELETE`)) && (
                         <button
                           type="button"
                           title="Delete"

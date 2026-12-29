@@ -71,7 +71,7 @@ export interface DocTemplate {
   signatory: string;
   /** Print "For <firm name>" above the signature. */
   forFirmLine: boolean;
-  /** Small data URLs (PNG/JPG). The signature sits over the line; the stamp beside it. */
+  /** Small data URLs (PNG/JPG). The signature sits over the line; the stamp half over it. */
   signatureImage: string | null;
   stampImage: string | null;
   fontScale: "small" | "normal" | "large";
@@ -124,7 +124,7 @@ const TITLES: Record<Exclude<DocKind, LetterKind>, string> = {
   PURCHASE_RETURN: "DEBIT NOTE",
   EXPENSE: "EXPENSE",
   REPORT: "",
-  PURCHASE_ORDER: "PURCHASE ORDER",
+  PURCHASE_ORDER: "Purchase Order",
   RFQ: "RFQ",
   WORK_ORDER: "WORK ORDER",
   PAYSLIP: "SALARY SLIP",
@@ -132,8 +132,8 @@ const TITLES: Record<Exclude<DocKind, LetterKind>, string> = {
 
 /**
  * Documents that print in Vyapar's look unless a company has saved its own design: everything the
- * Vyapar module produces, plus the purchase order and the work order. The RFQ and the HR letters
- * keep the Onsite layout.
+ * Vyapar module produces, plus the work order. The purchase order (KAN-218), the RFQ and the HR
+ * letters keep the Onsite layout.
  */
 const VYAPAR_STYLE_KINDS = new Set<DocKind>([
   "SALE",
@@ -145,7 +145,6 @@ const VYAPAR_STYLE_KINDS = new Set<DocKind>([
   "PURCHASE",
   "PURCHASE_RETURN",
   "EXPENSE",
-  "PURCHASE_ORDER",
   "WORK_ORDER",
 ]);
 

@@ -506,7 +506,7 @@ export async function downloadPaymentVoucher(
 }
 
 /**
- * The signature (and stamp, left of it) from Payslip Design, scaled into the 160pt box that sits
+ * The signature (and stamp, half over it) from Payslip Design, scaled into the 160pt box that sits
  * above the signatory line. Nothing drawn when neither was uploaded.
  */
 async function drawSignature(
@@ -516,17 +516,20 @@ async function drawSignature(
   top: number,
 ) {
   const place = async (data: string | null | undefined, bx: number, bw: number, bh: number) => {
-    if (!data) return;
+    if (!data) return 0;
     try {
       const { width, height } = await imageSize(data);
       const k = Math.min(bw / width, bh / height);
       const w = width * k;
       const h = height * k;
       doc.addImage(data, /^data:image\/jpe?g/i.test(data) ? "JPEG" : "PNG", bx + bw - w, top + (bh - h), w, h);
+      return w;
     } catch {
       /* a broken image never blocks the slip */
+      return 0;
     }
   };
-  await place(t.stampImage, x - 70, 60, 54);
-  await place(t.signatureImage, x, 160, 54);
+  // The stamp goes half over the start of the signature (KAN-212); on its own it sits at the right.
+  const signed = await place(t.signatureImage, x, 160, 54);
+  await place(t.stampImage, signed ? x + 160 - signed - 30 : x + 100, 60, 54);
 }

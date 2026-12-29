@@ -1034,6 +1034,13 @@ export function getPayrollProfiles(userIds?: number[]) {
   const qs = userIds && userIds.length ? `?userIds=${userIds.join(",")}` : "";
   return request<PayrollProfileResponse[]>(`/api/v1/payroll/profiles${qs}`);
 }
+/** Staff with no payroll profile in this company whose details are filled in another one. */
+export function getProfilesElsewhere() {
+  return request<{ userId: number; companyId: number; companyName: string }[]>("/api/v1/payroll/profiles/other-company");
+}
+export function copyProfilesFromOther(userIds: number[]) {
+  return request<{ copied: number }>("/api/v1/payroll/profiles/copy-from-other-company", { method: "POST", body: { userIds } });
+}
 export function getPayrollProfile(userId: number) {
   return request<PayrollProfileResponse>(`/api/v1/payroll/profiles/${userId}`);
 }
@@ -1682,6 +1689,9 @@ export interface ApprovalInboxItem {
   requestedByName: string | null;
   requestedAt: string | null;
   state: ApprovalState;
+  /** What the record says, for deciding without opening it. */
+  facts?: { label: string; value: string }[];
+  rows?: { name: string; note: string | null; quantity: number | null; unit: string | null; rate: number | null; tax: number | null; amount: number | null }[];
 }
 
 /** `module: "vyapar"` narrows to Vyapar's own documents (Vyapar → Approvals). */
@@ -2155,6 +2165,7 @@ export interface AccessSelfApi {
   superAdmin: boolean;
   hasSubtree: boolean;
   /** Everyone below me in the role ladder (excludes me; empty for Super Admin, whose team is everyone). */
+  /** Below the caller in the role ladder; everyone, for a role that sees all staff's work. */
   teamUserIds?: number[];
 }
 

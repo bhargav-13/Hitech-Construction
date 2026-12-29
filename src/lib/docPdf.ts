@@ -51,6 +51,11 @@ export interface PrintModel {
   terms?: string | null;
   /** Free notes printed above the terms. */
   notes?: string | null;
+  /**
+   * What the Onsite looks ("classic" / "band") print instead, where Onsite's document says it
+   * differently: four grey address boxes, its own columns and totals, and the logo behind the page.
+   */
+  onsite?: Pick<PrintModel, "meta" | "panels" | "addresses" | "columns" | "rows" | "totals">;
 }
 
 const FONT = { small: 0.92, normal: 1, large: 1.1 } as const;
@@ -127,6 +132,14 @@ async function drawImageFit(doc: JsPdf, dataUrl: string, x: number, y: number, m
   } catch {
     return { w: 0, h: 0 };
   }
+}
+
+/** A 70pt company stamp whose left edge is at `x` — slightly see-through, so the signature under it still reads. */
+async function drawStamp(doc: JsPdf, dataUrl: string, x: number, y: number) {
+  const g = doc as unknown as { setGState: (s: unknown) => void; GState: new (o: { opacity: number }) => unknown };
+  g.setGState(new g.GState({ opacity: 0.85 }));
+  await drawImageFit(doc, dataUrl, x, y, 70, 64);
+  g.setGState(new g.GState({ opacity: 1 }));
 }
 
 /**
@@ -269,6 +282,8 @@ export async function renderDocPdf(
     saveIfAsked();
     return doc;
   }
+  const onsite = !!model.onsite;
+  if (model.onsite) model = { ...model, ...model.onsite };
 
   const firmName = tpl.companyName.trim() || firm?.businessName || "";
   const ink = () => doc.setTextColor(33, 37, 41);
@@ -326,26 +341,33 @@ export async function renderDocPdf(
 
   // ================= Addresses =================
   const addresses = tpl.show.addresses ? (model.addresses ?? []).filter((a) => a.lines.length) : [];
-  if (addresses.length) {
+  for (let from = 0; from < addresses.length; from += 2) {
+    const pair = addresses.slice(from, from + 2);
     const gap = 12;
-    const w = addresses.length === 1 ? contentW : (contentW - gap) / 2;
+    const w = pair.length === 1 ? contentW : (contentW - gap) / 2;
     font("normal", 9);
-    const wrapped = addresses.map((a) => a.lines.flatMap((l) => doc.splitTextToSize(clean(l), w - 20) as string[]));
-    const h = 22 + Math.max(...wrapped.map((l) => l.length)) * 12;
+    const wrapped = pair.map((a) => a.lines.flatMap((l) => doc.splitTextToSize(clean(l), w - 20) as string[]));
+    const h = 22 + Math.max(...wrapped.map((l) => l.length)) * 12 + (onsite ? 4 : 0);
     y = ensure(y, h);
-    addresses.forEach((a, i) => {
+    pair.forEach((a, i) => {
       const x = M + i * (w + gap);
-      doc.setDrawColor(222, 226, 230);
-      doc.setLineWidth(0.75);
-      doc.rect(x, y, w, h);
-      font("bold", 8.5);
-      grey(110);
-      doc.text(clean(a.title).toUpperCase(), x + 10, y + 14);
+      if (onsite) {
+        doc.setFillColor(246, 247, 249);
+        doc.rect(x, y, w, h, "F");
+      } else {
+        doc.setDrawColor(222, 226, 230);
+        doc.setLineWidth(0.75);
+        doc.rect(x, y, w, h);
+      }
+      font("bold", onsite ? 9.5 : 8.5);
+      if (onsite) ink();
+      else grey(110);
+      doc.text(onsite ? clean(a.title) : clean(a.title).toUpperCase(), x + 10, y + 15);
       font("normal", 9);
       ink();
-      wrapped[i].forEach((l, j) => doc.text(l, x + 10, y + 28 + j * 12));
+      wrapped[i].forEach((l, j) => doc.text(l, x + 10, y + 29 + j * 12));
     });
-    y += h + 16;
+    y += h + (from + 2 < addresses.length ? 10 : 16);
   }
 
   // ================= Item table =================
@@ -364,16 +386,20 @@ export async function renderDocPdf(
   cols.forEach((c, i) => {
     columnStyles[i] = { halign: c.align ?? "left", ...(c.width ? { cellWidth: c.width } : {}) };
   });
+  // Only a column heading carries ₹ in this look, and the built-in font has no glyph for it.
+  const rupeeFont = cols.some((c) => c.label.includes("₹")) ? await registerReportFont(doc) : "helvetica";
   autoTable(doc, {
-    head: [cols.map((c) => clean(c.label))],
+    head: [cols.map((c) => (rupeeFont === "helvetica" ? clean(c.label) : c.label))],
     body: rows,
     startY: ensure(y, 60),
     theme: "grid",
     styles: { fontSize: 9 * fs, cellPadding: 6, lineColor: [222, 226, 230], lineWidth: 0.6, textColor: [33, 37, 41], valign: "middle" },
     headStyles: { fillColor: accent, textColor: [255, 255, 255], fontStyle: "bold", lineColor: [255, 255, 255], lineWidth: 0.8 },
     // The header row's alignment follows each column's, as Onsite's does (Qty / Amount right).
-    didParseCell: (data: { section: string; column: { index: number }; cell: { styles: { halign: string } } }) => {
-      if (data.section === "head") data.cell.styles.halign = cols[data.column.index]?.align ?? "left";
+    didParseCell: (data: { section: string; column: { index: number }; cell: { styles: { halign: string; font: string } } }) => {
+      if (data.section !== "head") return;
+      data.cell.styles.halign = cols[data.column.index]?.align ?? "left";
+      if (cols[data.column.index]?.label.includes("₹")) data.cell.styles.font = rupeeFont;
     },
     columnStyles,
     margin: { left: M, right: M, bottom: 56 },
@@ -482,10 +508,32 @@ export async function renderDocPdf(
         y += 13;
       }
     } else {
-      for (const line of doc.splitTextToSize(clean(body), contentW) as string[]) {
-        y = ensure(y, 12);
-        doc.text(line, M, y);
-        y += 12;
+      for (const para of clean(body).split("\n")) {
+        // "2. Quality & Rejection: Materials must…" — the heading up to the colon prints bold.
+        const lead = onsite ? (/^\s*(?:\d+[.)]\s*)?[^:]{3,60}:(?=\s|$)/.exec(para)?.[0] ?? "") : "";
+        font("bold", 9);
+        const leadW = lead ? doc.getTextWidth(`${lead} `) : 0;
+        font("normal", 9);
+        const words = para.slice(lead.length).trim().split(/\s+/).filter(Boolean);
+        const lines: string[] = [""];
+        for (const word of words) {
+          const next = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${word}` : word;
+          const room = contentW - (lines.length === 1 ? leadW : 0);
+          if (doc.getTextWidth(next) > room && lines[lines.length - 1]) lines.push(word);
+          else lines[lines.length - 1] = next;
+        }
+        lines.forEach((line, i) => {
+          y = ensure(y, 12);
+          if (i === 0 && lead) {
+            font("bold", 9);
+            ink();
+            doc.text(lead, M, y);
+            font("normal", 9);
+            grey(60);
+          }
+          doc.text(line, M + (i === 0 ? leadW : 0), y);
+          y += 12;
+        });
       }
     }
     y += 10;
@@ -500,8 +548,8 @@ export async function renderDocPdf(
       doc.text(`For ${clean(firmName)}`, pageW - M, sy, { align: "right" });
       sy += 6;
     }
-    if (tpl.stampImage) await drawImageFit(doc, tpl.stampImage, sigX - 6, sy, 70, 64);
-    if (tpl.signatureImage) await drawImageFit(doc, tpl.signatureImage, sigX + 30, sy, sigW - 30, 64, true);
+    const signed = tpl.signatureImage ? await drawImageFit(doc, tpl.signatureImage, sigX + 30, sy, sigW - 30, 64, true) : { w: 0, h: 0 };
+    if (tpl.stampImage) await drawStamp(doc, tpl.stampImage, signed.w ? sigX + sigW - signed.w - 35 : sigX - 6, sy);
     const lineY = sy + 70;
     doc.setDrawColor(200, 204, 208);
     doc.setLineWidth(0.8);
@@ -515,8 +563,16 @@ export async function renderDocPdf(
   // ================= Footer on every page =================
   const pages = doc.getNumberOfPages();
   const footer = tpl.footerNote.trim() || firm?.footerNote || "";
+  const watermark = onsite && tpl.showLogo ? firm?.logoDataUrl || (await getAppLogo()) : null;
   for (let p = 1; p <= pages; p++) {
     doc.setPage(p);
+    if (watermark) {
+      // The logo large and faint behind the page, as on Onsite's PO.
+      const g = doc as unknown as { setGState: (s: unknown) => void; GState: new (o: { opacity: number }) => unknown };
+      g.setGState(new g.GState({ opacity: 0.07 }));
+      await drawImageFit(doc, watermark, (pageW - 340) / 2, (pageH - 340) / 2 - 20, 340, 340);
+      g.setGState(new g.GState({ opacity: 1 }));
+    }
     font("normal", 7.5);
     grey(140);
     if (footer) doc.text(doc.splitTextToSize(clean(footer), contentW - 70) as string[], M, pageH - 24);
@@ -658,8 +714,9 @@ export async function renderLetterPdf(
       y += 6;
     }
     const top = y;
-    if (tpl.signatureImage) await drawImageFit(doc, tpl.signatureImage, M, top, 150, 56);
-    if (tpl.stampImage) await drawImageFit(doc, tpl.stampImage, M + 160, top - 4, 70, 64);
+    const signed = tpl.signatureImage ? await drawImageFit(doc, tpl.signatureImage, M, top, 150, 56) : { w: 0, h: 0 };
+    // KAN-212: the stamp sits half over the end of the signature, as one is stamped by hand.
+    if (tpl.stampImage) await drawStamp(doc, tpl.stampImage, signed.w ? M + signed.w - 35 : M + 100, top - 4);
     const lineY = top + 62;
     doc.setDrawColor(200, 204, 208);
     doc.setLineWidth(0.8);
@@ -1034,8 +1091,8 @@ async function drawVyaparDocument(
       doc.text(`For: ${txt(firmName)}`, pageW - M - 4, sy, { align: "right" });
       sy += 6;
     }
-    if (tpl.stampImage) await drawImageFit(doc, tpl.stampImage, sigX - 6, sy, 70, 64);
-    if (tpl.signatureImage) await drawImageFit(doc, tpl.signatureImage, sigX + 30, sy, sigW - 30, 64, true);
+    const signed = tpl.signatureImage ? await drawImageFit(doc, tpl.signatureImage, sigX + 30, sy, sigW - 30, 64, true) : { w: 0, h: 0 };
+    if (tpl.stampImage) await drawStamp(doc, tpl.stampImage, signed.w ? sigX + sigW - signed.w - 35 : sigX - 6, sy);
     const lineY = sy + 70;
     font("bold", 9);
     doc.text(txt(tpl.signatory || "Authorized Signatory"), pageW - M - 4, lineY + 2, { align: "right" });

@@ -9,6 +9,8 @@ export interface ChecklistScopeDto {
   meId: number;
   superAdmin: boolean;
   teamUserIds: number[];
+  /** KAN-206: may look at every person's board, though only the team's can be set up or ticked. */
+  seesAllStaff?: boolean;
 }
 
 export interface RoutineDto {

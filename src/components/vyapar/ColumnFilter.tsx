@@ -2,8 +2,9 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowUp, ChevronsUpDown, Filter } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, ChevronsUpDown, Filter } from "lucide-react";
 import { Select } from "@/components/Select";
+import { maskTyped, parseTypedDate, toTypedDate } from "@/lib/typedDate";
 import type { SortDir } from "@/lib/useTableSort";
 
 /**
@@ -12,18 +13,19 @@ import type { SortDir } from "@/lib/useTableSort";
  * (all must match). Mirrors the funnel on Vyapar's own transaction grids.
  */
 
-export type FilterType = "text" | "number" | "select";
+export type FilterType = "text" | "number" | "select" | "date";
 
 export interface ColumnFilterState {
   op: string;
   value: string;
-  /** Second bound for the numeric "between" operator. */
+  /** Second bound for "between". Date filters hold both as yyyy-MM-dd. */
   value2?: string;
 }
 
 export type ColumnFilters = Record<string, ColumnFilterState>;
 
 export interface FilterColumn<T> {
+  /** For a `date` column: the yyyy-MM-dd value (a longer timestamp is cut to its day). */
   get: (row: T) => string | number | null | undefined;
   type?: FilterType;
   /** Choices for a `select` column. */
@@ -47,8 +49,17 @@ const NUMBER_OPS = [
   { value: "between", label: "Between" },
 ];
 
+const DATE_OPS = [
+  { value: "eq", label: "Equal to" },
+  { value: "gt", label: "After" },
+  { value: "lt", label: "Before" },
+  { value: "gte", label: "On or after" },
+  { value: "lte", label: "On or before" },
+  { value: "between", label: "Between" },
+];
+
 function defaultOp(type: FilterType): string {
-  return type === "number" ? "eq" : type === "select" ? "equals" : "contains";
+  return type === "number" || type === "date" ? "eq" : type === "select" ? "equals" : "contains";
 }
 
 /** Does one row's value satisfy a single column filter? Empty values pass (no-op). */
@@ -70,6 +81,19 @@ function matches(type: FilterType, f: ColumnFilterState, raw: string | number | 
       case "eq":
       default:
         return n === a;
+    }
+  }
+  if (type === "date") {
+    const d = String(raw ?? "").slice(0, 10);
+    if (!f.value) return true;
+    if (!d) return false;
+    switch (f.op) {
+      case "gt": return d > f.value;
+      case "lt": return d < f.value;
+      case "gte": return d >= f.value;
+      case "lte": return d <= f.value;
+      case "between": return d >= f.value && (!f.value2 || d <= f.value2);
+      default: return d === f.value;
     }
   }
   const s = String(raw ?? "").toLowerCase();
@@ -251,8 +275,8 @@ function FilterPopover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [op, setOp] = useState(value?.op ?? defaultOp(type));
-  const [val, setVal] = useState(value?.value ?? "");
-  const [val2, setVal2] = useState(value?.value2 ?? "");
+  const [val, setVal] = useState(type === "date" ? toTypedDate(value?.value) : value?.value ?? "");
+  const [val2, setVal2] = useState(type === "date" ? toTypedDate(value?.value2) : value?.value2 ?? "");
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
   // Position under the funnel, clamped to the viewport.
@@ -285,8 +309,17 @@ function FilterPopover({
     };
   }, [anchorRef, onClose]);
 
-  const ops = type === "number" ? NUMBER_OPS : TEXT_OPS;
-  const apply = () => onApply({ op, value: val, value2: op === "between" ? val2 : undefined });
+  const [bad, setBad] = useState(false);
+  const ops = type === "number" ? NUMBER_OPS : type === "date" ? DATE_OPS : TEXT_OPS;
+  const apply = () => {
+    if (type !== "date") return onApply({ op, value: val, value2: op === "between" ? val2 : undefined });
+    if (!val.trim() && !val2.trim()) return onApply(null);
+    let a = parseTypedDate(val);
+    let b = op === "between" && val2.trim() ? parseTypedDate(val2) : null;
+    if (!a || (op === "between" && val2.trim() && !b)) return setBad(true);
+    if (b && b < a) [a, b] = [b, a];
+    onApply({ op, value: a, value2: b ?? undefined });
+  };
 
   if (typeof document === "undefined" || !pos) return null;
 
@@ -306,6 +339,13 @@ function FilterPopover({
           placeholder="Select value"
           options={[{ value: "", label: "Any" }, ...(options ?? []).map((o) => ({ value: o, label: o }))]}
         />
+      ) : type === "date" ? (
+        <>
+          <Select value={op} onChange={setOp} size="sm" options={ops} />
+          <DateBox value={val} onChange={(v) => { setVal(v); setBad(false); }} onEnter={apply} autoFocus />
+          {op === "between" && <DateBox value={val2} onChange={(v) => { setVal2(v); setBad(false); }} onEnter={apply} />}
+          {bad && <p className="text-[11px] text-rose-600">Type the date as DD/MM/YYYY.</p>}
+        </>
       ) : (
         <>
           <Select value={op} onChange={setOp} size="sm" options={ops} />
@@ -348,5 +388,42 @@ function FilterPopover({
       </div>
     </div>,
     document.body
+  );
+}
+
+/** DD/MM/YYYY typed, or picked from the calendar button. */
+function DateBox({ value, onChange, onEnter, autoFocus }: {
+  value: string; onChange: (v: string) => void; onEnter: () => void; autoFocus?: boolean;
+}) {
+  const native = useRef<HTMLInputElement>(null);
+  return (
+    <div className="relative">
+      <input
+        autoFocus={autoFocus}
+        inputMode="numeric"
+        value={value}
+        onChange={(e) => onChange(maskTyped(e.target.value, value))}
+        onKeyDown={(e) => e.key === "Enter" && onEnter()}
+        placeholder="DD/MM/YYYY"
+        className="w-full rounded-lg border border-gray-200 py-1.5 pr-9 pl-2.5 text-sm outline-none focus:border-cyan-500"
+      />
+      <button
+        type="button"
+        aria-label="Open calendar"
+        onClick={() => native.current?.showPicker?.()}
+        className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-brand-accent"
+      >
+        <CalendarDays size={15} />
+      </button>
+      <input
+        ref={native}
+        type="date"
+        tabIndex={-1}
+        aria-hidden
+        value={parseTypedDate(value) ?? ""}
+        onChange={(e) => onChange(toTypedDate(e.target.value))}
+        className="pointer-events-none absolute right-0 bottom-0 h-0 w-0 opacity-0"
+      />
+    </div>
   );
 }

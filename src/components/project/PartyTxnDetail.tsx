@@ -7,7 +7,8 @@ import { PartyTransferDialog } from "@/components/vyapar/PartyTransferDialog";
 import type { TxnDetailRow, TxnParty } from "@/components/vyapar/TransactionDetailDrawer";
 import { ApprovalPanel } from "@/components/approval/ApprovalBadge";
 import { ModuleAttachments } from "@/components/files/ModuleAttachments";
-import { DOC_APPROVAL_TYPE, PAYMENT_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
+import { DOC_APPROVAL_TYPE, PAYMENT_APPROVAL_TYPE, poOutputLock, useApprovalStates } from "@/lib/approvals";
+import { getApprovalChainActive, getApprovalStates, type ApprovalState } from "@/lib/api";
 import { useCompanyScope } from "@/lib/companyScope";
 import { inr } from "@/lib/format";
 import { useCan } from "@/lib/permissions";
@@ -336,7 +337,18 @@ function InvoicePanel({
               vyapar.deleteInvoice(inv.id).then(onChanged).catch((e: unknown) => window.alert(e instanceof Error ? e.message : "Couldn't delete it."));
             }
       }
-      onDownload={isTransfer ? undefined : () => void downloadInvoicePdf(inv, party)}
+      onDownload={
+        isTransfer
+          ? undefined
+          : async () => {
+              if (inv.docType === "PURCHASE_ORDER") {
+                const [states, chain] = await Promise.all([getApprovalStates("PURCHASE_ORDER", [inv.id]), getApprovalChainActive("PURCHASE_ORDER")]).catch(() => [{}, { active: false }] as const);
+                const why = poOutputLock((states as Record<number, ApprovalState>)[inv.id], !!chain?.active);
+                if (why) return window.alert(why);
+              }
+              void downloadInvoicePdf(inv, party);
+            }
+      }
     />
   );
 }

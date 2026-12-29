@@ -17,15 +17,11 @@ import { exportTenders } from "@/lib/tenderExcel";
 import { inr } from "@/lib/format";
 import { Download, Landmark, Pencil, Plus, Search, Undo2, Upload } from "lucide-react";
 
-/** Still being bid on — "not yet paid" means nothing on a tender that is already decided. */
-const isLive = (t: Tender) => t.stage === "SORTING" || t.stage === "RESEARCH" || t.stage === "APPLIED";
-
-type Filter = "BLOCKED" | "RECOVERABLE" | "RELEASED" | "PENDING" | "ALL";
+type Filter = "BLOCKED" | "RECOVERABLE" | "RELEASED" | "ALL";
 
 const FILTERS: { key: Filter; label: string; hint: string }[] = [
   { key: "BLOCKED", label: "Blocked", hint: "Every EMD paid and not yet released, lost bids included" },
   { key: "RECOVERABLE", label: "To recover", hint: "The blocked EMDs on lost or cancelled tenders — refund due" },
-  { key: "PENDING", label: "Not yet paid", hint: "Still in the pipeline" },
   { key: "RELEASED", label: "Released", hint: "Refund recorded" },
   { key: "ALL", label: "All", hint: "" },
 ];
@@ -60,8 +56,7 @@ export default function TenderEmdPage() {
         filter === "ALL" ||
         (filter === "BLOCKED" && isEmdBlocked(t)) ||
         (filter === "RECOVERABLE" && isEmdRecoverable(t)) ||
-        (filter === "RELEASED" && (t.emdState === "RELEASED" || !!t.emdReleasedOn)) ||
-        (filter === "PENDING" && t.emdState === "PENDING" && isLive(t));
+        (filter === "RELEASED" && (t.emdState === "RELEASED" || !!t.emdReleasedOn));
       if (!match) return false;
       if (!q) return true;
       return (

@@ -656,6 +656,8 @@ export interface CashBankTxn {
    * Payment-In / Out; DOC = an invoice or bill settled through the account. Older servers omit it.
    */
   source?: "ENTRY" | "PAYMENT" | "DOC";
+  /** DOC rows: the whole bill; `amount` is only what was paid through the account. */
+  docTotal?: number | null;
 }
 
 export interface Cheque {

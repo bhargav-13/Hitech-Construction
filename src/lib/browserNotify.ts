@@ -2,18 +2,19 @@
 
 import { useEffect, useState } from "react";
 import type { NotificationDto } from "./tasksApi";
+import { pushActive } from "./push";
 
 /**
  * Desktop (browser) notifications — the Chrome / Edge pop-ups — mirroring the in-app bell.
  *
  * The bell already polls the server every 30 s on every page (lib/notifications.ts). Each poll hands
  * its list to {@link announceNew}, which pops a desktop notification for anything that arrived since
- * the last one we announced. Works while any ERP tab is open; a fully closed browser would need Web
- * Push (service worker + push server), which is a separate step.
+ * the last one we announced. Works while any ERP tab is open. Once this browser is registered for
+ * server push (lib/push.ts) the service worker shows them instead, with or without a tab open.
  *
  * Rules:
  *  - only after the person allowed it (browsers require a click to ask — see {@link requestBrowserNotify});
- *  - only when this tab isn't being looked at — on screen, the in-app bell already shows it;
+ *  - only when this tab isn't being looked at — on screen, a pop-up inside the page shows it;
  *  - never twice: the last announced id is kept per user in localStorage (shared by every open tab),
  *    and each pop-up is tagged with the notification id so the browser itself de-duplicates;
  *  - the first poll after loading only sets the mark — no flood of old items on every page load.
@@ -23,6 +24,10 @@ const PREF_KEY = "hitech.browserNotify.v1"; // "on" | "off"
 const lastKey = (userId: number) => `hitech.browserNotify.last.${userId}`;
 /** Fired when a desktop notification is clicked; the bell routes to its link. */
 export const OPEN_EVENT = "hitech:open-notification";
+
+/** New notifications while the page is being looked at; NotificationToasts draws them. */
+export const TOAST_EVENT = "hitech:toast";
+export type ToastItem = { id: number; title: string; body: string | null; link: string | null };
 
 export type NotifyState = "unsupported" | "default" | "granted" | "denied";
 
@@ -103,9 +108,14 @@ export function announceNew(userId: number, items: NotificationDto[]) {
   const last = Number(stored) || 0;
   const fresh = items.filter((n) => n.id > last && !n.read).sort((a, b) => a.id - b.id);
   if (maxId > last) write(lastKey(userId), String(maxId));
-  if (!fresh.length || !browserNotifyEnabled()) return;
-  // Looking at the ERP right now: the bell has it already.
-  if (document.visibilityState === "visible" && document.hasFocus()) return;
+  if (!fresh.length) return;
+  // Looking at the ERP right now: show it inside the page. Needs no browser permission.
+  if (document.visibilityState === "visible" && document.hasFocus()) {
+    const detail: ToastItem[] = fresh.slice(-3).map((n) => ({ id: n.id, title: n.title, body: n.body ?? null, link: n.link ?? null }));
+    window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail }));
+    return;
+  }
+  if (!browserNotifyEnabled() || pushActive()) return; // the server's push already popped it
 
   const show = (title: string, body: string, tag: string, link: string | null, id: number | null) => {
     try {
@@ -156,7 +166,7 @@ export function announceReminders(
   write(reminderKey(userId), JSON.stringify([...handled, ...fresh.map((i) => i.key)].slice(-100)));
 
   const inView = document.visibilityState === "visible" && document.hasFocus();
-  if (inView || !supported() || !browserNotifyEnabled()) return 0;
+  if (inView || !supported() || !browserNotifyEnabled() || pushActive()) return 0;
   let shown = 0;
   for (const i of fresh) {
     try {

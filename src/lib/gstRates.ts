@@ -44,9 +44,7 @@ export const GST_RATES: GstRate[] = [
  * other slabs are kept out of the list — but every code above still computes, so old documents at
  * 5% or 28% keep their tax, and a user can add any other rate back through "Add GST rate".
  */
-const PICKER_CODES = ["NONE", "IGST@12%", "GST@12%", "IGST@18%", "GST@18%", "EXEMPTED"];
-
-export const GST_RATE_OPTIONS = PICKER_CODES.map((c) => ({ value: c, label: c }));
+const PICKER_PERCENTS = [12, 18];
 
 const BY_CODE = new Map(GST_RATES.map((r) => [r.code, r]));
 const CODE_RE = /^(I?GST)@(\d+(?:\.\d+)?)%$/;
@@ -104,33 +102,28 @@ export function percentOfCode(code: string): number {
 }
 
 /**
- * Picker options: defaults, user-added rates (marked removable — KAN-114), and the current value
- * even if it is no longer listed.
+ * Picker options — one entry per percentage (KAN-156). Nobody chooses GST or IGST here: the levy
+ * follows the two states (Bill To / Ship To against the firm), and the totals name it. `only` is
+ * that levy once known; until then the plain GST code is stored and re-keyed when the states are.
+ * User-added rates are removable (KAN-114), and the current value always has an entry.
  */
 export function gstRateOptions(
   current?: string | null,
-  /**
-   * Which levy this document carries, when its two states are known: only that one is offered, so
-   * the user picks a percentage and never has to decide GST vs IGST. Null offers both.
-   */
   only?: "GST" | "IGST" | null,
 ): { value: string; label: string; removable?: boolean }[] {
-  if (only) {
-    const other = only === "GST" ? "IGST" : "GST";
-    return gstRateOptions(current).filter((o) => o.value === current || gstRate(o.value)?.kind !== other);
-  }
-  const codes = [...PICKER_CODES];
-  const added = new Set<string>();
-  for (const p of extraGstRates()) {
-    for (const c of [`IGST@${p}%`, `GST@${p}%`]) {
-      if (!codes.includes(c)) {
-        codes.splice(codes.length - 1, 0, c);
-        added.add(c);
-      }
-    }
-  }
-  if (current && !codes.includes(current) && gstRate(current)) codes.push(current);
-  return codes.map((c) => ({ value: c, label: c, removable: added.has(c) && c !== current }));
+  const now = gstRate(current);
+  const levied = now && (now.kind === "GST" || now.kind === "IGST") ? now : null;
+  const extra = extraGstRates();
+  const percents = [...new Set([...PICKER_PERCENTS, ...extra, ...(levied ? [levied.percent] : [])])].sort((a, b) => a - b);
+  return [
+    { value: "NONE", label: "None" },
+    ...percents.map((p) => ({
+      value: levied?.percent === p ? levied.code : `${only ?? "GST"}@${p}%`,
+      label: `${p}%`,
+      removable: extra.includes(p) && !PICKER_PERCENTS.includes(p) && levied?.percent !== p,
+    })),
+    { value: "EXEMPTED", label: "Exempted" },
+  ];
 }
 
 /** Ask for a new GST rate (KAN-114: "if user wants to add something user should add this"). */

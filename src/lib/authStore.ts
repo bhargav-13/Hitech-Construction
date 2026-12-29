@@ -2,6 +2,7 @@ import { create } from "zustand";
 import * as api from "./api";
 import type { CurrentUserResponse } from "./api";
 import { resetCompanyScope } from "./companyScope";
+import { disablePush } from "./push";
 
 // Real session against the Spring Boot backend — separate from the mock `useAppStore`
 // (which still drives the not-yet-wired-up features). Login bridges the two so existing
@@ -54,6 +55,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    // The next person on this computer must not get this person's alerts. Never hold sign-out up for it.
+    await Promise.race([disablePush(), new Promise((r) => setTimeout(r, 2500))]);
     const refreshToken = api.getRefreshToken();
     if (refreshToken) {
       try {

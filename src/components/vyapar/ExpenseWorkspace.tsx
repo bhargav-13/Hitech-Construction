@@ -25,7 +25,7 @@ import {
 } from "@/lib/docScan";
 import { InvoiceHistoryDialog, TxnRowActions } from "@/components/vyapar/TxnRowActions";
 import { ShareDocDialog, type ShareChannel } from "@/components/vyapar/ShareDocDialog";
-import { SortTh } from "@/components/vyapar/SortTh";
+import { type FilterColumn, FilterTh, useColumnFilters } from "@/components/vyapar/ColumnFilter";
 import { TransactionDetailDrawer } from "@/components/vyapar/TransactionDetailDrawer";
 import { ApprovalBadge, ApprovalPanel } from "@/components/approval/ApprovalBadge";
 import { DOC_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
@@ -46,6 +46,16 @@ import { Download, FileText, Paperclip, Plus, Receipt, Search, Tags, Upload, X }
 import { previewFile } from "@/lib/filePreview";
 import { isBackgroundRefresh, useAutoRefresh } from "@/lib/autoRefresh";
 import { todayIST } from "@/lib/datetime";
+const EXPENSE_FILTERS: Record<string, FilterColumn<Invoice>> = {
+  date: { get: (e) => e.invoiceDate, type: "date" },
+  number: { get: (e) => e.invoiceNo },
+  party: { get: (e) => e.partyName },
+  paymentType: { get: (e) => e.paymentType, type: "select" },
+  amount: { get: (e) => e.total, type: "number" },
+  balance: { get: (e) => e.balance, type: "number" },
+  status: { get: (e) => e.status, type: "select" },
+};
+
 const UNCATEGORISED = "Uncategorised";
 
 /**
@@ -197,8 +207,9 @@ export function ExpenseWorkspace() {
     []
   );
 
+  const { filtered, filters, setFilter, clearAll, options: filterOptions, activeCount } = useColumnFilters(rows, EXPENSE_FILTERS);
   const { sorted, sortKey, sortDir, toggle } = useTableSort<Invoice>(
-    rows,
+    filtered,
     {
       date: (e) => e.invoiceDate,
       number: (e) => e.invoiceNo,
@@ -216,10 +227,10 @@ export function ExpenseWorkspace() {
   }, [openId, sorted, selectedCat]);
 
   const catTotals = useMemo(() => {
-    const total = rows.reduce((s, e) => s + e.total, 0);
-    const balance = rows.reduce((s, e) => s + e.balance, 0);
+    const total = filtered.reduce((s, e) => s + e.total, 0);
+    const balance = filtered.reduce((s, e) => s + e.balance, 0);
     return { total, balance };
-  }, [rows]);
+  }, [filtered]);
 
   const grandTotal = useMemo(() => expenses.reduce((s, e) => s + e.total, 0), [expenses]);
 
@@ -387,13 +398,13 @@ export function ExpenseWorkspace() {
               <table className="w-full min-w-[720px] border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
-                    <SortTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} />
-                    <SortTh label="Exp No." sortKey="number" activeKey={sortKey} dir={sortDir} onSort={toggle} />
-                    <SortTh label="Party" sortKey="party" activeKey={sortKey} dir={sortDir} onSort={toggle} />
-                    <SortTh label="Payment Type" sortKey="paymentType" activeKey={sortKey} dir={sortDir} onSort={toggle} />
-                    <SortTh label="Amount" sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" />
-                    <SortTh label="Balance" sortKey="balance" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" />
-                    <SortTh label="Status" sortKey="status" activeKey={sortKey} dir={sortDir} onSort={toggle} />
+                    <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="date" filter={filters.date} onApply={setFilter} />
+                    <FilterTh label="Exp No." sortKey="number" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="number" type="text" filter={filters.number} onApply={setFilter} />
+                    <FilterTh label="Party" sortKey="party" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="party" type="text" filter={filters.party} onApply={setFilter} />
+                    <FilterTh label="Payment Type" sortKey="paymentType" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="paymentType" type="select" options={filterOptions.paymentType} filter={filters.paymentType} onApply={setFilter} />
+                    <FilterTh label="Amount" sortKey="amount" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" filterKey="amount" type="number" filter={filters.amount} onApply={setFilter} />
+                    <FilterTh label="Balance" sortKey="balance" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" filterKey="balance" type="number" filter={filters.balance} onApply={setFilter} />
+                    <FilterTh label="Status" sortKey="status" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="status" type="select" options={filterOptions.status} filter={filters.status} onApply={setFilter} />
                     <th className="w-10 px-4 py-2" />
                   </tr>
                 </thead>
@@ -454,9 +465,9 @@ export function ExpenseWorkspace() {
                     </tr>
                     );
                   })}
-                  {rows.length === 0 && (
+                  {filtered.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-sm text-gray-400">No transactions in this category.</td>
+                      <td colSpan={8} className="px-4 py-10 text-center text-sm text-gray-400">{activeCount > 0 ? <>Nothing matches the filter. <button type="button" onClick={clearAll} className="font-medium text-brand-accent hover:underline">Clear filters</button></> : "No transactions in this category."}</td>
                     </tr>
                   )}
                 </tbody>

@@ -21,9 +21,9 @@ import { StaffImportDialog } from "@/components/payroll/StaffImportDialog";
 import { useAuthStore } from "@/lib/authStore";
 import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
-import { useOwnRecordLock } from "@/lib/permissions";
+import { useCan, useOwnRecordLock } from "@/lib/permissions";
 import { useRefreshTick } from "@/lib/autoRefresh";
-import { getHomeSites } from "@/lib/api";
+import { copyProfilesFromOther, getHomeSites, getProfilesElsewhere } from "@/lib/api";
 import type { HomeSite } from "@/lib/api";
 import { StaffCategoryTabs, useStaffCategoryFilter } from "@/components/payroll/StaffCategoryTabs";
 
@@ -75,6 +75,16 @@ export default function PayrollPeoplePage() {
   }, [memberIds]);
   const { profiles, loading: profilesLoading, error: profilesError, refresh: refreshProfiles } = usePayrollProfiles(memberIds.length ? memberIds : undefined);
   const { shifts } = useShifts();
+
+  // KAN-203: payroll details are kept per company — say so when they're filled in the other one.
+  const canSetUp = useCan()(["PAYROLL_STAFF:CREATE", "PAYROLL_STAFF:EDIT"]);
+  const [elsewhere, setElsewhere] = useState<Record<number, string>>({});
+  const [copying, setCopying] = useState(false);
+  useEffect(() => {
+    getProfilesElsewhere()
+      .then((list) => setElsewhere(Object.fromEntries(list.map((f) => [f.userId, f.companyName]))))
+      .catch(() => setElsewhere({}));
+  }, [profiles]);
 
   const openProfile = (id: number) => router.push(`/payroll/staff/${id}`);
 
@@ -170,6 +180,22 @@ export default function PayrollPeoplePage() {
     return `${inr(p.salary.monthlyCtc)}/mo`;
   };
 
+  const copyable = members.filter((m) => !profiles[m.id] && elsewhere[m.id] && !ownLock(m.id));
+  const copyFrom = [...new Set(copyable.map((m) => elsewhere[m.id]))].join(", ");
+  async function copyDetails(list: UserResponse[]) {
+    if (!confirm(`Copy payroll details (salary, bank, identity) of ${list.length} staff from ${copyFrom} to this company?\n\nTheir salary will then be calculated in BOTH companies. If someone is paid only by ${copyFrom}, don't copy them.`)) return;
+    setCopying(true);
+    try {
+      const { copied } = await copyProfilesFromOther(list.map((m) => m.id));
+      setNotice(`Copied the payroll details of ${copied} staff. Check their shift and policies.`);
+      await refreshProfiles();
+    } catch (err) {
+      setNotice(err instanceof ApiError ? err.message : "Unable to copy the details.");
+    } finally {
+      setCopying(false);
+    }
+  }
+
   async function changeStatus(to: "ACTIVE" | "DEACTIVATED") {
     setBulkOpen(false);
     const ids = selectedMembers.filter((m) => profiles[m.id]).map((m) => m.id);
@@ -203,7 +229,7 @@ export default function PayrollPeoplePage() {
           <div>
             <h2 className="text-lg font-semibold text-gray-800">Staff List</h2>
             <p className="mt-0.5 text-sm text-gray-500">
-              {members.length} on payroll · {completeCount} fully set up
+              {members.length} on payroll{profilesLoading ? "" : ` · ${completeCount} fully set up`}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -237,6 +263,24 @@ export default function PayrollPeoplePage() {
             attendance, salary, payments, loans, leaves and documents.
           </span>
         </div>
+
+        {!loading && !profilesLoading && copyable.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm text-cyan-900">
+            <span>
+              <span className="font-semibold">{copyable.length} staff</span> are already filled in <span className="font-semibold">{copyFrom}</span>.
+              Payroll details are kept separately for each company, so they show as not set up here.
+            </span>
+            {canSetUp && (
+              <button
+                disabled={copying}
+                onClick={() => { const picked = copyable.filter((m) => selected.has(m.id)); void copyDetails(picked.length ? picked : copyable); }}
+                className="rounded-lg border border-cyan-300 bg-white px-3 py-1 text-xs font-semibold text-brand-accent transition-colors hover:bg-cyan-100 disabled:opacity-50"
+              >
+                {copying ? "Copying…" : copyable.some((m) => selected.has(m.id)) ? "Copy details of ticked staff" : "Copy details here"}
+              </button>
+            )}
+          </div>
+        )}
 
         {!loading && !profilesLoading && pendingCount > 0 && setup !== "PENDING" && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -424,7 +468,7 @@ export default function PayrollPeoplePage() {
                                 <div className="h-1.5 w-14 overflow-hidden rounded-full bg-gray-100">
                                   <div className={`h-full rounded-full ${pct === 100 ? "bg-emerald-500" : "bg-brand-accent"}`} style={{ width: `${pct}%` }} />
                                 </div>
-                                <span className={`text-xs ${pct === 100 ? "text-gray-500" : "font-medium text-amber-700"}`}>{p ? `${pct}%` : "Not set up"}</span>
+                                <span className={`text-xs ${pct === 100 ? "text-gray-500" : "font-medium text-amber-700"}`}>{p ? `${pct}%` : profilesLoading ? "…" : elsewhere[m.id] ? `Filled in ${elsewhere[m.id]}` : "Not set up"}</span>
                               </div>
                             </td>
                             <td className="px-3 py-2.5">

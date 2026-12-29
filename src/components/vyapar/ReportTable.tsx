@@ -112,9 +112,15 @@ export function ReportTable<T>({
 
   const filterColumns = useMemo(() => {
     const out: Record<string, { get: (row: T) => string | number | null | undefined; type?: FilterType }> = {};
-    for (const c of columns) out[c.key] = { get: c.sortValue ?? c.value, type: c.type ?? "text" };
+    for (const c of columns) {
+      const get = c.sortValue ?? c.value;
+      const first = rows.map(get).find((v) => v != null && v !== "");
+      // A column holding yyyy-MM-dd underneath gets the date filter (typed DD/MM/YYYY or calendar).
+      const isDate = !c.type && typeof first === "string" && /^\d{4}-\d{2}-\d{2}/.test(first);
+      out[c.key] = { get, type: isDate ? "date" : c.type ?? "text" };
+    }
     return out;
-  }, [columns]);
+  }, [columns, rows]);
   const { filtered, filters, setFilter, options, activeCount, clearAll } = useColumnFilters(
     searched,
     filterColumns,
@@ -219,7 +225,7 @@ export function ReportTable<T>({
                     dir={sortDir}
                     onSort={toggle}
                     filterKey={c.key}
-                    type={c.type ?? "text"}
+                    type={filterColumns[c.key]?.type ?? "text"}
                     options={options[c.key]}
                     filter={filters[c.key]}
                     onApply={setFilter}

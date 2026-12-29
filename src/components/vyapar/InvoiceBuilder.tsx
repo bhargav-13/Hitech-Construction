@@ -618,12 +618,13 @@ export function InvoiceBuilder({
         : [emptyLine(isPurchase), emptyLine(isPurchase)]
   );
   /**
-   * The GST picked on the totals' Tax line of a purchase order, applied to every row at once. Not
-   * saved: each line keeps its own code, so on reopening it is the rate all rows share, if any.
+   * The GST picked on the totals' Tax line, applied to every row at once (KAN-208: on every document,
+   * not only orders). Not saved: each line keeps its own code, so on reopening it is the rate all rows share, if any.
    */
   const [bulkTaxCode, setBulkTaxCode] = useState<string | null>(() => (isPurchaseOrder ? commonTaxCode(lines) : null));
   /** Muted once any filled row carries a GST other than the bulk one (set on the row itself). */
-  const bulkTaxMuted = lines.some((l) => l.itemName.trim() && l.taxCode !== "NONE" && l.taxCode !== bulkTaxCode);
+  const shownBulkTax = isPurchaseOrder ? bulkTaxCode : (commonTaxCode(lines) ?? bulkTaxCode);
+  const bulkTaxMuted = lines.some((l) => l.itemName.trim() && l.taxCode !== "NONE" && l.taxCode !== shownBulkTax);
 
   /** Set every row — blank ones too, so new items start there — to one GST, for this supply. */
   function applyBulkTax(code: string) {
@@ -2150,7 +2151,7 @@ export function InvoiceBuilder({
 
           <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50/60 p-4 text-sm">
             <Row label="Sub Total" value={inr(calc.net)} />
-            {isPurchaseOrder ? (
+            {calc.rows.length > 0 ? (
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-gray-500">Tax</span>
@@ -2163,11 +2164,11 @@ export function InvoiceBuilder({
                         <Select value="MIXED" onChange={() => {}} size="sm" disabled options={[{ value: "MIXED", label: "Mixed" }]} />
                       ) : (
                         <Select
-                          value={bulkTaxCode ?? "NONE"}
+                          value={shownBulkTax ?? "NONE"}
                           onChange={applyBulkTax}
                           size="sm"
                           disabled={!!lock?.edit}
-                          options={gstRateOptions(bulkTaxCode ?? "NONE", taxKind)}
+                          options={gstRateOptions(shownBulkTax ?? "NONE", taxKind)}
                         />
                       )}
                     </div>

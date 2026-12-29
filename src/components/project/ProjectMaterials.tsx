@@ -27,7 +27,8 @@ const fmt = (n: number | null | undefined) => (n ?? 0).toLocaleString("en-IN", {
 function entryType(m: ApiMovement): { label: string; sign: 1 | -1; tone: string } {
   switch (m.kind) {
     case "RECEIPT":
-      return { label: "Received", sign: 1, tone: "text-emerald-700" };
+      // A purchase bill made straight for the project brings its material on site by itself.
+      return { label: m.fromBillId ? "Purchase Bill" : "Received", sign: 1, tone: "text-emerald-700" };
     case "TRANSFER_IN":
       return { label: "Transfer In", sign: 1, tone: "text-emerald-700" };
     case "RETURN":
@@ -217,7 +218,7 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
 
   /** One's own entries, while one may still add that kind; Super Admin, any. Received transfers and returns have two sides, so no. */
   function canDeleteEntry(m: ApiMovement): boolean {
-    if (!ownsEntry(m.byUserId)) return false;
+    if (m.fromBillId || !ownsEntry(m.byUserId)) return false;
     switch (m.kind) {
       case "RECEIPT":
         return canReceive;
@@ -382,7 +383,7 @@ export function ProjectMaterials({ projectId }: { projectId: number }) {
             <PackageSearch size={28} className="mx-auto text-gray-300" />
             <div className="mt-2 font-medium text-gray-700">{rows.length ? "No material matches" : "No material on this site yet"}</div>
             <p className="mt-1 text-sm text-gray-400">
-              {rows.length ? "Try another search or category." : "Use Create → Material Received when the first delivery arrives, or raise a Request."}
+              {rows.length ? "Try another search or category." : "Use Create → Material Received when the first delivery arrives, or raise a Request. Purchase bills made for this project show here by themselves."}
             </p>
           </div>
         ) : (

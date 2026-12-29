@@ -42,7 +42,7 @@ import type {
   TaskPriority,
   TaskStatus,
 } from "@/lib/taskTypes";
-import { attachmentsFor, fileUrl, formatBytes, uploadFile } from "@/lib/filesApi";
+import { attachmentsFor, fileUrl, formatBytes, thumbUrl, uploadFile } from "@/lib/filesApi";
 import type { FileNode } from "@/lib/filesApi";
 import { UserAvatar, PeopleSelect, PeopleMultiSelect, ClientSelect } from "./TaskBits";
 import type { Person } from "./TaskBits";
@@ -176,9 +176,25 @@ function ChatThread({
 function AttachmentBubble({ att, mine, onOpen }: { att: ChatFile; mine: boolean; onOpen: (att: ChatFile) => void }) {
   const previewable = att.fileId != null || canPreview(att);
   const isImage = (att.contentType ?? "").startsWith("image/");
+  // A picture in the file registry has no address of its own: ask for one, so a pasted screenshot
+  // shows in the chat instead of a card that has to be opened.
+  const [remote, setRemote] = useState<string | null>(null);
+  const fileId = att.fileId;
+  useEffect(() => {
+    if (!isImage || fileId == null) return;
+    let off = false;
+    void (async () => {
+      const url = (await thumbUrl(fileId)) ?? (await fileUrl(fileId, true).catch(() => null));
+      if (!off) setRemote(url);
+    })();
+    return () => {
+      off = true;
+    };
+  }, [isImage, fileId]);
+  const src = fileId == null ? att.url : remote;
   const bubble = mine ? "rounded-br-sm bg-brand-accent text-white" : "rounded-bl-sm bg-gray-100 text-gray-800";
 
-  if (isImage && att.url && att.fileId == null) {
+  if (isImage && src) {
     return (
       <button
         onClick={() => onOpen(att)}
@@ -186,7 +202,7 @@ function AttachmentBubble({ att, mine, onOpen }: { att: ChatFile; mine: boolean;
         className={`max-w-[240px] overflow-hidden rounded-2xl shadow-sm transition-opacity duration-150 hover:opacity-90 ${bubble}`}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={att.url} alt={att.name} className="max-h-44 w-full object-cover" />
+        <img src={src} alt={att.name} onError={() => setRemote(null)} className="max-h-44 w-full object-cover" />
         <span className="block px-2.5 py-1 text-left text-[10px] opacity-80">{att.size || "Image"}</span>
       </button>
     );
@@ -326,6 +342,8 @@ export function TaskDrawer({
   const [departmentId, setDepartmentId] = useState<string>(existing?.departmentId ?? "");
   const [panel, setPanel] = useState<Panel>("Comment");
   const [commentText, setCommentText] = useState("");
+  /** Pasted screenshots and files waiting to go with the next message. */
+  const [pasted, setPasted] = useState<{ file: File; url: string | null }[]>([]);
   // Comments and files added while composing a brand-new task. The API can only hang them off a
   // task id, which doesn't exist yet, so they're held here and posted right after the create call.
   const [draftComments, setDraftComments] = useState<TaskComment[]>([]);
@@ -660,26 +678,61 @@ export function TaskDrawer({
    * Attach a file. It goes into the shared file registry against this task — the one copy the
    * project's Files tab ("Tasks") and Taskopad's Documents both read. Nothing is stored twice.
    */
-  async function onUploadFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  async function attachFiles(files: File[]): Promise<boolean> {
+    if (files.length === 0) return true;
     if (!existing) {
-      setDraftFiles((list) => [...list, { id: `draft-${++draftSeq.current}`, file, at: new Date().toISOString() }]);
-      return;
+      const drafts = files.map((file) => ({ id: `draft-${++draftSeq.current}`, file, at: new Date().toISOString() }));
+      setDraftFiles((list) => [...list, ...drafts]);
+      return true;
     }
     setUploading(true);
     try {
-      await uploadFile(file, {
-        projectId: projectId ? Number(projectId) : null,
-        source: { module: "TASK", id: Number(existing.id), label: `Task: ${existing.title}` },
-      });
-      await refreshFiles();
+      for (const file of files) {
+        await uploadFile(file, {
+          projectId: projectId ? Number(projectId) : null,
+          source: { module: "TASK", id: Number(existing.id), label: `Task: ${existing.title}` },
+        });
+        // Off the "ready to send" strip as it lands, so a retry after a failure can't send it twice.
+        setPasted((list) => list.filter((p) => p.file !== file));
+      }
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not attach the file.");
+      return false;
     } finally {
+      await refreshFiles();
       setUploading(false);
     }
+  }
+
+  async function onUploadFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = "";
+    await attachFiles(files);
+  }
+
+  /** KAN-198: a screenshot pasted into the message box waits above it until the message is sent. */
+  function onPasteFiles(e: React.ClipboardEvent) {
+    const files = [...e.clipboardData.files];
+    if (files.length === 0) return;
+    e.preventDefault();
+    const stamp = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }).replace(/[^0-9]+/g, "-");
+    setPasted((list) => [
+      ...list,
+      ...files.map((f, i) => {
+        // The browser names every pasted screenshot "image.png"; give each one a name that can be told apart.
+        const file = f.name && f.name !== "image.png" ? f : new File([f], `Screenshot ${stamp}${files.length > 1 ? `-${i + 1}` : ""}.png`, { type: f.type });
+        return { file, url: f.type.startsWith("image/") ? URL.createObjectURL(f) : null };
+      }),
+    ]);
+  }
+
+  /** Sends whatever is ready: the pasted pictures first, then the text typed with them. */
+  async function sendMessage() {
+    if (sendingComment || uploading) return;
+    if (pasted.length > 0 && !(await attachFiles(pasted.map((p) => p.file)))) return;
+    setPasted([]);
+    await sendComment();
   }
 
   function removeDraft(kind: "comment" | "attachment", id: string) {
@@ -1138,7 +1191,7 @@ export function TaskDrawer({
 
           {/* Side panel */}
           <div className="hidden w-[360px] shrink-0 flex-col lg:flex">
-            <input ref={fileRef} type="file" hidden onChange={onUploadFile} />
+            <input ref={fileRef} type="file" multiple hidden onChange={onUploadFile} />
             <div className="flex border-b border-gray-100">
               {(["Comment", "Attachment", "Log Activity"] as Panel[]).map((p) => (
                 <button
@@ -1316,6 +1369,29 @@ export function TaskDrawer({
                     )}
                   </div>
                 )}
+                {pasted.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    {pasted.map((p) => (
+                      <div key={`${p.file.name}-${p.file.lastModified}-${p.url}`} className="relative">
+                        {p.url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={p.url} alt={p.file.name} className="h-16 w-20 rounded-lg border border-gray-200 object-cover" />
+                        ) : (
+                          <div className="flex h-16 max-w-40 items-center rounded-lg border border-gray-200 px-2 text-[11px] text-gray-600">
+                            <span className="truncate">{p.file.name}</span>
+                          </div>
+                        )}
+                        <button
+                          onClick={() => setPasted((list) => list.filter((x) => x !== p))}
+                          aria-label={`Remove ${p.file.name}`}
+                          className="absolute -top-1.5 -right-1.5 rounded-full border border-gray-200 bg-white p-0.5 text-gray-500 shadow-sm hover:text-rose-600"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => setShowQuick((s) => !s)}
@@ -1329,9 +1405,10 @@ export function TaskDrawer({
                   <input
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && sendComment()}
-                    placeholder={isDrafting ? "Type a message — sent on create" : "Type a message"}
-                    className="flex-1 rounded-full border border-gray-200 px-3 py-1.5 text-sm outline-none transition-colors duration-150 focus:border-cyan-500"
+                    onKeyDown={(e) => e.key === "Enter" && void sendMessage()}
+                    onPaste={onPasteFiles}
+                    placeholder={isDrafting ? "Type or paste a screenshot — sent on create" : "Type a message or paste a screenshot"}
+                    className="min-w-0 flex-1 rounded-full border border-gray-200 px-3 py-1.5 text-sm outline-none transition-colors duration-150 focus:border-cyan-500"
                   />
                   <button
                     onClick={() => fileRef.current?.click()}
@@ -1342,8 +1419,8 @@ export function TaskDrawer({
                     {uploading ? <Loader2 size={14} className="animate-spin" /> : <Paperclip size={14} />}
                   </button>
                   <button
-                    onClick={sendComment}
-                    disabled={sendingComment}
+                    onClick={() => void sendMessage()}
+                    disabled={sendingComment || uploading}
                     title="Send message"
                     className="rounded-full bg-brand-accent p-2 text-white transition-all duration-150 hover:opacity-90 active:scale-90 disabled:opacity-60"
                   >

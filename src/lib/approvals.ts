@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { create } from "zustand";
-import { getAccessToken, getApprovalInbox, getApprovalStates, type ApprovalState } from "./api";
+import { getAccessToken, getApprovalChainActive, getApprovalInbox, getApprovalStates, type ApprovalState } from "./api";
 
 /**
  * Client side of the cross-feature approvals framework.
@@ -18,6 +18,33 @@ export const DOC_APPROVAL_TYPE: Record<string, string> = {
   PURCHASE_ORDER: "PURCHASE_ORDER",
   EXPENSE: "SITE_EXPENSE",
 };
+/**
+ * Why a purchase order can't be downloaded or shared yet, or null when it can — the same rule on
+ * every screen that prints one (KAN-202 / 217). `chainActive` = purchase orders go through approval.
+ */
+export function poOutputLock(st: ApprovalState | null | undefined, chainActive: boolean): string | null {
+  if (st?.status === "APPROVED") return null;
+  if (st?.status === "PENDING") return "Download and share open once the order is approved.";
+  if (st?.status === "REJECTED") return "Rejected — fix the order and send it for approval again before issuing it.";
+  return chainActive ? "Send this order for approval first — it can be downloaded once approved." : null;
+}
+
+/** Whether purchase orders go through approval at all. Null until known. */
+export function usePoChainActive(on: boolean): boolean | null {
+  const [active, setActive] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let off = false;
+    getApprovalChainActive("PURCHASE_ORDER")
+      .then((r) => !off && setActive(!!r?.active))
+      .catch(() => !off && setActive(false));
+    return () => {
+      off = true;
+    };
+  }, [on]);
+  return active;
+}
+
 export const PAYMENT_APPROVAL_TYPE = "PAYMENT_ENTRY";
 
 /** How many requests are waiting on me — shared so the sidebar badge refreshes after a decision. */
@@ -66,6 +93,7 @@ export function useApprovalStates(entityType: string | null | undefined, ids: nu
   const [states, setStates] = useState<Record<number, ApprovalState>>({});
   const [version, setVersion] = useState(0);
   const key = ids.join(",");
+  const [loadedKey, setLoadedKey] = useState("");
 
   useEffect(() => {
     if (!entityType || !key) return;
@@ -76,6 +104,9 @@ export function useApprovalStates(entityType: string | null | undefined, ids: nu
       })
       .catch(() => {
         if (!off) setStates({});
+      })
+      .finally(() => {
+        if (!off) setLoadedKey(`${entityType}:${key}`);
       });
     return () => {
       off = true;
@@ -85,5 +116,5 @@ export function useApprovalStates(entityType: string | null | undefined, ids: nu
   /** Re-fetch after a decision (or after the record was re-submitted). */
   const reload = useCallback(() => setVersion((v) => v + 1), []);
 
-  return { states, reload };
+  return { states, reload, loading: !!entityType && !!key && loadedKey !== `${entityType}:${key}` };
 }

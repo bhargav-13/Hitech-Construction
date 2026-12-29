@@ -152,7 +152,7 @@ export default function PayslipDesignerPage() {
                   <span className="max-w-[60%]">{t.footerNote}</span>
                   <span className="flex flex-col items-end">
                     <span className="flex items-end gap-2">
-                      {t.stampImage && <img src={t.stampImage} alt="" className="h-10 w-auto object-contain" />}
+                      {t.stampImage && <img src={t.stampImage} alt="" className="relative z-10 -mr-7 h-10 w-auto object-contain opacity-85" />}
                       {t.signatureImage && <img src={t.signatureImage} alt="" className="h-10 w-auto object-contain" />}
                     </span>
                     <span className="border-t border-gray-300 pt-1">{t.signatory}</span>

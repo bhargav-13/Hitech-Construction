@@ -28,6 +28,7 @@ import { useVyaparProjectId } from "@/lib/projectScope";
 import { useProjects } from "@/lib/useProjects";
 import { ExportDialog, type ExportColumn } from "@/components/vyapar/ExportDialog";
 import { downloadPdf, printRows } from "@/lib/vyaparExport";
+import { previewFile } from "@/lib/filePreview";
 import { ImportDialog } from "@/components/vyapar/ImportDialog";
 import { paymentInImportConfig, paymentOutImportConfig } from "@/lib/vyaparImportConfigs";
 import * as vyapar from "@/lib/vyaparApi";
@@ -138,7 +139,7 @@ export function PaymentWorkspace({
   const filterColumns = useMemo(
     () => ({
       // Match what the table shows (18 Nov 2026) as well as the stored ISO date (2026-11-18).
-      date: { get: (p: Payment) => `${formatDate(p.paymentDate)} ${p.paymentDate ?? ""}`, type: "text" as const },
+      date: { get: (p: Payment) => p.paymentDate, type: "date" as const },
       party: { get: (p: Payment) => p.partyName ?? "", type: "text" as const },
       // A payment type is a bank / cash account name, so the choices come from the rows themselves.
       mode: { get: (p: Payment) => p.mode, type: "select" as const },
@@ -200,6 +201,16 @@ export function PaymentWorkspace({
       { rightAlignFrom: 4, preview: true }
     );
     return (doc as unknown as { output: (t: "blob") => Blob }).output("blob");
+  }
+
+  /** ⋮ → Open PDF: shows the receipt here, as invoices do; Download is its own button. */
+  async function openReceipt(p: Payment) {
+    try {
+      const blob = await receiptBlob(p);
+      previewFile({ name: `${title}-${p.partyName ?? p.id}.pdf`, url: URL.createObjectURL(blob), contentType: "application/pdf" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't open this receipt.");
+    }
   }
 
   function printReceipt(p: Payment) {
@@ -339,7 +350,7 @@ export function PaymentWorkspace({
           <table className="w-full min-w-[720px] border-collapse text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
-                <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="text" filter={filters.date} onApply={setFilter} />
+                <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="date" filter={filters.date} onApply={setFilter} />
                 <FilterTh label="Party Name" sortKey="party" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="party" type="text" filter={filters.party} onApply={setFilter} />
                 <FilterTh label="Payment Type" sortKey="mode" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="mode" type="select" options={filterOptions.mode} filter={filters.mode} onApply={setFilter} />
                 <FilterTh label="Description" sortKey="reference" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="reference" type="text" filter={filters.reference} onApply={setFilter} />
@@ -411,6 +422,7 @@ export function PaymentWorkspace({
                         onDownload: () => printOne(p),
                         onPrint: () => printReceipt(p),
                         onShare: () => printOne(p),
+                        onOpenPdf: () => void openReceipt(p),
                         onShareWhatsApp: () => setSharing({ pay: p, channel: "whatsapp" }),
                         onShareEmail: () => setSharing({ pay: p, channel: "email" }),
                       }}

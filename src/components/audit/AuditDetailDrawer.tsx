@@ -46,7 +46,7 @@ export function AuditDetailDrawer({ log, projectName, onClose }: {
               )}
             </ul>
           )}
-          {!failed && changes.length === 0 && log.action !== "LOGIN" && log.action !== "LOGOUT" && (
+          {!failed && changes.length === 0 && log.entityType !== "AUTH" && (
             <p className="mt-2 text-xs text-gray-500">The individual field changes weren&apos;t recorded for this entry.</p>
           )}
         </section>
@@ -116,6 +116,12 @@ export function headline(log: AuditLog, projectName?: string | null): string {
   const verb = { CREATE: "create", UPDATE: "update", DELETE: "delete" }[log.action] ?? "change";
   const changes = parseAuditDetails(log.details);
   if (failed || changes.length === 0) {
+    // The server's own line already says it properly ("Applied for leave", "Approved purchase order #12").
+    if (log.summary) {
+      const what = log.summary.replace(/ \(failed\)$/, "");
+      const line = what.charAt(0).toLowerCase() + what.slice(1);
+      return failed ? `${who} tried this, but it failed: ${line}${where}.` : `${who} ${line}${where}.`;
+    }
     const thing = recordLabel(log)?.toLowerCase() ?? "a record";
     return failed ? `${who} tried to ${verb} ${article(thing)}${where}, but it failed.` : `${who} ${past(verb)} ${article(thing)}${where}.`;
   }
@@ -127,7 +133,7 @@ export function headline(log: AuditLog, projectName?: string | null): string {
 
 const OP_VERB: Record<string, string> = { CREATE: "create", UPDATE: "update", DELETE: "delete" };
 const past = (v: string) => (v.endsWith("e") ? `${v}d` : `${v}ed`);
-const article = (thing: string) => (/^[a-z]/.test(thing) && !thing.includes("#") ? `a ${thing}` : thing);
+const article = (thing: string) => (/^[a-z]/.test(thing) && !thing.includes("#") ? `${/^[aeiou]/.test(thing) ? "an" : "a"} ${thing}` : thing);
 
 /** Each change as a sentence: "Title set to “Test Day”", "Status changed from Pending to Approved". */
 export function describeChanges(changes: AuditChange[], many = changes.length > 1): string[] {

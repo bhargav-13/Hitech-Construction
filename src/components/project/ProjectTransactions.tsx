@@ -43,13 +43,16 @@ const SECTIONS: Section[] = [
 /** The Transaction tab is worth showing when at least one of its sections is. */
 export const TRANSACTION_NEED: Need = [...new Set(SECTIONS.flatMap((s) => s.need))];
 
+/** KAN-173: the delivered-but-unbilled list, its own row under Project in Roles & Access. */
+export const UNBILLED_NEED: Need = ["PROJECT_UNBILLED", "PROCUREMENT_PURCHASES"];
+
 export function ProjectTransactions({ projectId }: { projectId: number }) {
   const can = useCan();
   const sections = SECTIONS.filter((s) => can(s.need));
   const [active, setActive] = useState(SECTIONS[0].key);
   // Falls to the first section the role may open — Sales is not everyone's first.
   const section = sections.find((s) => s.key === active) ?? sections[0];
-  const canUnbilled = can(["WAREHOUSE:VIEW", "PROJECT_MATERIAL", "VYAPAR:VIEW", "PROCUREMENT_PURCHASES"]);
+  const canUnbilled = can(UNBILLED_NEED);
   // Onsite's truck button: material delivered to this site that no purchase bill covers yet.
   const [unbilledOpen, setUnbilledOpen] = useState(false);
   const [unbilled, setUnbilled] = useState(0);
@@ -61,7 +64,7 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
     refreshUnbilled();
   }, [refreshUnbilled]);
 
-  if (!section) return null;
+  if (!section && !canUnbilled) return null;
 
   return (
     <div className="space-y-4">
@@ -71,7 +74,7 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
             key={s.key}
             onClick={() => setActive(s.key)}
             className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-              section.key === s.key
+              section?.key === s.key
                 ? "bg-brand-accent text-white shadow-sm"
                 : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
@@ -100,7 +103,8 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
       )}
 
       {/* Both workspaces read query params, which needs a boundary for the production build. */}
-      <Suspense fallback={<div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />}>
+      {!section && <p className="rounded-xl border border-dashed border-gray-200 bg-white py-12 text-center text-sm text-gray-400">Open Unbilled material to turn deliveries into purchase bills.</p>}
+      {section && <Suspense fallback={<div className="h-64 animate-pulse rounded-xl border border-slate-200 bg-white" />}>
         {section.kind === "doc" ? (
           <InvoiceWorkspace
             key={`${section.key}-${reloadKey}`}
@@ -117,7 +121,7 @@ export function ProjectTransactions({ projectId }: { projectId: number }) {
             projectId={projectId}
           />
         )}
-      </Suspense>
+      </Suspense>}
     </div>
   );
 }

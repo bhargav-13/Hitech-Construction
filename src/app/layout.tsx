@@ -10,6 +10,7 @@ import { TenderAnalysisSync } from "@/components/tender/TenderAnalysisSync";
 import { GlobalFilePreview } from "@/components/GlobalFilePreview";
 import { ChecklistPopupGate } from "@/components/task/ChecklistPopupGate";
 import { CelebrationBanner } from "@/components/CelebrationBanner";
+import { NotificationToasts } from "@/components/task/NotificationToasts";
 import { GreetingPopup } from "@/components/greetings/GreetingPopup";
 
 // Inter — the workhorse UI typeface used across production ERP / SaaS dashboards.
@@ -85,6 +86,7 @@ export default function RootLayout({
         <GlobalFilePreview />
         <ChecklistPopupGate />
         <GreetingPopup />
+        <NotificationToasts />
       </body>
     </html>
   );

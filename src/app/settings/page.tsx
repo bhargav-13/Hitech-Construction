@@ -1,6 +1,7 @@
 "use client";
 
 import { type ChangeEvent, type ComponentType, useEffect, useMemo, useState } from "react";
+import { useCan } from "@/lib/permissions";
 import { SrNoTd, SrNoTh } from "@/components/SrNo";
 import { AppShell } from "@/components/AppShell";
 import { MultiLevelApproval } from "@/components/settings/MultiLevelApproval";
@@ -44,6 +45,11 @@ import { RecycleBin } from "@/components/settings/RecycleBin";
 // KAN-107: Recycle Bin is Super Admin only.
 const SECTIONS = ["Roles & Access", "Multi Level Approval", "Companies", "Recycle Bin"] as const;
 type Section = (typeof SECTIONS)[number];
+const SECTION_NEED: Record<Exclude<Section, "Recycle Bin">, string> = {
+  "Roles & Access": "SETTINGS_ROLES:VIEW",
+  "Multi Level Approval": "SETTINGS_APPROVAL:VIEW",
+  Companies: "SETTINGS_COMPANY:VIEW",
+};
 
 export default function SettingsPage() {
   // `?section=Companies` deep-links a tab — how the sidebar's company switcher gets here.
@@ -52,14 +58,22 @@ export default function SettingsPage() {
   // client-rendered, and `useSearchParams` opts the route out of static prerendering unless it is
   // wrapped in a Suspense boundary — without one, `next build` fails outright on /settings. The
   // Parties screen reads its own `?tab=` the same way, for the same reason.
-  const [section, setSection] = useState<Section>(() => {
+  const [wanted, setSection] = useState<Section>(() => {
     if (typeof window === "undefined") return "Roles & Access";
     const requested = new URLSearchParams(window.location.search).get("section");
     return SECTIONS.includes(requested as Section) ? (requested as Section) : "Roles & Access";
   });
 
   const isSuperAdmin = isSuperAdminRole(useAuthStore((s) => s.user?.role.name));
-  const visibleSections = SECTIONS.filter((s) => s !== "Recycle Bin" || isSuperAdmin);
+  // KAN-211: each tab is its own row under Setting in Roles & Access.
+  const can = useCan();
+  const visibleSections = SECTIONS.filter((s) => {
+    if (s === "Recycle Bin") return isSuperAdmin;
+    // This tab is the staff list and the roles: both come from User Management.
+    if (s === "Roles & Access" && !can("USER_MANAGEMENT:VIEW")) return false;
+    return can(SECTION_NEED[s]);
+  });
+  const section = visibleSections.includes(wanted) ? wanted : visibleSections[0];
 
   return (
     <AppShell title="Setting">
@@ -67,7 +81,7 @@ export default function SettingsPage() {
         {/* Breadcrumb */}
         <div className="flex items-center gap-1.5 text-xs text-gray-400">
           <button
-            onClick={() => setSection(SECTIONS[0])}
+            onClick={() => setSection(visibleSections[0])}
             className="transition-colors duration-150 hover:text-gray-600 hover:underline"
           >
             Setting
@@ -106,8 +120,10 @@ export default function SettingsPage() {
             </>
           ) : section === "Recycle Bin" ? (
             isSuperAdmin ? <RecycleBin /> : null
+          ) : section === "Multi Level Approval" ? (
+            <MultiLevelApproval readOnly={!can(["SETTINGS_APPROVAL:EDIT", "APPROVAL:EDIT"])} />
           ) : (
-            <MultiLevelApproval />
+            <p className="py-16 text-center text-sm text-gray-400">Your role has no access to any setting here.</p>
           )}
         </div>
       </div>

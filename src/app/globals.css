@@ -42,6 +42,24 @@ body {
    arrows sit flush against the border). `!important` on the padding wins over per-select px-*
    utilities so the text never runs under the arrow. Opt a select out with `bg-none`. */
 @layer base {
+  /* KAN-187: the hand cursor on everything that can be clicked. Tailwind 4 leaves buttons on the
+     arrow; a `cursor-*` class on the element still wins over this. */
+  button,
+  a[href],
+  summary,
+  select,
+  label[for],
+  label:has(> input[type="checkbox"], > input[type="radio"], > input[type="file"]),
+  input:is([type="checkbox"], [type="radio"], [type="file"], [type="date"], [type="color"], [type="range"], [type="submit"], [type="button"]),
+  :is([role="button"], [role="tab"], [role="switch"], [role="option"], [role="menuitem"], [role="checkbox"], [role="link"]) {
+    cursor: pointer;
+  }
+  :is(button, select, input, fieldset):disabled,
+  fieldset:disabled button,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
   select {
     appearance: none;
     -webkit-appearance: none;

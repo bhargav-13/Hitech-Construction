@@ -14,7 +14,7 @@ import {
   type InvoiceLine,
   type Party,
 } from "./vyaparApi";
-import { apiRequest, getActiveCompanyId } from "./api";
+import { apiRequest, getActiveCompanyId, getApprovalStates } from "./api";
 import type { Company } from "./companyScope";
 import { getAmountDecimals, inr, bookDate } from "./format";
 import { gstRate } from "./gstRates";
@@ -1295,7 +1295,71 @@ export async function invoicePrintModel(
       ].filter(([, v]) => v) as [string, string][])
     : [];
 
+  // KAN-218: a purchase order in the Onsite layout reads exactly as Onsite's own PO does.
+  let onsite: PrintModel["onsite"];
+  if (isPo) {
+    const fig = (n: number, d = places) => n.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+    const state = invoice.id > 0 ? await getApprovalStates("PURCHASE_ORDER", [invoice.id]).then((m) => m[invoice.id], () => undefined) : undefined;
+    const block = (name?: string | null, address?: string | null, mobile?: string | null, gstin?: string | null) =>
+      [name?.trim() || "N/A", address?.trim() || "", `Mobile: ${mobile?.trim() || "N/A"}`, `GST: ${gstin?.trim() || "N/A"}`].filter(Boolean);
+    const vendor = block(partyRows[0][1], partyRows[3][1] === "N/A" ? "" : partyRows[3][1], party?.phone, party?.gstin);
+    const billTo = billPlace.length
+      ? block(invoice.billToName, invoice.billToAddress, firm?.phone, invoice.billToGstin)
+      : block(firm?.businessName, firm?.address, firm?.phone, firm?.gstin);
+    const net = (l: InvoiceLine) => (Number(l.taxPercent) ? l.amount / (1 + Number(l.taxPercent) / 100) : l.amount);
+    const poTotals: { label: string; value: string; strong?: boolean }[] = [
+      { label: "Item Subtotal", value: fig(invoice.subTotal) },
+      ...(invoice.discount > 0 ? [{ label: "Discount", value: `- ${fig(invoice.discount)}` }] : []),
+      { label: "Net Sub Total", value: fig(invoice.subTotal - (invoice.discount || 0)) },
+      ...tax.buckets.flatMap((b) =>
+        b.igst > 0
+          ? [{ label: `IGST (${b.percent}%)`, value: fig(b.igst) }]
+          : [{ label: `CGST (${b.percent / 2}%)`, value: fig(b.cgst) }, { label: `SGST (${b.percent / 2}%)`, value: fig(b.sgst) }],
+      ),
+      ...(invoice.roundOff ? [{ label: "Round Off", value: `${invoice.roundOff >= 0 ? "+" : "-"} ${fig(Math.abs(invoice.roundOff))}` }] : []),
+      { label: "Total", value: fig(invoice.total), strong: true },
+    ];
+    onsite = {
+      meta: [
+        ["PO No:", fullInvoiceNo(invoice) || "—"],
+        ["PO Date:", dmy(invoice.invoiceDate) || "—"],
+        ...(invoice.dueDate ? ([["Delivery By:", dmy(invoice.dueDate)]] as [string, string][]) : []),
+        ["Status:", invoice.cancelled ? "CANCELLED" : state ? state.status : invoice.id > 0 ? "DRAFT" : "APPROVED"],
+        ["Reference No:", invoice.paymentReference?.trim() || "N/A"],
+      ],
+      panels: [],
+      addresses: [
+        { title: "Bill From", lines: vendor },
+        { title: "Bill To", lines: billTo },
+        { title: "Ship From", lines: vendor },
+        { title: "Ship To", lines: shipPlace.length ? block(invoice.shipToName, invoice.shipToAddress, null, invoice.shipToGstin) : billTo },
+      ],
+      columns: [
+        { label: "S.No.", align: "center", width: 36 },
+        { label: "Item Name" },
+        ...(showCategory ? [{ label: "Category", width: 74 }] : []),
+        { label: "Qty", align: "right", width: 62 },
+        { label: "Unit", align: "center", width: 44 },
+        { label: "Disc.", align: "right", width: 52 },
+        { label: "Rate", align: "right", width: 66 },
+        { label: "Amount(₹)", align: "right", width: 84 },
+      ],
+      rows: invoice.lines.map((l, i) => [
+        String(i + 1),
+        l.itemName + (l.description ? `\n${l.description}` : ""),
+        ...(showCategory ? [l.category?.trim() || ""] : []),
+        fig(l.quantity, 3),
+        l.unit && l.unit !== "NONE" ? l.unit : "",
+        l.discountPercent ? `${fmtQty(l.discountPercent)}%` : fig(l.discountAmount || 0),
+        fig(l.rate),
+        fig(net(l)),
+      ]),
+      totals: poTotals,
+    };
+  }
+
   return {
+    onsite,
     kind,
     number: fullInvoiceNo(invoice) || DOC_LABEL[invoice.docType] || "document",
     meta,

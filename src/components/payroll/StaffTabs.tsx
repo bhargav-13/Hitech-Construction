@@ -269,7 +269,7 @@ export function ProfileTab({
               <label key={f.key} className={`block ${f.type === "textarea" ? "sm:col-span-3" : ""}`}>
                 <span className="mb-1 block text-xs text-gray-500">{f.label}</span>
                 {f.type === "date" ? (
-                  <DatePicker value={draft[f.key] ?? ""} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} />
+                  <DatePicker value={draft[f.key] ?? ""} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} title={f.label} {...(f.key === "dateOfBirth" ? { max: todayIST(), defaultMonth: "1995-01-01" } : {})} />
                 ) : f.type === "textarea" ? (
                   <textarea rows={2} value={draft[f.key] ?? ""} onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))} className="input w-full resize-none" />
                 ) : f.type === "select" ? (

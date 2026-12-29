@@ -190,7 +190,7 @@ export default function PartiesPage() {
     () => ({
       type: { get: (r: PartyLedgerRow) => r.type, type: "text" as const },
       number: { get: (r: PartyLedgerRow) => r.number ?? "", type: "text" as const },
-      date: { get: (r: PartyLedgerRow) => r.date ?? "", type: "text" as const },
+      date: { get: (r: PartyLedgerRow) => r.date ?? "", type: "date" as const },
       total: { get: (r: PartyLedgerRow) => r.total, type: "number" as const },
       balance: { get: (r: PartyLedgerRow) => r.balance, type: "number" as const },
       status: {
@@ -838,7 +838,7 @@ export default function PartiesPage() {
                           <tr className="border-b border-gray-100 bg-gray-50 text-left text-gray-500">
                             <FilterTh label="Type" sortKey="type" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="type" type="text" filter={ledgerFilters.type} onApply={setLedgerFilter} />
                             <FilterTh label="Number" sortKey="number" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="number" type="text" filter={ledgerFilters.number} onApply={setLedgerFilter} />
-                            <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="text" filter={ledgerFilters.date} onApply={setLedgerFilter} />
+                            <FilterTh label="Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} filterKey="date" type="date" filter={ledgerFilters.date} onApply={setLedgerFilter} />
                             <FilterTh label="Total" sortKey="total" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" filterKey="total" type="number" filter={ledgerFilters.total} onApply={setLedgerFilter} />
                             {/* Vyapar labels this "Balance/Unused": an invoice shows what's still
                                 owed, a payment shows how much of it hasn't been linked yet. */}

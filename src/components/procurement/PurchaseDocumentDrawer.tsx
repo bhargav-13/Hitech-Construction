@@ -11,7 +11,7 @@ import { Drawer } from "@/components/Drawer";
 import { Spinner } from "@/components/Spinner";
 import { getPurchaseDocument, getVendor, getVendors, setPurchaseOrderClosed, updatePurchaseDocument } from "@/lib/purchaseApi";
 import { downloadInvoicePdf } from "@/lib/vyaparExport";
-import { DOC_APPROVAL_TYPE, useApprovalStates } from "@/lib/approvals";
+import { DOC_APPROVAL_TYPE, poOutputLock, useApprovalStates, usePoChainActive } from "@/lib/approvals";
 import { ApprovalPanel } from "@/components/approval/ApprovalBadge";
 import { PoDraftBar } from "@/components/approval/PoDraftBar";
 import { inr } from "@/lib/format";
@@ -94,9 +94,11 @@ export function PurchaseDocumentDrawer({
   // The PO's approval ladder, as on Onsite's PO screen: who raised it, each level's decision, and
   // Recall for the person who raised it.
   const approvalType = DOC_APPROVAL_TYPE[doc.docType] ?? null;
-  const { states: approvals, reload: reloadApproval } = useApprovalStates(approvalType, [documentId]);
+  const { states: approvals, loading: approvalsLoading, reload: reloadApproval } = useApprovalStates(approvalType, [documentId]);
   const approval = approvals[documentId] ?? null;
   const [pdfBusy, setPdfBusy] = useState(false);
+  const poChainActive = usePoChainActive(isPo);
+  const pdfLock = !isPo ? null : approvalsLoading || poChainActive === null ? "Checking approval…" : poOutputLock(approval, poChainActive);
 
   /**
    * Edit right here instead of "Edit in Vyapar" (client: a buyer shouldn't need Vyapar access).
@@ -233,9 +235,9 @@ export function PurchaseDocumentDrawer({
           <div className="flex shrink-0 items-center gap-2">
             <button
               onClick={() => void downloadPdf()}
-              disabled={pdfBusy || loading}
+              disabled={pdfBusy || loading || !!pdfLock}
               className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-600 transition-colors hover:border-brand-accent hover:text-brand-accent disabled:opacity-50"
-              title="Download in the design set under Templates"
+              title={pdfLock ?? "Download in the design set under Templates"}
             >
               <Download size={13} /> {pdfBusy ? "Preparing…" : "PDF"}
             </button>
@@ -257,6 +259,8 @@ export function PurchaseDocumentDrawer({
             )}
           </div>
         </div>
+
+        {pdfLock && pdfLock !== "Checking approval…" && <p className="-mt-2 text-xs text-amber-700">{pdfLock}</p>}
 
         {approvalType === "PURCHASE_ORDER" && !approval && !loading && (
           <PoDraftBar entityId={documentId} onPublished={reloadApproval} />

@@ -49,7 +49,7 @@ export function UnbilledMaterialDrawer({
   const ownsEntry = useOwnsMaterialEntry();
   // A delivery is a site GRN; the bill is a Vyapar purchase bill — two separate rights.
   const canReceive = can(["WAREHOUSE_STOCK:CREATE", "PROJECT_MAT_RECEIVE:CREATE"]);
-  const canBill = can(["VYAPAR_PURCHASE_BILL:CREATE", "PROCUREMENT_PURCHASES:CREATE"]);
+  const canBill = can(["VYAPAR_PURCHASE_BILL:CREATE", "PROCUREMENT_PURCHASES:CREATE", "PROJECT_UNBILLED:CREATE"]);
   const [projectPick, setProjectPick] = useState("");
   const [rows, setRows] = useState<ApiUnbilledReceipt[] | null>(null);
   const [error, setError] = useState("");
@@ -132,7 +132,7 @@ export function UnbilledMaterialDrawer({
     setOpening(true);
     setError("");
     try {
-      const [vendors, items] = await Promise.all([getVendors(), getItems()]);
+      const [vendors, items] = await Promise.all([getVendors().catch(() => getParties()), getItems()]);
       // A delivery can come from a party saved as a Customer (imports often type everyone so); the
       // supplier list leaves it out, and the bill then can't read its GSTIN for GST vs IGST (KAN-156).
       let parties = vendors;

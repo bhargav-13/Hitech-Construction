@@ -62,6 +62,8 @@ export interface ChecklistScope {
   superAdmin: boolean;
   /** People below the signed-in user in the role ladder. Empty for Super Admin, who may pick anyone. */
   teamUserIds: string[];
+  /** May look at everyone's board (Roles & Access), not only their team's. */
+  seesAllStaff: boolean;
 }
 
 export interface RoutineInput {
@@ -110,7 +112,7 @@ export function useChecklist() {
       try {
         const [s, list] = await Promise.all([getChecklistScope(), listRoutines()]);
         if (cancelled) return;
-        setScope({ meId: String(s.meId), superAdmin: s.superAdmin, teamUserIds: s.teamUserIds.map(String) });
+        setScope({ meId: String(s.meId), superAdmin: s.superAdmin, teamUserIds: s.teamUserIds.map(String), seesAllStaff: !!s.seesAllStaff });
         setRows(list.map(toRow));
         setError(null);
       } catch (e) {

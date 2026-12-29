@@ -184,6 +184,8 @@ export interface ApiMovement {
   note: string | null;
   /** Receipts brought over from Onsite that were billed there. */
   billedElsewhere: boolean;
+  /** Written by this purchase bill, so it is changed on the bill, not here. */
+  fromBillId?: number | null;
 }
 
 export interface ApiMovementInput {

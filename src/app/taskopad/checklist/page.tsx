@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, ClipboardList, Loader2, Lock, Plus, Search, Trash2, X } from "lucide-react";
 import { TaskopadShell } from "@/components/task/TaskopadShell";
-import { PeopleSelect, ProgressBar, UserAvatar } from "@/components/task/TaskBits";
+import { PeopleMultiSelect, ProgressBar, UserAvatar } from "@/components/task/TaskBits";
 import { ChecklistPopupSettings, EMPTY_POPUP } from "@/components/task/ChecklistPopupSettings";
 import { Drawer, DrawerField } from "@/components/Drawer";
 import { Select } from "@/components/Select";
@@ -182,7 +182,8 @@ export default function ChecklistPage() {
     if (scope.superAdmin) return people;
     return people.filter((p) => scope.teamUserIds.includes(p.id));
   }, [scope, people]);
-  const hasTeam = superAdmin || (scope?.teamUserIds.length ?? 0) > 0;
+  const seesAll = superAdmin || !!scope?.seesAllStaff;
+  const hasTeam = seesAll || (scope?.teamUserIds.length ?? 0) > 0;
   const canAdd = manageable.length > 0;
 
   // The picker: me first, then the people below me. Someone with nobody below them only ever sees
@@ -190,9 +191,9 @@ export default function ChecklistPage() {
   const pickable: Person[] = useMemo(() => {
     if (!scope) return [];
     const me = people.find((p) => p.id === scope.meId);
-    const others = manageable.filter((p) => p.id !== scope.meId).sort((a, b) => a.name.localeCompare(b.name));
+    const others = (seesAll ? people : manageable).filter((p) => p.id !== scope.meId).sort((a, b) => a.name.localeCompare(b.name));
     return me ? [me, ...others] : others;
-  }, [scope, people, manageable]);
+  }, [scope, people, manageable, seesAll]);
   const view = selected ?? (hasTeam ? EVERYONE : meId);
 
   const q = query.trim().toLowerCase();
@@ -281,7 +282,7 @@ export default function ChecklistPage() {
               searchPlaceholder="Search people"
               className="w-full sm:w-[240px]"
               options={[
-                { value: EVERYONE, label: superAdmin ? "Everyone" : "Me + my team" },
+                { value: EVERYONE, label: seesAll ? "Everyone" : "Me + my team" },
                 ...pickable.map((p) => ({ value: p.id, label: p.id === meId ? `${p.name} (me)` : p.name })),
               ]}
             />
@@ -416,6 +417,9 @@ export default function ChecklistPage() {
           onSave={async (input) => {
             if (editing.row) await saveRow(editing.row.id, input);
             else await addRow(input);
+          }}
+          onCopy={async (input) => {
+            await addRow(input);
           }}
           onDelete={async () => {
             if (editing.row) await removeRow(editing.row.id);
@@ -667,6 +671,7 @@ function RowDrawer({
   superAdmin,
   people,
   onSave,
+  onCopy,
   onDelete,
   onClose,
 }: {
@@ -678,15 +683,21 @@ function RowDrawer({
   superAdmin: boolean;
   people: Person[];
   onSave: (input: RoutineInput) => Promise<void>;
+  /** Give the same routine to one more person. */
+  onCopy: (input: RoutineInput) => Promise<void>;
   onDelete: () => Promise<void>;
   onClose: () => void;
 }) {
   const [name, setName] = useState(row?.name ?? "");
   const [note, setNote] = useState(row?.note ?? "");
-  const [assigneeId, setAssigneeId] = useState(row?.assigneeId ?? defaultAssignee);
+  // KAN-200: several people at once. Each gets their own copy, ticked separately on their own board.
+  const [assignees, setAssignees] = useState<string[]>(row ? [row.assigneeId] : defaultAssignee ? [defaultAssignee] : []);
+  const assigneeId = row && assignees.includes(row.assigneeId) ? row.assigneeId : (assignees[0] ?? "");
   // KAN-124: the scheduled pop-up — Super Admin sets it.
   const [popup, setPopup] = useState(row?.popup ?? EMPTY_POPUP);
   const [busy, setBusy] = useState(false);
+  const savedMain = useRef(false);
+  const copied = useRef(new Set<string>());
   const editable = row === null || row.canManage;
   const ticked = row ? Object.values(row.ticks).filter(Boolean).length : 0;
   const noteLabel = period === "weekly" ? "Work Alloted / Done" : "Note";
@@ -707,11 +718,22 @@ function RowDrawer({
     if (busy) return;
     if (!name.trim()) return alert("Give the routine a name.");
     if (!assigneeId) return alert("Pick who this routine is for.");
+    const others = assignees.filter((id) => id !== assigneeId);
     if (superAdmin && popup.enabled) {
       if (!popup.time) return alert("Pick the pop-up time.");
       if (popup.repeat === "ONCE" && !popup.date) return alert("Pick the date for the one-time pop-up.");
     }
-    void run(() => onSave({ period, name, note, assigneeId, ...(superAdmin ? { popup } : {}) }));
+    const body = { period, name, note, ...(superAdmin ? { popup } : {}) };
+    void run(async () => {
+      if (!savedMain.current) await onSave({ ...body, assigneeId });
+      savedMain.current = true;
+      for (const id of others) {
+        // A retry after one person failed must not copy it twice to the ones already done.
+        if (copied.current.has(id)) continue;
+        await onCopy({ ...body, assigneeId: id });
+        copied.current.add(id);
+      }
+    });
   }
 
   const title = row ? `${PERIOD_LABEL[period]} routine` : `New ${PERIOD_LABEL[period].toLowerCase()} routine`;
@@ -743,9 +765,9 @@ function RowDrawer({
           />
         </DrawerField>
 
-        <DrawerField group label="Assignee" required hint={editable ? "Only people below you in the role hierarchy are listed." : undefined}>
+        <DrawerField group label="Assignee" required hint={editable ? "Pick as many as you like — each gets their own copy to tick. Only people below you in the role hierarchy are listed." : undefined}>
           {editable ? (
-            <PeopleSelect people={assignable} value={assigneeId} onChange={setAssigneeId} placeholder="Pick a team member" />
+            <PeopleMultiSelect people={assignable} values={assignees} onChange={setAssignees} placeholder="Pick one or more people" />
           ) : (
             <div className="flex items-center gap-2 text-sm text-gray-700">
               <UserAvatar id={row!.assigneeId} name={nameOf(row!.assigneeId)} size={22} />

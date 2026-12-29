@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { Spinner } from "@/components/Spinner";
 import { ApprovalBadge, ApprovalPanel } from "@/components/approval/ApprovalBadge";
+import { ApprovalDetails } from "@/components/approval/ApprovalDetails";
 import { getApprovalInbox, type ApprovalInboxItem } from "@/lib/api";
 import { useApprovalInboxCount } from "@/lib/approvals";
 import { useCan } from "@/lib/permissions";
@@ -188,6 +189,7 @@ export default function ApprovalsPage() {
                           Open record <ArrowUpRight size={12} />
                         </Link>
                       )}
+                      <ApprovalDetails item={r} />
                       <ApprovalPanel
                         entityType={r.entityType}
                         entityId={r.entityId}

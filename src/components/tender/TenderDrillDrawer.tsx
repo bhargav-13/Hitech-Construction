@@ -238,8 +238,28 @@ export function securityRows(tenders: Tender[], type?: SecurityType | string, ki
   return out;
 }
 
+/** The bank guarantees on a tender with the date each runs out (KAN-215). */
+function bankGuaranteesOf(t: Tender): { label: string; date: string | null }[] {
+  const out: { label: string; date: string | null }[] = [];
+  if (t.emdMode === "BG") out.push({ label: "EMD BG", date: t.emdExpiry ?? null });
+  if (t.securityType === "BG") out.push({ label: "Security BG", date: t.securityDueDate ?? null });
+  for (const x of additionalSecuritiesOf(t)) if (x.dueDate && !/fdr|f\.d\.r|cash/i.test(x.type ?? "")) out.push({ label: additionalTypeLabel(x.type), date: x.dueDate });
+  return out;
+}
+
 export function bgChargeRows(tenders: Tender[]): DrillRow[] {
-  return tenders.filter((t) => (t.bgCharges ?? 0) > 0).map((t) => ({ tender: t, amount: t.bgCharges ?? 0 }));
+  return tenders
+    .filter((t) => (t.bgCharges ?? 0) > 0)
+    .map((t) => {
+      const bgs = bankGuaranteesOf(t);
+      const dated = bgs.filter((b) => b.date).sort((a, b) => a.date!.localeCompare(b.date!));
+      return {
+        tender: t,
+        amount: t.bgCharges ?? 0,
+        due: dated[0]?.date ?? null,
+        note: dated.length ? dated.map((b) => `${b.label} due ${tdate(b.date)}`).join(" · ") : "BG due date not entered",
+      };
+    });
 }
 
 export function feeRows(tenders: Tender[], buckets: TenderBucket[]): DrillRow[] {
