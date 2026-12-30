@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import "./fonts/fonts.css";
 import "./globals.css";
 import { SessionGuard } from "@/components/SessionGuard";
 import { PrivateBooksGuard } from "@/components/PrivateBooksGuard";
@@ -12,20 +12,6 @@ import { ChecklistPopupGate } from "@/components/task/ChecklistPopupGate";
 import { CelebrationBanner } from "@/components/CelebrationBanner";
 import { NotificationToasts } from "@/components/task/NotificationToasts";
 import { GreetingPopup } from "@/components/greetings/GreetingPopup";
-
-// Inter — the workhorse UI typeface used across production ERP / SaaS dashboards.
-const inter = Inter({
-  variable: "--font-sans",
-  subsets: ["latin"],
-  display: "swap",
-  weight: ["400", "500", "600", "700"],
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  display: "swap",
-});
 
 /**
  * Private books (see lib/api.ts): when this tab holds a private-books key, two things have to be
@@ -67,7 +53,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className="h-full antialiased"
       // The script below adds a class to this element before React hydrates.
       suppressHydrationWarning
     >
