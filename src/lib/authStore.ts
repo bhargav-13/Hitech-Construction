@@ -91,13 +91,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ hydrated: true });
       return;
     }
-    try {
-      const user = await api.getCurrentUser();
-      api.setSessionUser(user.id);
-      set({ user, hydrated: true });
-    } catch {
-      api.clearTokens();
-      set({ user: null, hydrated: true });
+    // Only the server saying "no" ends a session. The sign-in is shared by every tab, so dropping it
+    // over a lost connection, a server restart or a page left mid-load would sign them all out.
+    for (const wait of [1000, 2000, 4000, 0]) {
+      try {
+        const user = await api.getCurrentUser();
+        api.setSessionUser(user.id);
+        set({ user, hydrated: true });
+        return;
+      } catch (err) {
+        if (err instanceof api.ApiError && [401, 403, 404].includes(err.status)) {
+          api.clearTokens();
+          break;
+        }
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+      }
     }
+    set({ user: null, hydrated: true });
   },
 }));

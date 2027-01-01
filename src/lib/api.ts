@@ -384,23 +384,40 @@ export class ApiError extends Error {
 
 // Access tokens are short-lived (30 min). A single in-flight refresh is shared across
 // concurrent 401s so we don't fire multiple /auth/refresh calls at once.
-let refreshInFlight: Promise<boolean> | null = null;
+type RefreshResult = "ok" | "refused" | "unreachable";
+let refreshInFlight: Promise<RefreshResult> | null = null;
 
-async function refreshTokens(): Promise<boolean> {
+/**
+ * A refresh token works once, and every tab shares it. When two tabs renew together the second is
+ * refused although the session is fine; the first one's new tokens then appear in storage.
+ */
+async function renewedByAnotherTab(sent: string): Promise<boolean> {
+  for (let i = 0; i < 10; i++) {
+    const now = getRefreshToken();
+    if (!now) return false; // signed out elsewhere
+    if (now !== sent) return true;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return false;
+}
+
+async function refreshTokens(): Promise<RefreshResult> {
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return false;
+  if (!refreshToken) return "refused";
   try {
     const res = await apiFetch("/api/v1/auth/refresh", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
     });
-    if (!res.ok) return false;
+    // A server that is restarting or overloaded says nothing about the session: keep it.
+    if (res.status >= 500 || res.status === 429) return "unreachable";
+    if (!res.ok) return (await renewedByAnotherTab(refreshToken)) ? "ok" : "refused";
     const data = (await res.json()) as AuthResponse;
     setTokens(data.accessToken, data.refreshToken);
-    return true;
+    return "ok";
   } catch {
-    return false;
+    return "unreachable";
   }
 }
 
@@ -451,14 +468,12 @@ async function request<T>(
   // Transparently refresh an expired access token once, then retry the original request.
   if (res.status === 401 && auth && getRefreshToken()) {
     const refresh = (refreshInFlight ??= refreshTokens());
-    const ok = await refresh.finally(() => {
+    const result = await refresh.finally(() => {
       refreshInFlight = null;
     });
-    if (ok) {
-      res = await send();
-    } else {
-      redirectToLogin();
-    }
+    if (result === "ok") res = await send();
+    else if (result === "refused") redirectToLogin();
+    else throw new ApiError(503, "Could not reach the server. Check your internet and try again.");
   }
 
   // The private-books key expired or was revoked. The server refuses the call outright rather than

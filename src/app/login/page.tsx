@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Building2, Lock, Mail } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { useAuthStore } from "@/lib/authStore";
+import { getAccessToken, getCurrentUser, setSessionUser } from "@/lib/api";
 import { landingPath } from "@/lib/nav";
 
 // Real login against the Spring Boot backend (hitech-backend). On success we also sign the
@@ -29,6 +30,25 @@ export default function LoginPage() {
   useEffect(() => {
     if (authUser && !signingIn.current) router.replace(landingPath(authUser.permissions));
   }, [authUser, router]);
+
+  // Sent here because the server could not be reached, not because the session ended: the sign-in is
+  // still saved, so carry on with it as soon as the server answers.
+  useEffect(() => {
+    const resume = async () => {
+      if (signingIn.current || !getAccessToken()) return;
+      try {
+        const user = await getCurrentUser();
+        if (signingIn.current || !getAccessToken()) return;
+        setSessionUser(user.id);
+        useAuthStore.setState({ user, hydrated: true });
+      } catch {
+        // Still unreachable, or the session really is over; the form is there either way.
+      }
+    };
+    void resume();
+    const timer = window.setInterval(() => void resume(), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   async function signIn() {
     signingIn.current = true;
