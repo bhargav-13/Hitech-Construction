@@ -20,7 +20,7 @@ import {
   leaveOptions,
 } from "@/components/payroll/DayAdjustments";
 import { bookDate } from "@/lib/format";
-import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom } from "@/lib/paidRestDays";
+import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom, rowPayable } from "@/lib/paidRestDays";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -112,18 +112,16 @@ export default function MyAttendancePage() {
       const r = byDate.get(d);
       s.overtime += Number(r?.overtimeHours ?? 0);
       s.fine += Number(r?.fineHours ?? 0);
+      // The server's figure, as the payroll run pays it: a punch waiting for approval is 0, On Duty 1.
+      if (r) s.payableDays += rowPayable(r);
       const code = r?.code ?? "NM";
       switch (code) {
-        // A weekly off worked for a day adjustment: the work moved to the AD day isn't paid again here;
-        // the server's figure keeps any half a half-day adjustment didn't use.
-        case "P": s.present++; s.payableDays += r?.adjustmentId != null ? Number(r?.payableDays ?? 0) : 1; break;
-        case "HD": s.halfDay++; s.payableDays += r?.adjustmentId != null ? Number(r?.payableDays ?? 0) : 0.5; break;
-        case "PL": s.paidLeave++; s.payableDays += 1; break;
+        case "P": case "OD": s.present++; break;
+        case "HD": s.halfDay++; break;
+        case "PL": s.paidLeave++; break;
         case "A": s.absent++; break;
-        // Paid or not per the shift / holiday calendar — the server's figure, as the run.
-        case "WO": s.weekOff++; s.payableDays += Number(r?.payableDays ?? 0); break;
-        case "H": s.payableDays += Number(r?.payableDays ?? 0); break;
-        case "AD": s.adjusted++; s.payableDays += 1; break; // leave covered by a worked weekly off: paid
+        case "WO": s.weekOff++; break;
+        case "AD": s.adjusted++; break; // leave covered by a worked weekly off
         case "NM": s.unmarked++; break;
       }
     }
@@ -137,9 +135,9 @@ export default function MyAttendancePage() {
       from, to, today: todayIST(), monthly, shift,
       holidays: policy?.holidays ?? [], holidaysPaid: assigned?.holidaysPaid ?? true, byDate, before,
     });
-    return r.weekOffs + r.holidays;
+    return { count: r.weekOffs + r.holidays, days: r.days };
   }, [from, to, year, monthly, shift, holidayPolicies, holidayPolicyId, byDate, before]);
-  const payableDays = summary.payableDays + restDays;
+  const payableDays = Math.round((summary.payableDays + restDays.days) * 100) / 100;
 
   const holidaySet = useMemo(() => new Set(holidayByDate.keys()), [holidayByDate]);
   const monthAdjustments = useMemo(
@@ -330,7 +328,7 @@ export default function MyAttendancePage() {
 
         <div className="rounded-lg bg-gray-50/70 px-4 py-2.5 text-sm text-gray-500">
           Payable days this month: <span className="font-semibold text-gray-800">{payableDays}</span>
-          {restDays > 0 && <span className="text-gray-400"> (incl. {restDays} paid Sunday{restDays === 1 ? "" : "s"} / holiday{restDays === 1 ? "" : "s"})</span>} · Overtime{" "}
+          {restDays.count > 0 && <span className="text-gray-400"> (incl. {restDays.count} paid Sunday{restDays.count === 1 ? "" : "s"} / holiday{restDays.count === 1 ? "" : "s"})</span>} · Overtime{" "}
           <span className="font-medium text-emerald-600">{summary.overtime.toFixed(1)} hrs</span> · Fine{" "}
           <span className="font-medium text-rose-600">{summary.fine.toFixed(1)} hrs</span>
         </div>

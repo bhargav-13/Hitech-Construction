@@ -721,7 +721,7 @@ function MonthView({
         byDate: new Map(mine.map((r) => [r.date, r])),
         before: beforeMap.get(m.id),
       });
-      s.payableDays += rest.weekOffs + rest.holidays;
+      s.payableDays += rest.days;
       return { member: m, s, rest };
     });
   }, [rows, beforeRows, members, monthKey, monthFrom, profiles, shifts, holidayPolicies]);

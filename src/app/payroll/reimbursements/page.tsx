@@ -13,6 +13,8 @@ import { RowMenu, RowMenuDivider, RowMenuItem } from "@/components/RowMenu";
 import { useReimbursements } from "@/lib/usePayrollLive";
 import { getPayrollPeople, ApiError } from "@/lib/api";
 import type { ReimbursementApi, ReimbStatus, UserResponse } from "@/lib/api";
+import { claimApproverText } from "@/lib/claims";
+import { useCan } from "@/lib/permissions";
 import { inr } from "@/lib/format";
 import { todayIST, formatDateTimeIST } from "@/lib/datetime";
 import { Banknote, CalendarDays, Check, CircleCheck, Clock, Eye, Plus, Receipt, RotateCcw, UserRound, Wallet, X } from "lucide-react";
@@ -39,12 +41,13 @@ const CLAIM_SORT = {
   date: (r: ReimbursementApi) => r.expenseDate,
   requested: (r: ReimbursementApi) => Number(r.requestedAmount),
   approved: (r: ReimbursementApi) => (r.approvedAmount == null ? null : Number(r.approvedAmount)),
-  approver: (r: ReimbursementApi) => r.approverName ?? "",
+  approver: (r: ReimbursementApi) => claimApproverText(r),
   status: (r: ReimbursementApi) => r.status,
 };
 
 export default function ReimbursementsPage() {
   const { rows, loading, error, create, decide } = useReimbursements();
+  const canDecide = useCan()("PAYROLL_REIMBURSEMENTS:APPROVE");
   const [creating, setCreating] = useState(false);
   const [tab, setTab] = useState<"ALL" | ReimbStatus>("ALL");
   const [members, setMembers] = useState<UserResponse[]>([]);
@@ -92,7 +95,7 @@ export default function ReimbursementsPage() {
             <h2 className="text-lg font-semibold text-gray-800">Reimbursements</h2>
             <p className="mt-0.5 text-sm text-gray-500">Track, approve and settle member expense claims.</p>
           </div>
-          <button onClick={() => setCreating(true)} disabled={members.length === 0} className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white transition-all hover:opacity-90 active:scale-95 disabled:opacity-50">
+          <button onClick={() => setCreating(true)} disabled={members.length === 0} hidden={!canDecide} className="flex items-center gap-1.5 rounded-lg bg-brand-accent px-3.5 py-2 text-sm font-semibold text-white transition-all hover:opacity-90 active:scale-95 disabled:opacity-50">
             <Plus size={15} /> New Claim
           </button>
         </div>
@@ -133,7 +136,7 @@ export default function ReimbursementsPage() {
                   <SortTh label="Expense Date" sortKey="date" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <SortTh label="Requested" sortKey="requested" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" />
                   <SortTh label="Approved" sortKey="approved" activeKey={sortKey} dir={sortDir} onSort={toggle} align="right" />
-                  <SortTh label="Approved By" sortKey="approver" activeKey={sortKey} dir={sortDir} onSort={toggle} />
+                  <SortTh label="Approver" sortKey="approver" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <SortTh label="Status" sortKey="status" activeKey={sortKey} dir={sortDir} onSort={toggle} />
                   <th className="w-10 px-4 py-2" />
                 </tr>
@@ -156,7 +159,10 @@ export default function ReimbursementsPage() {
                     <td className="px-4 py-2.5 text-gray-600">{r.expenseDate}</td>
                     <td className="px-4 py-2.5 text-right text-gray-700">{inr(r.requestedAmount)}</td>
                     <td className="px-4 py-2.5 text-right font-medium text-gray-800">{r.approvedAmount != null ? inr(r.approvedAmount) : "—"}</td>
-                    <td className="px-4 py-2.5 text-gray-500">{r.approverName ?? "—"}</td>
+                    <td className="max-w-[220px] px-4 py-2.5 text-gray-500">
+                      {r.status === "PENDING" && <div className="text-[11px] text-amber-700">Waiting for</div>}
+                      <div className="truncate" title={claimApproverText(r)}>{claimApproverText(r)}</div>
+                    </td>
                     <td className="px-4 py-2.5">
                       <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[r.status]}`}>{r.status}</span>
                       {r.paidMonth && <div className="mt-0.5 text-[10px] text-gray-400">with {monthName(r.paidMonth)} salary</div>}
@@ -171,10 +177,10 @@ export default function ReimbursementsPage() {
                           {(close) => (
                             <>
                               <RowMenuItem icon={Eye} label="View claim" onClick={() => { close(); setOpenClaim(r); }} />
-                              {r.status === "PENDING" && <RowMenuItem icon={Check} label="Approve" onClick={() => { close(); act(r.id, "APPROVE"); }} />}
-                              {r.status === "PENDING" && <RowMenuItem icon={X} label="Reject" tone="danger" onClick={() => { close(); act(r.id, "REJECT"); }} />}
-                              {r.status === "APPROVED" && <RowMenuItem icon={Banknote} label="Mark paid" onClick={() => { close(); act(r.id, "PAY"); }} />}
-                              {(r.status === "REJECTED" || r.status === "APPROVED") && (
+                              {canDecide && r.status === "PENDING" && <RowMenuItem icon={Check} label="Approve" onClick={() => { close(); act(r.id, "APPROVE"); }} />}
+                              {canDecide && r.status === "PENDING" && <RowMenuItem icon={X} label="Reject" tone="danger" onClick={() => { close(); act(r.id, "REJECT"); }} />}
+                              {canDecide && r.status === "APPROVED" && <RowMenuItem icon={Banknote} label="Mark paid" onClick={() => { close(); act(r.id, "PAY"); }} />}
+                              {canDecide && (r.status === "REJECTED" || r.status === "APPROVED") && (
                                 <>
                                   <RowMenuDivider />
                                   <RowMenuItem
@@ -236,6 +242,7 @@ function ClaimDetailDrawer({
   onClose: () => void;
   onAct: (action: ReimbAction) => Promise<void>;
 }) {
+  const canDecide = useCan()("PAYROLL_REIMBURSEMENTS:APPROVE");
   const [busy, setBusy] = useState(false);
   const run = async (action: ReimbAction) => {
     setBusy(true);
@@ -262,9 +269,15 @@ function ClaimDetailDrawer({
           <Detail label="Applied" value={formatDateTimeIST(claim.appliedAt)} />
           <Detail label="Decided" value={claim.approvedAt ? formatDateTimeIST(claim.approvedAt) : "—"} />
           <Detail label="Settled" value={claim.settlementDate ? `${claim.settlementDate}${claim.paidMonth ? ` · with ${monthName(claim.paidMonth)} salary` : ""}` : "—"} />
-          <Detail label="Approved by" value={claim.approverName ?? "—"} />
+          {claim.status !== "PENDING" && <Detail label={claim.status === "REJECTED" ? "Rejected by" : "Approved by"} value={claimApproverText(claim)} />}
           <Detail label="Claim id" value={claim.claimId} mono />
         </div>
+
+        {claim.status === "PENDING" && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Waiting for approval from <b>{claimApproverText(claim)}</b>{(claim.waitingFor?.length ?? 0) > 1 ? " — any one of them." : "."}
+          </div>
+        )}
 
         <div>
           <div className="text-[11px] tracking-wide text-gray-400 uppercase">Description</div>
@@ -280,7 +293,7 @@ function ClaimDetailDrawer({
           party={claim.memberName}
         />
 
-        {claim.status === "PENDING" && (
+        {canDecide && claim.status === "PENDING" && (
           <div className="flex gap-2 border-t border-gray-100 pt-4">
             <button
               disabled={busy}
@@ -298,7 +311,7 @@ function ClaimDetailDrawer({
             </button>
           </div>
         )}
-        {(claim.status === "REJECTED" || claim.status === "APPROVED") && (
+        {canDecide && (claim.status === "REJECTED" || claim.status === "APPROVED") && (
           <div className="border-t border-gray-100 pt-4">
             <button
               disabled={busy}
@@ -313,7 +326,7 @@ function ClaimDetailDrawer({
             </p>
           </div>
         )}
-        {claim.status === "APPROVED" && (
+        {canDecide && claim.status === "APPROVED" && (
           <div className="border-t border-gray-100 pt-4">
             <button
               disabled={busy}

@@ -13,6 +13,9 @@ import {
   useMyReimbursements,
 } from "@/lib/usePayrollLive";
 import { categoryConfig } from "@/lib/payrollConfig";
+import { useHolidayPolicies, useShifts } from "@/lib/usePayrollSetup";
+import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom, rowPayable } from "@/lib/paidRestDays";
+import { todayIST } from "@/lib/datetime";
 import { inr } from "@/lib/format";
 import { CalendarDays, CircleCheck, IdCard, Landmark, Plane, Receipt, Wallet } from "lucide-react";
 
@@ -29,6 +32,9 @@ export function MyPayrollHome() {
 
   const { profile, loading: profileLoading } = useMyProfile(user?.id ?? null);
   const { rows, loading: attLoading } = useMemberAttendance(user?.id ?? null, from, to);
+  const { rows: beforeRows } = useMemberAttendance(user?.id ?? null, restLookBackFrom(from), dayBefore(from));
+  const { shifts } = useShifts();
+  const { holidayPolicies } = useHolidayPolicies();
   const { slips } = useMyPayslips();
   const { loans } = useMyLoans();
   const { rows: claims } = useMyReimbursements();
@@ -38,17 +44,29 @@ export function MyPayrollHome() {
     for (const r of rows) {
       s.overtime += Number(r.overtimeHours ?? 0);
       s.fine += Number(r.fineHours ?? 0);
+      s.payableDays += rowPayable(r);
       switch (r.code) {
-        case "P": s.present++; s.payableDays += 1; break;
-        case "HD": s.halfDay++; s.payableDays += 0.5; break;
-        case "PL": s.paidLeave++; s.payableDays += 1; break;
-        case "A": s.absent++; break;
-        // Paid or not per the shift / holiday calendar — the server's figure, as the run.
-        case "WO": case "H": s.payableDays += Number(r.payableDays ?? 0); break;
+        case "P": case "OD": s.present++; break;
+        case "HD": s.halfDay++; break;
+        case "PL": s.paidLeave++; break;
+        case "A": case "L": s.absent++; break;
       }
     }
+    // Paid Sundays and holidays, so this matches My Attendance and the payslip.
+    const year = Number(from.slice(0, 4));
+    const assigned = holidayPolicies.find((p) => p.id === profile?.holidayPolicyId);
+    const policy = !assigned ? null : assigned.year === year ? assigned
+      : holidayPolicies.find((p) => p.year === year && p.name === assigned.name) ?? null;
+    s.payableDays += paidRestDays({
+      from, to, today: todayIST(), monthly: isMonthlySalaried(profile),
+      shift: shifts.find((x) => x.id === profile?.shiftId) ?? null,
+      holidays: policy?.holidays ?? [], holidaysPaid: assigned?.holidaysPaid ?? true,
+      byDate: new Map(rows.map((r) => [r.date, r])),
+      before: new Map(beforeRows.map((r) => [r.date, r])),
+    }).days;
+    s.payableDays = Math.round(s.payableDays * 100) / 100;
     return s;
-  }, [rows]);
+  }, [rows, beforeRows, from, to, profile, shifts, holidayPolicies]);
 
   const outstanding = useMemo(() => loans.reduce((a, l) => a + Number(l.outstanding ?? 0), 0), [loans]);
   const activeLoans = useMemo(() => loans.filter((l) => Number(l.outstanding ?? 0) > 0).length, [loans]);

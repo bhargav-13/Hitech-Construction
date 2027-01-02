@@ -6,13 +6,15 @@ import { PayrollShell, PayrollEmpty, StatCard } from "@/components/payroll/Payro
 import { Spinner } from "@/components/Spinner";
 import { Select } from "@/components/Select";
 import { AddPaymentDialog, PAYMENT_CATEGORIES, PAYMENT_MODES, cycleOptions } from "@/components/payroll/PayrollDialogs";
+import { ClaimLimitsDrawer } from "@/components/payroll/ClaimLimitsDrawer";
+import { useCan } from "@/lib/permissions";
 import { ApiError, deletePaymentApi, getPaymentsApi, getPayrollPeople, syncPayrollToVyapar } from "@/lib/api";
 import type { PaymentApi, UserResponse } from "@/lib/api";
 import { formatDateIST } from "@/lib/datetime";
 import { inr } from "@/lib/format";
 import { exportRowsToCsv, exportRowsToXlsx } from "@/lib/vyaparExport";
 import { SR_NO_LABEL, SrNoTd, SrNoTh } from "@/components/SrNo";
-import { Banknote, FileSpreadsheet, Plus, Printer, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Banknote, FileSpreadsheet, Plus, Printer, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { downloadPaymentVoucher } from "@/lib/payslipExport";
 import { useTableSort } from "@/lib/useTableSort";
 import { SortTh } from "@/components/vyapar/SortTh";
@@ -44,6 +46,8 @@ export default function PaymentsPage() {
   const [members, setMembers] = useState<UserResponse[]>([]);
   const [payFor, setPayFor] = useState<string>("");
   const [adding, setAdding] = useState(false);
+  const [limitsOpen, setLimitsOpen] = useState(false);
+  const canApproveClaims = useCan()("PAYROLL_REIMBURSEMENTS:APPROVE");
 
   const load = useCallback(async () => {
     setRows(null);
@@ -80,6 +84,7 @@ export default function PaymentsPage() {
 
   return (
     <PayrollShell requireAdmin>
+      {limitsOpen && <ClaimLimitsDrawer onClose={() => setLimitsOpen(false)} />}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -87,6 +92,15 @@ export default function PaymentsPage() {
             <p className="mt-0.5 text-sm text-gray-500">Salary, advances, bonuses and adjustments recorded to staff — a record only, no money moves.</p>
           </div>
           <div className="flex items-center gap-2">
+            {canApproveClaims && (
+              <button
+                onClick={() => setLimitsOpen(true)}
+                title="Set how much each person may claim as an expense without approval"
+                className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-600 hover:bg-gray-50"
+              >
+                <ShieldCheck size={14} /> No-approval limits
+              </button>
+            )}
             <SyncToVyapar />
             <div className="w-56">
               <Select value={payFor} onChange={setPayFor} placeholder="Pick staff to pay…" options={members.map((m) => ({ value: String(m.id), label: m.fullName }))} />

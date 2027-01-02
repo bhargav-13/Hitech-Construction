@@ -9,6 +9,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { useMyReimbursements } from "@/lib/usePayrollLive";
 import { ApiError } from "@/lib/api";
 import type { ReimbStatus } from "@/lib/api";
+import { claimApproverText } from "@/lib/claims";
 import { inr } from "@/lib/format";
 import { CircleCheck, Clock, Plus, Receipt, Wallet } from "lucide-react";
 import { useTableSort } from "@/lib/useTableSort";
@@ -98,7 +99,9 @@ export default function MyReimbursementsPage() {
                     <td className="px-4 py-2.5 text-gray-600">{r.expenseDate}</td>
                     <td className="px-4 py-2.5 text-right text-gray-700">{inr(r.requestedAmount)}</td>
                     <td className="px-4 py-2.5 text-right font-medium text-gray-800">{r.approvedAmount != null ? inr(r.approvedAmount) : "—"}</td>
-                    <td className="px-4 py-2.5"><span className={`rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[r.status]}`}>{r.status}</span></td>
+                    <td className="px-4 py-2.5"><span className={`rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[r.status]}`}>{r.status}</span>
+                      {r.status === "PENDING" && <div className="mt-0.5 max-w-[220px] truncate text-[11px] text-gray-500" title={claimApproverText(r)}>Waiting for {claimApproverText(r)}</div>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -131,11 +134,21 @@ export default function MyReimbursementsPage() {
               </div>
               <span className={`shrink-0 rounded-md px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[open.status]}`}>{open.status}</span>
             </div>
+            {open.status === "PENDING" ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Waiting for approval from <b>{claimApproverText(open)}</b>{(open.waitingFor?.length ?? 0) > 1 ? " — any one of them." : "."}
+              </div>
+            ) : (
+              <div>
+                <div className="text-[11px] tracking-wide text-gray-400 uppercase">{open.status === "REJECTED" ? "Rejected by" : "Approved by"}</div>
+                <p className="mt-0.5 text-sm text-gray-800">{claimApproverText(open)}</p>
+              </div>
+            )}
             <div>
               <div className="text-[11px] tracking-wide text-gray-400 uppercase">Description</div>
               <p className="mt-0.5 text-sm whitespace-pre-wrap text-gray-800">{open.description?.trim() || "—"}</p>
             </div>
-            {/* The claimant may add or remove files while the claim is still pending. */}
+            {/* The claimant may add or remove files until somebody has decided on the claim. */}
             <ModuleAttachments
               module="PAYROLL_CLAIM"
               type="CLAIM"
@@ -143,7 +156,7 @@ export default function MyReimbursementsPage() {
               projectId={null}
               label={`Claim ${open.claimId}`}
               party={open.memberName}
-              canEdit={open.status === "PENDING"}
+              canEdit={open.status === "PENDING" || (open.status === "APPROVED" && !!open.autoApproved)}
             />
           </div>
         </Drawer>
@@ -221,7 +234,7 @@ function ClaimDialog({
           />
         </label>
         <PendingAttachmentList pending={pending} hint="Attach the bill or receipt. Files upload when you submit." />
-        <p className="text-[11px] text-gray-400">Your claim goes to HR/your manager for approval. You&apos;ll see the status update here.</p>
+        <p className="text-[11px] text-gray-400">Once submitted, the claim shows who it is waiting for. An amount within your no-approval limit, if you have one, is approved at once.</p>
       </div>
     </Drawer>
   );

@@ -456,7 +456,8 @@ export function AdjustLeaveDialog({
             {name} ·{" "}
             {half ? (
               <>
-                <b>{dayLabel(leaveDate)}</b> is a Half Day. Half a day worked on a weekly off makes it a full working day.
+                <b>{dayLabel(leaveDate)}</b> is a Half Day. Half a day worked on a weekly off makes it a full working day if
+                there is a punch on it too; with no punch that day it counts as ½.
               </>
             ) : (
               <>
@@ -625,7 +626,7 @@ export function AdjustmentRow({
         )}
         {a.status === "SCHEDULED" && (
           <div className="text-xs text-sky-700">
-            Approved{a.approverName ? ` by ${a.approverName}` : ""} · work {a.halfDay ? "at least half a day" : "a full day"} on {dayLabel(a.workedDate)} and {dayLabel(a.leaveDate)} counts as a full working day
+            Approved{a.approverName ? ` by ${a.approverName}` : ""} · work {a.halfDay ? "at least half a day" : "a full day"} on {dayLabel(a.workedDate)} and {dayLabel(a.leaveDate)} counts as a {a.halfDay ? "full working day (½ if it has no punch of its own)" : "full working day"}
           </div>
         )}
         {(a.approverName || a.decisionNote) && a.status !== "PENDING" && a.status !== "SCHEDULED" && (

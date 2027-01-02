@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { DayPunchDetails, punchShots } from "@/components/payroll/PunchPhotos";
 import { formatDateIST, todayIST } from "@/lib/datetime";
-import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom } from "@/lib/paidRestDays";
+import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom, rowPayable } from "@/lib/paidRestDays";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -39,16 +39,6 @@ interface Stats {
 
 /** A day coded Absent that still has worked hours — paid by the hour, not zero. */
 const isShortDay = (r: AttendanceApiResponse) => r.code === "A" && Number(r.workedHours ?? 0) > 0;
-
-/** What a row pays: the server's figure (same as the payroll run), else the plain code value. */
-function rowPayable(r: AttendanceApiResponse): number {
-  if (r.payableDays != null) return Number(r.payableDays);
-  // Weekly offs and holidays: paid per the shift / holiday calendar, which only the server knows.
-  // AD (leave covered by a worked weekly off) pays a day; the work moved there isn't paid again on the
-  // weekly off (the server's figure keeps any half not used by a half-day adjustment).
-  if ((r.code === "P" || r.code === "HD") && r.adjustmentId != null) return 0;
-  return ["P", "PL", "OD", "AD"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
-}
 
 function summarize(rows: AttendanceApiResponse[]): Stats {
   const s: Stats = { present: 0, absent: 0, halfDay: 0, paidLeave: 0, weekOff: 0, unmarked: 0, overtime: 0, payableDays: 0 };
@@ -177,7 +167,7 @@ export default function MemberAttendancePage() {
     }),
     [from, to, monthly, shift, policy, byDate, before],
   );
-  const payableDays = stats.payableDays + rest.weekOffs + rest.holidays;
+  const payableDays = Math.round((stats.payableDays + rest.days) * 100) / 100;
   const restHint = rest.weekOffs + rest.holidays > 0
     ? `incl. ${[rest.weekOffs ? `${rest.weekOffs} week off${rest.weekOffs === 1 ? "" : "s"}` : "", rest.holidays ? `${rest.holidays} holiday${rest.holidays === 1 ? "" : "s"}` : ""].filter(Boolean).join(" + ")}`
     : undefined;

@@ -15,6 +15,7 @@ import type {
 import { ATTENDANCE_META } from "./payrollConfig";
 import { payGroupOf } from "./payrollGroups";
 import { todayIST } from "./datetime";
+import { dayBefore, isMonthlySalaried, paidRestDays, restLookBackFrom, rowPayable } from "./paidRestDays";
 
 export interface ReportData {
   title: string;
@@ -51,6 +52,8 @@ export interface ReportContext {
   members: UserResponse[];
   profiles: Map<number, PayrollProfileResponse>;
   muster: AttendanceApiResponse[];
+  /** The two weeks before the month, for the "worked the day before" rule on its first Sunday. */
+  musterBefore: AttendanceApiResponse[];
   payslips: PayslipApi[];
   prevPayslips: PayslipApi[];
   payments: PaymentApi[];
@@ -95,10 +98,11 @@ export async function loadReportContext(month: string = currentReportMonth()): P
   const ids = members.map((m) => m.id);
   const safe = <T,>(p: Promise<T>, fallback: T) => p.catch(() => fallback);
 
-  const [profilesArr, muster, run, prevRun, payments, variables, workLogs, loans, leave, reimbursements, auditLogs, holidayPolicies, shifts] =
+  const [profilesArr, muster, musterBefore, run, prevRun, payments, variables, workLogs, loans, leave, reimbursements, auditLogs, holidayPolicies, shifts] =
     await Promise.all([
       ids.length ? safe(getPayrollProfiles(ids), []) : Promise.resolve([]),
       safe(getMuster(from, to), [] as AttendanceApiResponse[]),
+      safe(getMuster(restLookBackFrom(from), dayBefore(from)), [] as AttendanceApiResponse[]),
       safe(getPayrollRun(month), null),
       safe(getPayrollRun(prevMonth(month)), null),
       safe(getPaymentsApi({ month }), [] as PaymentApi[]),
@@ -115,7 +119,7 @@ export async function loadReportContext(month: string = currentReportMonth()): P
   const profiles = new Map<number, PayrollProfileResponse>();
   for (const p of profilesArr) profiles.set(p.userId, p);
   return {
-    members, profiles, muster, payslips: run?.payslips ?? [], prevPayslips: prevRun?.payslips ?? [],
+    members, profiles, muster, musterBefore, payslips: run?.payslips ?? [], prevPayslips: prevRun?.payslips ?? [],
     payments, variables, workLogs, loans, leave, reimbursements, auditLogs, holidayPolicies, shifts,
     month, from, to, days,
   };
@@ -140,7 +144,33 @@ function tally(ctx: ReportContext) {
     t.fineH += Number(r.fineHours ?? 0);
     t.fine += Number(r.fineAmount ?? 0);
     if (r.inTime) t.inP++;
-    t.payable += Number(r.payableDays ?? 0);
+    t.payable += rowPayable(r);
+  }
+  // Paid Sundays and holidays, by the same rule as the payroll run and the attendance screens.
+  const today = todayIST();
+  const year = Number(ctx.month.slice(0, 4));
+  const byUser = (rows: AttendanceApiResponse[]) => {
+    const out = new Map<number, Map<string, AttendanceApiResponse>>();
+    for (const r of rows) {
+      if (!out.has(r.userId)) out.set(r.userId, new Map());
+      out.get(r.userId)!.set(r.date, r);
+    }
+    return out;
+  };
+  const during = byUser(ctx.muster);
+  const before = byUser(ctx.musterBefore);
+  for (const m of ctx.members) {
+    const prof = ctx.profiles.get(m.id);
+    const assigned = ctx.holidayPolicies.find((h) => h.id === prof?.holidayPolicyId);
+    const policy = !assigned ? null : assigned.year === year ? assigned
+      : ctx.holidayPolicies.find((h) => h.year === year && h.name === assigned.name) ?? null;
+    map.get(m.id)!.payable += paidRestDays({
+      from: ctx.from, to: ctx.to, today,
+      monthly: isMonthlySalaried(prof),
+      shift: ctx.shifts.find((x) => x.id === prof?.shiftId) ?? null,
+      holidays: policy?.holidays ?? [], holidaysPaid: policy?.holidaysPaid ?? true,
+      byDate: during.get(m.id) ?? new Map(), before: before.get(m.id),
+    }).days;
   }
   return map;
 }

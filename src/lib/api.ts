@@ -1888,6 +1888,22 @@ export interface ReimbursementApi {
   paidMonth?: string | null;
   /** What it was for (KAN-164). Null on claims raised before it was asked for. */
   description?: string | null;
+  /** Approved by the member's own no-approval limit, not by a person. */
+  autoApproved?: boolean;
+  /** While PENDING: the people who can approve it. */
+  waitingFor?: string[];
+}
+/** How much a person may claim without anyone's approval; null = every claim is approved by hand. */
+export interface ClaimLimitApi {
+  userId: number;
+  memberName: string;
+  limit: number | null;
+}
+export function getClaimLimitsApi() {
+  return request<ClaimLimitApi[]>("/api/v1/payroll/reimbursements/limits");
+}
+export function setClaimLimitApi(userId: number, limit: number | null) {
+  return request<ClaimLimitApi>(`/api/v1/payroll/reimbursements/limits/${userId}`, { method: "PUT", body: { limit } });
 }
 export interface ReimbursementCreateBody {
   userId?: number | null;

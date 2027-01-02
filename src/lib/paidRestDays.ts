@@ -36,19 +36,31 @@ export function workedDay(r: AttendanceApiResponse | undefined): boolean {
   return r.code === "A" && Number(r.workedHours ?? 0) > 0;
 }
 
+/** What a row pays: the server's figure (same as the payroll run), else the plain code value. */
+export function rowPayable(r: AttendanceApiResponse): number {
+  if (r.payableDays != null) return Number(r.payableDays);
+  if (r.punchStatus === "PENDING") return 0;
+  // Weekly offs and holidays: paid per the shift / holiday calendar, which only the server knows.
+  // AD (leave covered by a worked weekly off) pays a day; the work moved there isn't paid again on the
+  // weekly off (the server's figure keeps any half not used by a half-day adjustment).
+  if ((r.code === "P" || r.code === "HD") && r.adjustmentId != null) return 0;
+  return ["P", "PL", "OD", "AD"].includes(r.code) ? 1 : r.code === "HD" ? 0.5 : 0;
+}
+
 /**
- * Weekly offs and festival holidays the payroll run pays on top of the attendance marks, for the
+ * Weekly offs and festival holidays the payroll run pays from the calendar, for the
  * days of [from, to] up to today. Same rules as the run (RestDayRules):
  *  - weekly offs count when the shift's "Weekly offs are paid" is on; holidays when the holiday
  *    calendar's "Holidays are paid" is on (optional holidays never); a holiday on a weekly off
  *    counts once, as the weekly off;
- *  - only when the member worked the working day before it (usually the Saturday before a Sunday;
+ *  - only when the member worked, or was on paid leave, the working day before it (usually the Saturday before a Sunday;
  *    rest days in between are skipped, and the look-back reaches into the previous month through
  *    `before`). No day worked, no paid Sunday;
  *  - a rest day marked unpaid leave (L), paid leave (PL — that mark already pays it) or Absent with
  *    no hours worked is not paid;
  *  - a day marked WO / H is left out here because the server's per-day figure already pays it.
- * A rest day that was worked keeps its Present as well, so it pays twice (an extra day's pay).
+ * Each date counts once at most: a paid Sunday that was also worked is one day, not two. `days` is
+ * what to add to the sum of the rows' own payable days to get there (rowPayable).
  */
 export function paidRestDays(opts: {
   from: string;
@@ -62,8 +74,8 @@ export function paidRestDays(opts: {
   byDate: Map<string, AttendanceApiResponse>;
   /** Attendance for the days just before `from` (see restLookBackFrom). */
   before?: Map<string, AttendanceApiResponse>;
-}): { weekOffs: number; holidays: number } {
-  const out = { weekOffs: 0, holidays: 0 };
+}): { weekOffs: number; holidays: number; days: number } {
+  const out = { weekOffs: 0, holidays: 0, days: 0 };
   if (!opts.monthly) return out;
   const offPaid = !!opts.shift && (opts.shift.weeklyOffPaid ?? true);
   const holidayDates = new Set(opts.holidays.filter((h) => h.type !== "OPTIONAL").map((h) => h.date));
@@ -82,12 +94,13 @@ export function paidRestDays(opts: {
     if (!workedDayBefore(d, isRest, att)) continue;
     if (off) out.weekOffs++;
     else out.holidays++;
+    out.days += 1 - (r ? Math.min(1, rowPayable(r)) : 0);
   }
   return out;
 }
 
 /**
- * Whether the nearest earlier day that is not a rest day was worked. A rest day skipped on the way
+ * Whether the nearest earlier day that is not a rest day was worked or is Paid Leave. A rest day skipped on the way
  * that was itself worked also qualifies. Mirrors RestDayRules.qualifies.
  */
 export function workedDayBefore(
@@ -97,7 +110,8 @@ export function workedDayBefore(
 ): boolean {
   let d = addDays(restDay, -1);
   for (let i = 0; i < REST_LOOK_BACK_DAYS; i++, d = addDays(d, -1)) {
-    const worked = workedDay(att(d));
+    const r = att(d);
+    const worked = workedDay(r) || r?.code === "PL";
     if (!isRest(d)) return worked;
     if (worked) return true;
   }

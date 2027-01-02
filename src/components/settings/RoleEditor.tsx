@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Info, Lock, Trash2 } from "lucide-react";
+import { Building2, ChevronDown, Info, Lock, Trash2 } from "lucide-react";
 import { useCan } from "@/lib/permissions";
+import { useCompanies } from "@/lib/companyScope";
 import * as api from "@/lib/api";
 import type { ModuleResponse, PermissionResponse, RoleResponse } from "@/lib/api";
 import { Select } from "@/components/Select";
@@ -114,6 +115,7 @@ export function RoleEditor({
   memberCount?: number;
 }) {
   const can = useCan();
+  const { active: company, companies } = useCompanies();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moveTo, setMoveTo] = useState("");
   const [deleting, setDeleting] = useState(false);
@@ -271,7 +273,7 @@ export function RoleEditor({
         <div className="min-w-0">
           <h2 className="truncate text-base font-semibold text-gray-800">{existing ? `Edit role · ${existing.name}` : "New Role"}</h2>
           <p className="text-xs text-gray-500">
-            {onCount} of {sections.length} modules on
+            {onCount} of {sections.length} modules on{company && existing && !locked ? ` in ${company.name}` : ""}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -395,6 +397,21 @@ export function RoleEditor({
           />
         </label>
       </div>
+
+      {/* Access is kept per company (V162): say which one these switches are for. */}
+      {company && companies.length > 1 && !locked && (
+        <div className="flex items-start gap-2 rounded-lg border border-cyan-200 bg-cyan-50 px-3 py-2 text-sm text-cyan-900">
+          <Building2 size={14} className="mt-0.5 shrink-0" />
+          {existing ? (
+            <span>
+              The access below is for <b>{company.name}</b>{" "}only. Other companies keep their own — switch company to change
+              theirs. The role&apos;s name, description and &ldquo;reports to&rdquo; are shared by all companies.
+            </span>
+          ) : (
+            <span>A new role starts with this access in every company. After saving, switch company to change it for one company.</span>
+          )}
+        </div>
+      )}
 
       {/* Modules */}
       <div className="space-y-3">
